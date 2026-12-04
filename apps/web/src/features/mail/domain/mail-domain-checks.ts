@@ -83,6 +83,7 @@ const RECORD_STATUS: Record<string, RecordLabel> = {
   verified: { label: "Verified", tone: "ready" },
   found: { label: "Found, verifying", tone: "building" },
   missing: { label: "Not found", tone: "error" },
+  doubled: { label: "Domain added twice", tone: "error" },
   pending: { label: "Pending", tone: "building" },
   failed: { label: "Failed", tone: "error" },
 };

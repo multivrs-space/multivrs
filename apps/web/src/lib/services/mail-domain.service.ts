@@ -1,6 +1,6 @@
 import "server-only";
 
-import { resolveCname, resolveMx, resolveTxt } from "node:dns/promises";
+import type { Resolver } from "node:dns/promises";
 import {
   ConflictError,
   ForbiddenError,
@@ -15,6 +15,13 @@ import {
   removeProviderRecords,
 } from "@/lib/domains/openprovider-dns";
 import type { DnsRecordInput } from "@/lib/domains/openprovider-dns-record";
+import { doubledDnsName } from "@/lib/mail/dns-host";
+import {
+  askDns,
+  type DnsAnswer,
+  findDnsZone,
+  zoneResolvers,
+} from "@/lib/mail/mail-dns-lookup";
 import {
   isMailDomainInZone,
   normalizeMailDnsValue,
@@ -85,7 +92,7 @@ export async function createMailDomain(
       providerDomainId: snapshot.id,
       region: snapshot.region,
       status: mailDomainStatus(snapshot.status),
-      dnsRecords: { create: await storedRecords(snapshot.records) },
+      dnsRecords: { create: await storedRecords(snapshot) },
     },
     include: { dnsRecords: true },
   });
@@ -158,7 +165,11 @@ export async function verifyMailDomain(actorId: string, domainId: string) {
     status,
     verified: status === "verified",
     /** Required records public DNS doesn't have yet. */
-    missingRecords: required.filter((record) => record.status === "missing")
+    missingRecords: required.filter(
+      (record) => record.status === "missing" || record.status === "doubled",
+    ).length,
+    /** Records saved as `name.zone.zone`, with the domain typed into Host. */
+    doubledRecords: records.filter((record) => record.status === "doubled")
       .length,
     /** Every DKIM record is in DNS, yet SES still reports DKIM as failed. */
     stalled:
@@ -174,10 +185,13 @@ export async function verifyMailDomain(actorId: string, domainId: string) {
  * SES to check again.
  */
 async function restartStalledChecks(snapshot: ProviderDomainSnapshot) {
+  const resolvers = await zoneResolvers(await findDnsZone(snapshot.name));
   const inDns = async (matches: (purpose: string) => boolean) => {
     const records = snapshot.records.filter(({ purpose }) => matches(purpose));
-    const found = await Promise.all(records.map(recordMatches));
-    return records.length > 0 && found.every(Boolean);
+    const found = await Promise.all(
+      records.map((record) => recordMatches(record, resolvers)),
+    );
+    return records.length > 0 && found.every((match) => match === true);
   };
   const dkim =
     snapshot.dkimStatus === "failed" &&
@@ -328,11 +342,24 @@ async function persistSnapshot(
   snapshot: ProviderDomainSnapshot,
 ) {
   const current = await prisma.mailDnsRecord.findMany({
-    where: { domainId, managedByMultivrs: true },
-    select: { name: true, priority: true, type: true, value: true },
+    where: { domainId },
+    select: {
+      managedByMultivrs: true,
+      name: true,
+      priority: true,
+      purpose: true,
+      status: true,
+      type: true,
+      value: true,
+    },
   });
-  const managed = new Set(current.map(recordIdentity));
-  const records = await storedRecords(snapshot.records, managed);
+  const managed = new Set(
+    current.filter((record) => record.managedByMultivrs).map(recordIdentity),
+  );
+  const previous = new Map(
+    current.map((record) => [previousKey(record), record.status]),
+  );
+  const records = await storedRecords(snapshot, managed, previous);
   await prisma.mailDomain.update({
     where: { id: domainId },
     data: {
@@ -347,16 +374,43 @@ async function persistSnapshot(
   return records;
 }
 
+function previousKey(record: { purpose: string; name: string }) {
+  return `${record.purpose} ${record.name}`;
+}
+
 async function storedRecords(
-  records: ProviderDomainRecord[],
+  snapshot: ProviderDomainSnapshot,
   managed = new Set<string>(),
+  previous = new Map<string, string>(),
 ) {
+  const zone = await findDnsZone(snapshot.name);
+  const resolvers = await zoneResolvers(zone);
   return Promise.all(
-    records.map(async (record) => ({
-      ...record,
-      managedByMultivrs: managed.has(recordIdentity(record)),
-      status: dnsRecordStatus(record, await recordMatches(record)),
-    })),
+    snapshot.records.map(async (record) => {
+      const before = previous.get(previousKey(record));
+      const live = await recordMatches(record, resolvers);
+      // A lookup no resolver answered says nothing new: keep the last result
+      // rather than flipping a live record to "Not found".
+      const inDns = live ?? (before === "verified" || before === "found");
+      const status = dnsRecordStatus(record, inDns);
+      // Most DNS hosts add the zone to the Host field themselves, so a pasted
+      // full name lands at `name.zone.zone`. Say so instead of "Not found".
+      const doubled =
+        status === "missing" &&
+        (live === null
+          ? before === "doubled"
+          : zone !== null &&
+            (await recordMatches(
+              record,
+              resolvers,
+              doubledDnsName(zone.zone, record.name),
+            )) === true);
+      return {
+        ...record,
+        managedByMultivrs: managed.has(recordIdentity(record)),
+        status: doubled ? "doubled" : status,
+      };
+    }),
   );
 }
 
@@ -494,43 +548,47 @@ function sameDnsRecord(
   );
 }
 
-async function recordMatches(record: ProviderDomainRecord) {
-  try {
-    if (record.type === "TXT") {
-      const values = (await resolveTxt(record.name)).map((parts) =>
-        parts.join(""),
-      );
+/**
+ * Whether DNS has the record: true or false when a resolver answered, null
+ * when none could be reached, so a flaky lookup never reads as "Not found".
+ */
+async function recordMatches(
+  record: ProviderDomainRecord,
+  resolvers: readonly Resolver[],
+  name = record.name,
+): Promise<boolean | null> {
+  const same = (value: string) =>
+    normalizeMailDnsValue(value).toLowerCase() ===
+    normalizeMailDnsValue(record.value).toLowerCase();
+  const answered = <T>(answer: DnsAnswer<T>, test: (value: T) => boolean) =>
+    answer === "error" ? null : answer !== "absent" && test(answer.value);
+
+  if (record.type === "TXT") {
+    const answer = await askDns(resolvers, (dns) => dns.resolveTxt(name));
+    return answered(answer, (rows) => {
+      const values = rows.map((parts) => parts.join(""));
       if (record.purpose === "dmarc") {
         return values.some((value) => /^v=DMARC1\s*;/i.test(value));
       }
       if (record.purpose === "bimi") {
         return values.some((value) => /^v=BIMI1\s*;/i.test(value));
       }
-      return values.some(
-        (value) =>
-          normalizeMailDnsValue(value) === normalizeMailDnsValue(record.value),
-      );
-    }
-    if (record.type === "CNAME") {
-      const values = await resolveCname(record.name);
-      return values.some(
-        (value) =>
-          normalizeMailDnsValue(value) === normalizeMailDnsValue(record.value),
-      );
-    }
-    if (record.type === "MX") {
-      const values = await resolveMx(record.name);
-      return values.some(
-        (value) =>
-          normalizeMailDnsValue(value.exchange) ===
-            normalizeMailDnsValue(record.value) &&
-          value.priority === record.priority,
-      );
-    }
-    return false;
-  } catch {
-    return false;
+      return values.some(same);
+    });
   }
+  if (record.type === "CNAME") {
+    const answer = await askDns(resolvers, (dns) => dns.resolveCname(name));
+    return answered(answer, (values) => values.some(same));
+  }
+  if (record.type === "MX") {
+    const answer = await askDns(resolvers, (dns) => dns.resolveMx(name));
+    return answered(answer, (values) =>
+      values.some(
+        (value) => same(value.exchange) && value.priority === record.priority,
+      ),
+    );
+  }
+  return false;
 }
 
 function recordIdentity(record: {

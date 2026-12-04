@@ -218,7 +218,7 @@ export const LAB_DNS: DnsRecordRow[] = [
     "CNAME",
     "ghi._domainkey.studio.dev",
     "ghi.dkim.amazonses.com",
-    "found",
+    "doubled",
   ),
   record(
     "mx",

@@ -2,6 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mailComposePayload } from "../../apps/web/src/features/mail/mail-compose.client";
 import { isMailView } from "../../apps/web/src/features/mail/mail-navigation";
 import { resourcePayload } from "../../apps/web/src/features/mail/mail-resource-form";
+import {
+  dnsHostFromNameservers,
+  doubledDnsName,
+  hostFieldValue,
+} from "../../apps/web/src/lib/mail/dns-host";
 import { inboundRecipients } from "../../apps/web/src/lib/mail/inbound-recipients";
 import {
   absoluteMailDnsName,
@@ -157,6 +162,23 @@ describe("Multivrs Mail boundaries", () => {
       domain: "example.com",
       kind: "sending",
     });
+  });
+
+  test("reads the DNS host from nameservers and writes Host values for it", () => {
+    expect(dnsHostFromNameservers(["dns1.registrar-servers.com."])?.name).toBe("Namecheap");
+    expect(dnsHostFromNameservers(["NS-1.AWSDNS-12.ORG", "x.example"])?.id).toBe("route53");
+    expect(dnsHostFromNameservers(["kate.ns.cloudflare.com"])?.acceptsFullName).toBe(true);
+    expect(dnsHostFromNameservers(["ns1.unknown-host.net"])).toBeNull();
+
+    expect(hostFieldValue("thbabs.com", "thbabs.com")).toBe("@");
+    expect(hostFieldValue("thbabs.com", "bounces.thbabs.com.")).toBe("bounces");
+    expect(hostFieldValue("example.com", "abc._domainkey.mail.example.com")).toBe(
+      "abc._domainkey.mail",
+    );
+    expect(hostFieldValue("example.com", "other.test")).toBe("other.test");
+    expect(doubledDnsName("thbabs.com", "bounces.thbabs.com")).toBe(
+      "bounces.thbabs.com.thbabs.com",
+    );
   });
 
   test("maps delivery-provider DNS records into external and managed zones", () => {

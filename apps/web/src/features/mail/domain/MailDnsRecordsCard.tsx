@@ -7,18 +7,29 @@ import {
   type DnsRecordRow,
   recordStatus,
 } from "@/features/mail/domain/mail-domain-checks";
+import { doubledDnsName, hostFieldValue } from "@/lib/mail/dns-host";
 
 const GRID =
   "grid-cols-[64px_minmax(200px,1fr)_minmax(280px,1.5fr)_64px_64px_150px]";
 
-function Value({ value }: { value: string }) {
+function Value({ value, full }: { value: string; full?: string }) {
   return (
     <span className="flex min-w-0 items-center gap-1">
-      <span
-        className="truncate font-geist-mono text-[12px] text-foreground/80"
-        title={value}
-      >
-        {value}
+      <span className="min-w-0">
+        <span
+          className="block truncate font-geist-mono text-[12px] text-foreground/80"
+          title={full ?? value}
+        >
+          {value}
+        </span>
+        {full && full !== value ? (
+          <span
+            className="block truncate font-geist-mono text-[10.5px] text-muted-foreground"
+            title={full}
+          >
+            {full}
+          </span>
+        ) : null}
       </span>
       <CopyButton className="size-7 shrink-0" text={value} />
     </span>
@@ -30,6 +41,8 @@ interface MailDnsRecordsCardProps {
   receivingPurpose: string;
   automatic: boolean;
   checkedAt: string | null;
+  /** The zone the Host values are relative to; unknown when DNS didn't say. */
+  zone: string | null;
 }
 
 /** Every record to publish, each with a copy key and its live status. */
@@ -38,7 +51,11 @@ export function MailDnsRecordsCard({
   receivingPurpose,
   automatic,
   checkedAt,
+  zone,
 }: MailDnsRecordsCardProps) {
+  const doubled = zone
+    ? records.find((record) => record.status === "doubled")
+    : undefined;
   return (
     <DashCard aria-label="DNS records">
       <DashCardHeader
@@ -53,13 +70,27 @@ export function MailDnsRecordsCard({
         icon={LiveNotebookTabs}
         title="DNS records"
       />
+      {doubled && zone ? (
+        <p
+          className="mx-5 mt-4 rounded-tile border border-destructive/25 bg-destructive/[0.06] px-4 py-3 text-[13px] leading-relaxed text-foreground/85"
+          role="alert"
+        >
+          Some records were saved with the domain twice, as{" "}
+          <span className="font-geist-mono text-[12px]">
+            {doubledDnsName(zone, doubled.name)}
+          </span>
+          . Edit each one marked Domain added twice and set its Host to the
+          value shown below, without{" "}
+          <span className="font-geist-mono text-[12px]">.{zone}</span>.
+        </p>
+      ) : null}
       <div className="mt-4 overflow-x-auto">
         <div className="min-w-[960px] px-2 pb-2">
           <div
             className={`grid ${GRID} gap-4 px-3 py-2 font-geist-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground`}
           >
             <span>Type</span>
-            <span>Name</span>
+            <span>{zone ? "Host" : "Name"}</span>
             <span>Value</span>
             <span>TTL</span>
             <span>Priority</span>
@@ -76,7 +107,14 @@ export function MailDnsRecordsCard({
                   <span className="surface-inset w-fit rounded-md px-2 py-0.5 font-geist-mono text-[11px] font-semibold text-foreground/80">
                     {record.type}
                   </span>
-                  <Value value={record.name} />
+                  {zone ? (
+                    <Value
+                      full={record.name}
+                      value={hostFieldValue(zone, record.name)}
+                    />
+                  ) : (
+                    <Value value={record.name} />
+                  )}
                   <Value value={record.value} />
                   <span className="font-geist-mono text-[12px] text-muted-foreground">
                     {record.ttl}
