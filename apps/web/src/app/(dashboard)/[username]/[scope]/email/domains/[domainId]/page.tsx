@@ -14,6 +14,7 @@ import {
 import { MailDomainDeleteButton } from "@/features/mail/MailDomainDeleteButton";
 import { MailDomainVerifyButton } from "@/features/mail/MailDomainVerifyButton";
 import { getServerSession } from "@/lib/auth/session";
+import { findDnsZone } from "@/lib/mail/mail-dns-lookup";
 import { isAuthenticatedSendingDomain } from "@/lib/mail/mail-domain-dns";
 import { RECEIVING_PURPOSE } from "@/lib/mail/ses-domain-snapshot";
 import { prisma } from "@/lib/prisma";
@@ -38,8 +39,20 @@ export default async function MailDomainDnsPage({
   });
   if (!domain) notFound();
 
-  const automatic =
-    (await mailDomainDnsMode(domain.userId, domain.domain)) === "automatic";
+  const [dnsMode, dnsZone] = await Promise.all([
+    mailDomainDnsMode(domain.userId, domain.domain),
+    findDnsZone(domain.domain),
+  ]);
+  const automatic = dnsMode === "automatic";
+  const zone = dnsZone?.zone ?? null;
+  const host = dnsZone?.host
+    ? {
+        name: dnsZone.host.name,
+        dnsUrl: dnsZone.host.dnsUrl?.(dnsZone.zone) ?? null,
+        note: dnsZone.host.note ?? null,
+        acceptsFullName: dnsZone.host.acceptsFullName ?? false,
+      }
+    : null;
   const verified = isAuthenticatedSendingDomain(domain);
   const status = verified
     ? "Verified"
@@ -49,7 +62,10 @@ export default async function MailDomainDnsPage({
   const backHref = `/${username}/${scope}/emails?view=domains`;
   const facts = [
     ["Region", regionName(domain.region)],
-    ["DNS", automatic ? "Managed by Multivrs" : "Your provider"],
+    [
+      "DNS",
+      automatic ? "Managed by Multivrs" : (host?.name ?? "Your provider"),
+    ],
   ];
 
   return (
@@ -98,12 +114,13 @@ export default async function MailDomainDnsPage({
       <MailDomainChecks
         checks={domainChecks(domain.dnsRecords, RECEIVING_PURPOSE)}
       />
-      <MailDomainSetupCard automatic={automatic} />
+      <MailDomainSetupCard automatic={automatic} host={host} zone={zone} />
       <MailDnsRecordsCard
         automatic={automatic}
         checkedAt={domain.verificationCheckedAt?.toISOString() ?? null}
         receivingPurpose={RECEIVING_PURPOSE}
         records={domain.dnsRecords}
+        zone={automatic ? null : zone}
       />
       <p
         className="flex items-start gap-2.5 px-1 text-[12.5px] leading-relaxed text-muted-foreground"

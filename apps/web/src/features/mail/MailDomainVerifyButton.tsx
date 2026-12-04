@@ -11,6 +11,7 @@ const verificationResponseSchema = z.object({
   status: z.string(),
   verified: z.boolean(),
   missingRecords: z.number().default(0),
+  doubledRecords: z.number().default(0),
   stalled: z.boolean().default(false),
 });
 
@@ -48,6 +49,12 @@ export function MailDomainVerifyButton({
       .then((result) => {
         if (result.verified) {
           toast.success("Sending domain verified");
+        } else if (result.doubledRecords > 0) {
+          toast.error(
+            result.doubledRecords === 1
+              ? "1 record was saved with the domain twice. Set its Host to the value shown in the table."
+              : `${result.doubledRecords} records were saved with the domain twice. Set their Host to the values shown in the table.`,
+          );
         } else if (result.missingRecords > 0) {
           toast.error(
             result.missingRecords === 1

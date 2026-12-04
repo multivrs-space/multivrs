@@ -13,6 +13,7 @@ import {
 import { MailAnalyticsPage } from "@/features/mail/analytics/MailAnalyticsPage";
 import { MailDnsRecordsCard } from "@/features/mail/domain/MailDnsRecordsCard";
 import { MailDomainChecks } from "@/features/mail/domain/MailDomainChecks";
+import { MailDomainSetupCard } from "@/features/mail/domain/MailDomainSetupCard";
 import { domainChecks } from "@/features/mail/domain/mail-domain-checks";
 import { MailOverview } from "@/features/mail/MailOverview";
 import { MailReader } from "@/features/mail/MailReader";
@@ -65,11 +66,22 @@ export function LabMailSamples() {
             view="domains"
           />
           <MailDomainChecks checks={domainChecks(LAB_DNS, "inbound")} />
+          <MailDomainSetupCard
+            automatic={false}
+            host={{
+              name: "Namecheap",
+              dnsUrl: null,
+              note: "Add the MX records under Mail Settings after choosing Custom MX; the others go under Host Records.",
+              acceptsFullName: false,
+            }}
+            zone="studio.dev"
+          />
           <MailDnsRecordsCard
             automatic={false}
             checkedAt="2026-10-27T11:40:00.000Z"
             receivingPurpose="inbound"
             records={LAB_DNS}
+            zone="studio.dev"
           />
         </div>
       </MailProvider>
