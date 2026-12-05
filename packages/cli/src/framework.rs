@@ -144,6 +144,76 @@ pub(crate) fn detect_framework(root: &Path) -> Result<Framework> {
     bail!("Could not detect a deployable framework.");
 }
 
+/// An install command and the directory to run it in.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Install {
+    pub(crate) command: String,
+    pub(crate) dir: PathBuf,
+}
+
+const LOCKFILES: [&str; 5] = [
+    "bun.lock",
+    "bun.lockb",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "package-lock.json",
+];
+
+/// How to install `root`'s dependencies. An app inside a monorepo has no
+/// lockfile of its own: it installs from the workspace root above it.
+pub(crate) fn detect_install(root: &Path) -> Option<Install> {
+    if let Some(workspace) = workspace_root(root) {
+        let member = root.strip_prefix(&workspace).ok()?;
+        let command = detect_install_command(&workspace)?;
+        // Only bun's filter is checked against real monorepos; the others install everything.
+        let uses_bun = workspace.join("bun.lock").exists() || workspace.join("bun.lockb").exists();
+        let command = if uses_bun && !member.as_os_str().is_empty() {
+            let filter = format!("./{}", member.to_string_lossy());
+            format!("{command} --filter {}", shell_quote(&filter))
+        } else {
+            command
+        };
+        return Some(Install {
+            command,
+            dir: workspace,
+        });
+    }
+    detect_install_command(root).map(|command| Install {
+        command,
+        dir: root.to_path_buf(),
+    })
+}
+
+/// The nearest workspace root above `root` holding a lockfile, when `root`
+/// has none. Never looks past the repository's top folder.
+fn workspace_root(root: &Path) -> Option<PathBuf> {
+    if has_lockfile(root) {
+        return None;
+    }
+    let mut dir = root;
+    while !dir.join(".git").exists() {
+        dir = dir.parent()?;
+        if has_lockfile(dir) && is_workspace_root(dir) {
+            return Some(dir.to_path_buf());
+        }
+    }
+    None
+}
+
+fn has_lockfile(dir: &Path) -> bool {
+    LOCKFILES.iter().any(|name| dir.join(name).exists())
+}
+
+fn is_workspace_root(dir: &Path) -> bool {
+    dir.join("pnpm-workspace.yaml").exists()
+        || fs::read_to_string(dir.join("package.json"))
+            .is_ok_and(|text| text.contains("\"workspaces\""))
+}
+
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
 pub(crate) fn detect_install_command(root: &Path) -> Option<String> {
     let bun = bun_binary();
     if root.join("bun.lock").exists() || root.join("bun.lockb").exists() {
@@ -170,15 +240,107 @@ pub(crate) fn bun_binary() -> String {
     std::env::var("MULTIVRS_BUN_BINARY")
         .ok()
         .filter(|value| !value.trim().is_empty())
-        .map(|value| format!("'{}'", value.replace('\'', "'\\''")))
+        .map(|value| shell_quote(&value))
         .unwrap_or_else(|| "bun".to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Framework, detect_framework, detect_install_command};
+    use super::{Framework, detect_framework, detect_install, detect_install_command};
     use std::fs;
     use tempfile::tempdir;
+
+    /// A repository with a bun workspace root and an app at apps/site.
+    fn bun_monorepo() -> tempfile::TempDir {
+        let repo = tempdir().expect("temp directory");
+        fs::create_dir(repo.path().join(".git")).expect("git folder");
+        fs::write(repo.path().join("bun.lock"), "").expect("lock file");
+        fs::write(
+            repo.path().join("package.json"),
+            r#"{"workspaces":["apps/*","packages/*"]}"#,
+        )
+        .expect("package file");
+        fs::create_dir_all(repo.path().join("apps/site")).expect("app folder");
+        fs::write(
+            repo.path().join("apps/site/package.json"),
+            r#"{"dependencies":{"@repo/core":"workspace:*"}}"#,
+        )
+        .expect("app package file");
+        repo
+    }
+
+    #[test]
+    fn monorepo_app_installs_from_the_workspace_root() {
+        let repo = bun_monorepo();
+        let install = detect_install(&repo.path().join("apps/site")).expect("install");
+        assert_eq!(install.dir, repo.path());
+        assert!(install.command.contains(" install --frozen-lockfile"));
+        assert!(install.command.ends_with("--filter './apps/site'"));
+    }
+
+    #[test]
+    fn app_with_its_own_lockfile_installs_in_place() {
+        let repo = bun_monorepo();
+        let app = repo.path().join("apps/site");
+        fs::write(app.join("package-lock.json"), "").expect("lock file");
+        let install = detect_install(&app).expect("install");
+        assert_eq!(install.dir, app);
+        assert_eq!(install.command, "npm ci --include=dev");
+    }
+
+    #[test]
+    fn workspace_root_installs_without_a_filter() {
+        let repo = bun_monorepo();
+        let install = detect_install(repo.path()).expect("install");
+        assert_eq!(install.dir, repo.path());
+        assert!(!install.command.contains("--filter"));
+    }
+
+    #[test]
+    fn pnpm_monorepo_installs_everything_from_the_root() {
+        let repo = tempdir().expect("temp directory");
+        fs::create_dir(repo.path().join(".git")).expect("git folder");
+        fs::write(repo.path().join("pnpm-lock.yaml"), "").expect("lock file");
+        fs::write(
+            repo.path().join("pnpm-workspace.yaml"),
+            "packages: [apps/*]",
+        )
+        .expect("workspace");
+        fs::create_dir_all(repo.path().join("apps/site")).expect("app folder");
+        fs::write(repo.path().join("apps/site/package.json"), "{}").expect("package file");
+        let install = detect_install(&repo.path().join("apps/site")).expect("install");
+        assert_eq!(install.dir, repo.path());
+        assert_eq!(
+            install.command,
+            "pnpm install --frozen-lockfile --prod=false"
+        );
+    }
+
+    #[test]
+    fn never_looks_above_the_repository() {
+        let outer = tempdir().expect("temp directory");
+        fs::write(outer.path().join("bun.lock"), "").expect("lock file");
+        fs::write(outer.path().join("package.json"), r#"{"workspaces":["*"]}"#)
+            .expect("package file");
+        let repo = outer.path().join("repo");
+        fs::create_dir_all(repo.join(".git")).expect("git folder");
+        fs::write(repo.join("package.json"), "{}").expect("package file");
+        let install = detect_install(&repo).expect("install");
+        assert_eq!(install.dir, repo);
+        assert_eq!(install.command, "npm install --include=dev");
+    }
+
+    #[test]
+    fn lockfile_above_without_workspaces_is_not_the_install_root() {
+        let repo = tempdir().expect("temp directory");
+        fs::create_dir(repo.path().join(".git")).expect("git folder");
+        fs::write(repo.path().join("bun.lock"), "").expect("lock file");
+        fs::write(repo.path().join("package.json"), "{}").expect("package file");
+        fs::create_dir_all(repo.path().join("site")).expect("app folder");
+        fs::write(repo.path().join("site/package.json"), "{}").expect("package file");
+        let install = detect_install(&repo.path().join("site")).expect("install");
+        assert_eq!(install.dir, repo.path().join("site"));
+    }
 
     #[test]
     fn bun_installs_include_build_dependencies() {

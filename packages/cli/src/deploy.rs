@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Instant;
 
 use crate::api::ApiClient;
-use crate::framework::{detect_framework, detect_install_command, resolve_output_dir};
+use crate::framework::{Install, detect_framework, detect_install, resolve_output_dir};
 use crate::framework_output::resolve_build_output;
 use crate::presenter;
 
@@ -62,11 +62,18 @@ pub(crate) fn deploy(prod: bool) -> Result<()> {
     let build = (|| -> Result<ArtifactPayload> {
         let custom_install = non_empty_env("MULTIVRS_INSTALL_COMMAND");
         let is_custom_install = custom_install.is_some();
-        if let Some(command) = custom_install.or_else(|| detect_install_command(&cwd)) {
-            let label = presenter::install_label(&command, is_custom_install);
+        let install = match custom_install {
+            Some(command) => Some(Install {
+                command,
+                dir: cwd.clone(),
+            }),
+            None => detect_install(&cwd),
+        };
+        if let Some(install) = install {
+            let label = presenter::install_label(&install.command, is_custom_install);
             steps.say(&label)?;
             let step = Instant::now();
-            run_shell(&command, &cwd, &label)?;
+            run_shell(&install.command, &install.dir, &label)?;
             steps.say(&format!(
                 "Installed dependencies in {}",
                 presenter::duration(step.elapsed())
