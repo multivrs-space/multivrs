@@ -87,6 +87,20 @@ export async function executeBuild(job: BuildJob, env: BuildWorkerEnv) {
       depth: 1,
       targetDir: checkout,
     });
+    if (job.input.commitSha) {
+      // One exact commit: fetched on its own, since the clone is shallow.
+      const sha = job.input.commitSha.toLowerCase();
+      if (!/^[0-9a-f]{40}$/.test(sha)) {
+        throw new BuildCommandError("A commit needs its full 40-character SHA.");
+      }
+      const moved = await sandbox.exec(
+        `git fetch --quiet --depth 1 origin ${sha} && git checkout --quiet --detach FETCH_HEAD`,
+        { cwd: checkout },
+      );
+      if (!moved.success) {
+        throw new BuildCommandError(`Commit ${sha.slice(0, 7)} isn't in the repository.`);
+      }
+    }
     const cloned = seconds(cloneStarted);
     const head = (await sandbox.exec("git rev-parse HEAD", { cwd: checkout })).stdout.trim();
     const commit = /^[0-9a-f]{40}$/.test(head) ? head : null;

@@ -24,7 +24,10 @@ import type { AnalyticsRange } from "@/features/dashboard/types/analytics.types"
 import { getServerSession } from "@/lib/auth/session";
 import { ensureAccountTeam } from "@/lib/services/account-team.service";
 import { getBillingOverview } from "@/lib/services/billing-overview.service";
-import { dashboardDeployments } from "@/lib/services/dashboard-deployments.service";
+import {
+  dashboardDeployments,
+  newDeploymentOptions,
+} from "@/lib/services/dashboard-deployments.service";
 import { getScopedProject } from "@/lib/services/dashboard-scope.service";
 import {
   dashboardDomains,
@@ -70,12 +73,23 @@ export default async function SectionPage({
   if (section === "deployments") {
     const session = await getServerSession();
     if (!session) notFound();
+    const projectSlug = scope === ALL_PROJECTS_SCOPE ? undefined : scope;
     const deployments = dashboardDeployments(
       session.user.id,
       username,
-      scope === ALL_PROJECTS_SCOPE ? undefined : scope,
+      projectSlug,
     );
-    return <DeploymentsPage deployments={deployments} />;
+    const newDeployment = projectSlug
+      ? newDeploymentOptions(session.user.id, username, projectSlug).catch(
+          () => null,
+        )
+      : undefined;
+    return (
+      <DeploymentsPage
+        deployments={deployments}
+        newDeployment={newDeployment}
+      />
+    );
   }
 
   if (section === "logs")

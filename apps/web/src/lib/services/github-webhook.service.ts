@@ -89,6 +89,8 @@ export async function processGitHubDeploymentWebhook(input: {
 function parseEvent(event: string, body: unknown): GitHubBuildEvent | null {
   if (event === "push") {
     const parsed = githubPushSchema.parse(body);
+    // A deleted branch arrives as a push to the all-zero commit: nothing to build.
+    if (/^0+$/.test(parsed.after)) return null;
     const branch = parsed.ref.slice("refs/heads/".length);
     return {
       branch,

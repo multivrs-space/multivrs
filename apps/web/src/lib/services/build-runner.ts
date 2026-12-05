@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CreateDeploymentInput } from "@multivrs/client";
 import { generateApiToken, hashApiToken, tokenHint } from "@/lib/api/api-token";
+import {
+  commitCheckoutArgs,
+  deployArgsFor,
+  shallowCloneArgs,
+} from "@/lib/deployments/build-location";
 import { prisma } from "@/lib/prisma";
 import {
   assertReadableDirectory,
@@ -81,9 +86,18 @@ async function executeDeployment(
     await appendRunnerLog(deploymentId, "Cloning repository");
     await runCommand(
       "git",
-      ["clone", "--depth", "1", input.repoUrl, "project"],
+      shallowCloneArgs(input.repoUrl, input.branch),
       tempDirectory,
     );
+    if (input.commitSha) {
+      await appendRunnerLog(
+        deploymentId,
+        `Checking out commit ${input.commitSha.slice(0, 7)}`,
+      );
+      for (const args of commitCheckoutArgs(input.commitSha)) {
+        await runCommand("git", args, checkoutDirectory);
+      }
+    }
 
     const workingDirectory = resolveWorkingDirectory(
       checkoutDirectory,
@@ -100,13 +114,13 @@ async function executeDeployment(
     const runner = await resolveCliRunner();
     await appendRunnerLog(
       deploymentId,
-      `Starting ${project.framework ?? "auto-detected"} production build`,
+      `Starting ${project.framework ?? "auto-detected"} ${input.target} build`,
     );
 
     const stream = createRunnerLogStream(deploymentId);
     await runCommand(
       runner.command,
-      runner.args,
+      deployArgsFor(runner.args, input.target),
       workingDirectory,
       cliEnvironment({
         apiUrl,
