@@ -9,6 +9,7 @@ import { LiveKeyRound, LiveTrash } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
 import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
 import { PageBody } from "@/features/dashboard/components/PageBody";
+import { ProjectBuildCard } from "@/features/dashboard/components/project/ProjectBuildCard";
 import { ProjectGeneralCard } from "@/features/dashboard/components/project/ProjectGeneralCard";
 import { useProjectSettings } from "@/features/dashboard/components/project/useProjectSettings";
 import {
@@ -30,6 +31,7 @@ export function ProjectSettingsPage({
     name,
     framework,
     repositoryUrl,
+    build,
     changed,
     busy,
     setDraft,
@@ -53,6 +55,13 @@ export function ProjectSettingsPage({
         onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
         onSave={save}
         repositoryUrl={repositoryUrl}
+      />
+      <ProjectBuildCard
+        build={build}
+        busy={busy}
+        changed={changed}
+        onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+        onSave={save}
       />
       <SettingsCard id="project-id">
         <SettingsCardBody

@@ -7,14 +7,18 @@ import { DomainConnectionSection } from "@/features/dashboard/components/DomainC
 import { DomainDnsRecordsSection } from "@/features/dashboard/components/DomainDnsRecordsSection";
 import { DomainDnsStatusPanels } from "@/features/dashboard/components/DomainDnsStatusPanels";
 import { DomainOverviewPanel } from "@/features/dashboard/components/DomainOverviewPanel";
+import { DomainPointingSection } from "@/features/dashboard/components/DomainPointingSection";
 import { PageBody } from "@/features/dashboard/components/PageBody";
 import { useDomainDns } from "@/features/dashboard/use-domain-dns";
 import type { DomainDetail, DomainDnsOverview } from "@/lib/domains/dns.types";
+import type { DomainPointing } from "@/lib/domains/domain-target";
 import type { DomainProjectOption } from "@/lib/services/domain.service";
 
 interface DomainDnsPageProps {
   domain: DomainDetail;
   initialOverview: DomainDnsOverview;
+  /** Records that point the domain here; null when DNS couldn't be checked. */
+  pointing: DomainPointing | null;
   backUrl: string;
   projects: DomainProjectOption[];
 }
@@ -22,6 +26,7 @@ interface DomainDnsPageProps {
 export function DomainDnsPage({
   domain,
   initialOverview,
+  pointing,
   backUrl,
   projects,
 }: DomainDnsPageProps) {
@@ -70,6 +75,13 @@ export function DomainDnsPage({
         onToggleRenew={updateAutoRenew}
       />
       <DomainConnectionSection domain={domain} projects={projects} />
+      {pointing ? (
+        <DomainPointingSection
+          domain={domain}
+          multivrsDns={dns.overview.delegated}
+          pointing={pointing}
+        />
+      ) : null}
       <DomainDnsRecordsSection
         overview={dns.overview}
         onAdd={() => dns.setEditorOpen(true)}

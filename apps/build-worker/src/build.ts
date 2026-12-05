@@ -52,8 +52,10 @@ function commandEnvironment(job: BuildJob) {
     MULTIVRS_DEPLOYMENT_ID: job.deploymentId,
     // Everything the CLI prints is streamed into the log; it needn't post steps too.
     MULTIVRS_LOG_STREAMED: "1",
-    // The sandbox base image ships bun here (see the Dockerfile check).
-    MULTIVRS_BUN_BINARY: "/usr/local/bin/bun",
+    // Customer builds use the current bun the Dockerfile installs for them, also
+    // first on the PATH for their own scripts; the base image's bun runs the sandbox.
+    MULTIVRS_BUN_BINARY: "/opt/bun/bin/bun",
+    PATH: "/opt/bun/bin:/root/.bun/bin:/usr/local/bin:/usr/bin:/bin",
     ...(job.framework ? { MULTIVRS_FRAMEWORK: job.framework } : {}),
     ...(job.input.buildCommand ? { MULTIVRS_BUILD_COMMAND: job.input.buildCommand } : {}),
     ...(job.input.installCommand ? { MULTIVRS_INSTALL_COMMAND: job.input.installCommand } : {}),

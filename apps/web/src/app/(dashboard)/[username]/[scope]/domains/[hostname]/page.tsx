@@ -5,6 +5,7 @@ import { getServerSession } from "@/lib/auth/session";
 import { domainProjectOptions } from "@/lib/services/domain.service";
 import { getDomainDns } from "@/lib/services/domain-dns.service";
 import { getDomainDetail } from "@/lib/services/domain-management.service";
+import { getDomainPointing } from "@/lib/services/domain-pointing.service";
 
 export default async function DomainPage({
   params,
@@ -25,6 +26,7 @@ export default async function DomainPage({
     <DomainDnsPage
       domain={data.domain}
       initialOverview={data.overview}
+      pointing={data.pointing}
       backUrl={`/${username}/${scope}/domains`}
       projects={data.projects}
     />
@@ -36,10 +38,13 @@ async function loadDomainPage(
   username: string,
   hostname: string,
 ) {
-  const [domain, overview, projects] = await Promise.all([
-    getDomainDetail(userId, hostname),
+  const detail = getDomainDetail(userId, hostname);
+  const [domain, overview, projects, pointing] = await Promise.all([
+    detail,
     getDomainDns(userId, hostname),
     domainProjectOptions(userId, username),
+    // DNS lookups only; a slow resolver mustn't fail the page.
+    detail.then((found) => getDomainPointing(found.hostname)).catch(() => null),
   ]);
-  return { domain, overview, projects };
+  return { domain, overview, projects, pointing };
 }

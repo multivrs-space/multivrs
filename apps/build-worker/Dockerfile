@@ -20,9 +20,14 @@ USER root
 ENV PATH=/root/.bun/bin:/usr/local/bin:/usr/bin:/bin
 # Pinned publisher: runtime deploys never resolve wrangler from a customer's node_modules.
 RUN bun install -g wrangler@4.152.0 && /root/.bun/bin/wrangler --version
+# Customer builds get a current bun of their own, so lockfiles written by recent
+# bun versions install as they are. The base image's bun stays for the sandbox.
+ARG BUILD_BUN_VERSION=1.4.4
+RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/opt/bun bash -s "bun-v${BUILD_BUN_VERSION}" \
+  && /opt/bun/bin/bun --version
 # The CLI changes most often, so it goes last: a CLI-only change rebuilds and
 # uploads just this small layer.
 COPY --from=cli-builder /source/target/release/multivrs /usr/local/bin/multivrs
-RUN multivrs --version && /usr/local/bin/bun --version
+RUN multivrs --version && /usr/local/bin/bun --version && /opt/bun/bin/bun --version
 
 WORKDIR /workspace

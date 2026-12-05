@@ -16,6 +16,7 @@ import {
   NotFoundError,
 } from "@multivrs/error-utils";
 import type { Project as ProjectRow } from "@prisma/client";
+import { storedBuildSettings } from "@/lib/deployments/build-settings";
 import { prisma } from "@/lib/prisma";
 import { recordAuditEvent } from "@/lib/services/audit-event.service";
 import { assertResourceAvailable } from "@/lib/services/billing-entitlement.service";
@@ -33,6 +34,10 @@ function toProject(row: ProjectRow): Project {
     slug: row.slug,
     framework: row.framework,
     repositoryUrl: row.repositoryUrl,
+    rootDirectory: row.rootDirectory,
+    installCommand: row.installCommand,
+    buildCommand: row.buildCommand,
+    outputDirectory: row.outputDirectory,
     ownerId: row.ownerId,
     organizationId: row.organizationId,
     productionDeploymentId: row.productionDeploymentId,
@@ -82,7 +87,9 @@ export async function createProject(
     : await accountOwnerFor(creatorId, input.account);
   const slug = input.slug ?? slugify(input.name);
   if (RESERVED_PROJECT_SLUGS.has(slug)) {
-    throw new ConflictError(`"${slug}" is reserved. Choose another project name.`);
+    throw new ConflictError(
+      `"${slug}" is reserved. Choose another project name.`,
+    );
   }
   if (input.organizationId) {
     const member = await prisma.member.findUnique({
@@ -127,6 +134,7 @@ export async function createProject(
       slug,
       framework: input.framework ?? null,
       repositoryUrl: input.repositoryUrl ?? null,
+      ...storedBuildSettings(input),
       ownerId,
       organizationId: input.organizationId,
     },
@@ -180,6 +188,7 @@ export async function updateProject(
       framework: input.framework,
       name: input.name,
       repositoryUrl: input.repositoryUrl,
+      ...storedBuildSettings(input),
     },
     where: { id },
   });

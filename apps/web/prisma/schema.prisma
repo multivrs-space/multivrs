@@ -160,6 +160,12 @@ model Project {
   slug                   String
   framework              String? // "nextjs" | "swift-rust" | "vite" | "static" | null (auto)
   repositoryUrl          String?
+  // Build settings every repository build uses unless the deploy names its own.
+  // Null: the repository root, and commands detected from the repository.
+  rootDirectory          String?
+  installCommand         String?
+  buildCommand           String?
+  outputDirectory        String?
   ownerId                String
   // The production alias pointer: which deployment production serves.
   productionDeploymentId String?   @unique
