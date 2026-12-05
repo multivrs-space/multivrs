@@ -2,6 +2,7 @@ import "server-only";
 import type { CreateDeploymentInput, Deployment } from "@multivrs/client";
 import { ConflictError } from "@multivrs/error-utils";
 import { after } from "next/server";
+import { withProjectBuildSettings } from "@/lib/deployments/build-settings";
 import { prisma } from "@/lib/prisma";
 import { runBackgroundDeployment } from "@/lib/services/build-runner";
 import {
@@ -21,9 +22,15 @@ import { getProject } from "@/lib/services/project.service";
 export async function startDeployment(
   userId: string,
   projectId: string,
-  input: CreateDeploymentInput,
+  requested: CreateDeploymentInput,
   apiUrl: string,
 ): Promise<Deployment> {
+  const input = requested.repoUrl
+    ? withProjectBuildSettings(
+        requested,
+        await getProject(userId, projectId, "deploy"),
+      )
+    : requested;
   const deployment = await createDeployment(userId, projectId, input);
   if (!input.repoUrl) return deployment;
   if (cloudBuildConfigured()) {
@@ -63,7 +70,7 @@ export async function startDeployment(
 
 /**
  * Build a deployment's branch again, to the same target, from the project's
- * repository. Settings typed at import aren't stored, so detection reruns.
+ * repository, with the project's stored build settings.
  */
 export async function redeploy(
   userId: string,

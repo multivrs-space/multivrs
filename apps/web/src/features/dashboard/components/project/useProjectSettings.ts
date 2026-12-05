@@ -6,19 +6,28 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { readableError, requestOk } from "@/lib/api/request.client";
+import {
+  BUILD_SETTING_KEYS,
+  type BuildSettingKey,
+} from "@/lib/deployments/build-settings";
+
+export type ProjectDraft = {
+  name?: string;
+  framework?: string;
+  repositoryUrl?: string;
+} & Partial<Record<BuildSettingKey, string>>;
 
 /** Draft edits to a project, saving them, and deleting the project. */
 export function useProjectSettings(project: Project, username: string) {
   const router = useRouter();
-  const [draft, setDraft] = useState<{
-    name?: string;
-    framework?: string;
-    repositoryUrl?: string;
-  }>({});
+  const [draft, setDraft] = useState<ProjectDraft>({});
   const [busy, setBusy] = useState<"delete" | "save" | null>(null);
   const name = draft.name ?? project.name;
   const framework = draft.framework ?? project.framework ?? "auto";
   const repositoryUrl = draft.repositoryUrl ?? project.repositoryUrl ?? "";
+  const build = Object.fromEntries(
+    BUILD_SETTING_KEYS.map((key) => [key, draft[key] ?? project[key] ?? ""]),
+  ) as Record<BuildSettingKey, string>;
   const changed = Object.keys(draft).length > 0;
 
   function save() {
@@ -28,6 +37,7 @@ export function useProjectSettings(project: Project, username: string) {
       `/api/projects/${project.id}`,
       {
         body: JSON.stringify({
+          ...build,
           framework: framework === "auto" ? null : framework,
           name,
           repositoryUrl: repositoryUrl.trim() || null,
@@ -73,6 +83,7 @@ export function useProjectSettings(project: Project, username: string) {
     name,
     framework,
     repositoryUrl,
+    build,
     changed,
     busy,
     setDraft,

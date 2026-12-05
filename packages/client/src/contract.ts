@@ -27,6 +27,8 @@ const repositoryPathSchema = z
     return !value.startsWith("/") && !segments.includes("..");
   }, "path must stay inside the repository");
 
+const commandSchema = z.string().max(2_000);
+
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const projectSchema = z.object({
@@ -35,6 +37,11 @@ export const projectSchema = z.object({
   slug: z.string(),
   framework: z.enum(FRAMEWORK_IDS).nullable(),
   repositoryUrl: repositoryUrlSchema.nullable(),
+  /** Build settings repository builds use unless a deploy names its own. Null: detected. */
+  rootDirectory: repositoryPathSchema.nullable().default(null),
+  installCommand: commandSchema.nullable().default(null),
+  buildCommand: commandSchema.nullable().default(null),
+  outputDirectory: repositoryPathSchema.nullable().default(null),
   ownerId: z.string(),
   organizationId: z.string().nullable(),
   productionDeploymentId: z.string().nullable(),
@@ -48,6 +55,10 @@ export const createProjectInputSchema = z.object({
   slug: z.string().min(1).max(100).regex(SLUG_PATTERN, "slug must be kebab-case").optional(),
   framework: z.enum(FRAMEWORK_IDS).nullable().optional(),
   repositoryUrl: repositoryUrlSchema.optional(),
+  rootDirectory: repositoryPathSchema.optional(),
+  installCommand: commandSchema.optional(),
+  buildCommand: commandSchema.optional(),
+  outputDirectory: repositoryPathSchema.optional(),
   organizationId: z.string().uuid().optional(),
   /** Username of the account to create it in; your own by default. Needs a team role there. */
   account: z.string().min(1).max(100).optional(),
@@ -58,6 +69,11 @@ export const updateProjectInputSchema = z.object({
   framework: z.enum(FRAMEWORK_IDS).nullable(),
   name: z.string().trim().min(1).max(100),
   repositoryUrl: repositoryUrlSchema.nullable().optional(),
+  /** Left out: unchanged. Null or blank: back to detected. */
+  rootDirectory: repositoryPathSchema.nullable().optional(),
+  installCommand: commandSchema.nullable().optional(),
+  buildCommand: commandSchema.nullable().optional(),
+  outputDirectory: repositoryPathSchema.nullable().optional(),
 });
 export type UpdateProjectInput = z.infer<typeof updateProjectInputSchema>;
 
@@ -86,8 +102,8 @@ export const createDeploymentInputSchema = z.object({
   target: z.enum(DEPLOYMENT_TARGETS).default("preview"),
   repoUrl: repositoryUrlSchema.optional(),
   rootDirectory: repositoryPathSchema.optional(),
-  buildCommand: z.string().max(2_000).optional(),
-  installCommand: z.string().max(2_000).optional(),
+  buildCommand: commandSchema.optional(),
+  installCommand: commandSchema.optional(),
   outputDirectory: repositoryPathSchema.optional(),
   env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(20_000)).optional(),
 });

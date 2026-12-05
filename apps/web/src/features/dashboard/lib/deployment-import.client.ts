@@ -9,6 +9,10 @@ import type {
   DeploymentImportConfig,
   RepositorySource,
 } from "@/features/dashboard/types/deployment-import.types";
+import {
+  BUILD_SETTING_KEYS,
+  storedBuildSettings,
+} from "@/lib/deployments/build-settings";
 
 const errorSchema = z.object({ error: z.object({ message: z.string() }) });
 const logsSchema = z.array(deploymentLogSchema);
@@ -25,6 +29,7 @@ export async function createImportProject(
   const response = await fetch("/api/projects", {
     body: JSON.stringify({
       account: source.team === "dashboard" ? undefined : source.team,
+      ...buildSettings(config),
       framework: config.framework,
       name: config.projectName.trim(),
       repositoryUrl: source.url,
@@ -59,14 +64,35 @@ export async function queueImportDeployment(
   return deploymentSchema.parse(await response.json());
 }
 
-/** A project created by an earlier attempt keeps its name; the framework follows the form. */
+/** The form's folder and commands, stored on the project for every later build. */
+function buildSettings(config: DeploymentImportConfig) {
+  return storedBuildSettings({
+    buildCommand: config.buildCommand,
+    installCommand: config.installCommand,
+    outputDirectory: config.outputDirectory,
+    rootDirectory: config.rootDirectory,
+  });
+}
+
+/**
+ * A project created by an earlier attempt keeps its name; the framework and
+ * build settings follow the form.
+ */
 export async function updateImportProject(
   project: Project,
   config: DeploymentImportConfig,
 ) {
-  if (project.framework === config.framework) return project;
+  const settings = buildSettings(config);
+  const unchanged =
+    project.framework === config.framework &&
+    BUILD_SETTING_KEYS.every((key) => project[key] === settings[key]);
+  if (unchanged) return project;
   const response = await fetch(`/api/projects/${project.id}`, {
-    body: JSON.stringify({ framework: config.framework, name: project.name }),
+    body: JSON.stringify({
+      ...settings,
+      framework: config.framework,
+      name: project.name,
+    }),
     headers: { "content-type": "application/json" },
     method: "PATCH",
   });
