@@ -2,6 +2,7 @@ import "server-only";
 import type { CreateDeploymentInput, Deployment } from "@multivrs/client";
 import { ConflictError } from "@multivrs/error-utils";
 import { after } from "next/server";
+import { buildMachineCanReach } from "@/lib/deployments/build-location";
 import { withProjectBuildSettings } from "@/lib/deployments/build-settings";
 import { prisma } from "@/lib/prisma";
 import { runBackgroundDeployment } from "@/lib/services/build-runner";
@@ -33,7 +34,9 @@ export async function startDeployment(
     : requested;
   const deployment = await createDeployment(userId, projectId, input);
   if (!input.repoUrl) return deployment;
-  if (cloudBuildConfigured()) {
+  // The build machine calls the dashboard back, so it can't build for one
+  // running on this computer; the local runner does instead.
+  if (cloudBuildConfigured() && buildMachineCanReach(apiUrl)) {
     await dispatchCloudBuild({
       apiUrl,
       deploymentId: deployment.id,

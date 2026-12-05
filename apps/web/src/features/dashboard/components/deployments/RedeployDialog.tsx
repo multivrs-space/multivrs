@@ -84,7 +84,7 @@ export function RedeployDialog({
           </AlertDialogTitle>
           <AlertDialogDescription className="text-[13px] text-muted-foreground">
             Builds the latest commit on {source.branch} again and deploys it to{" "}
-            {source.target}. Framework and build steps are detected afresh.
+            {source.target}, with the project's build settings.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="gap-2">

@@ -3,10 +3,12 @@
 import { Suspense } from "react";
 import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
 import { DeploymentsBoard } from "@/features/dashboard/components/deployments/DeploymentsBoard";
+import { NewDeploymentButton } from "@/features/dashboard/components/deployments/NewDeploymentButton";
 import { PageBody } from "@/features/dashboard/components/PageBody";
 import { DeploymentsTableSkeleton } from "@/features/dashboard/components/skeletons/DataSectionSkeletons";
 import { useDashboardScope } from "@/features/dashboard/lib/useDashboardScope";
 import type { DeploymentCreator } from "@/features/dashboard/types/deployment-creator.types";
+import type { NewDeploymentOptions } from "@/lib/deployments/new-deployment";
 
 export interface DashboardDeployment {
   id: string;
@@ -43,13 +45,26 @@ export interface DashboardDeployment {
 /** Build history and promotion status across this scope. */
 export function DeploymentsPage({
   deployments,
+  newDeployment,
 }: {
   deployments: Promise<DashboardDeployment[] | null>;
+  /** One project's page: what starting a build of any branch needs. */
+  newDeployment?: Promise<NewDeploymentOptions | null>;
 }) {
   const { isAllProjects, scope, username } = useDashboardScope();
   return (
     <PageBody>
       <DashboardPageHeader
+        actions={
+          newDeployment ? (
+            <Suspense fallback={null}>
+              <NewDeploymentButton
+                deploymentsHref={`/${username}/${scope}/deployments`}
+                options={newDeployment}
+              />
+            </Suspense>
+          ) : null
+        }
         description="Every build, where it went and what it shipped, newest first. Builds in progress stay pinned on top."
         eyebrow={isAllProjects ? `${username} · All projects` : scope}
         title="Deployments"

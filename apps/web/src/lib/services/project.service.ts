@@ -219,7 +219,7 @@ export async function deleteProject(
 
 export type ProjectAction = "create" | "delete" | "deploy" | "read" | "update";
 
-function canProject(role: string, action: ProjectAction): boolean {
+export function canProject(role: string, action: ProjectAction): boolean {
   if (role === "owner" || role === "admin") return true;
   if (role === "developer") return action !== "delete";
   return action === "read" && (role === "viewer" || role === "billing");

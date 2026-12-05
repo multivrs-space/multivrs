@@ -1,9 +1,18 @@
 import "server-only";
 import type { DashboardDeployment } from "@/features/dashboard/components/DeploymentsPage";
+import {
+  deploymentBranchChoices,
+  type NewDeploymentOptions,
+} from "@/lib/deployments/new-deployment";
 import { prisma } from "@/lib/prisma";
 import { accountOwnerIdForSlug } from "@/lib/services/dashboard-scope.service";
 import { CREATOR_INCLUDE, toCreator } from "@/lib/services/deployment-creator";
-import { projectAccessWhere } from "@/lib/services/project-access";
+import { canProject } from "@/lib/services/project.service";
+import {
+  projectAccessWhere,
+  projectRole,
+  projectRoleInclude,
+} from "@/lib/services/project-access";
 
 const STATUS: Record<string, DashboardDeployment["status"]> = {
   ready: "Ready",
@@ -91,4 +100,36 @@ export async function dashboardDeployments(
       errorMessage: deployment.errorMessage,
     };
   });
+}
+
+/**
+ * What starting a new deployment of the project at `projectSlug` needs, or
+ * null when it has no repository or the viewer can't deploy it.
+ */
+export async function newDeploymentOptions(
+  viewerId: string,
+  username: string,
+  projectSlug: string,
+): Promise<NewDeploymentOptions | null> {
+  const ownerId = await accountOwnerIdForSlug(username);
+  if (!ownerId) return null;
+  const project = await prisma.project.findFirst({
+    where: { ownerId, slug: projectSlug, OR: projectAccessWhere(viewerId) },
+    include: {
+      ...projectRoleInclude(viewerId),
+      deployments: {
+        orderBy: { createdAt: "desc" },
+        select: { branch: true, target: true },
+        take: 50,
+      },
+    },
+  });
+  if (!project?.repositoryUrl) return null;
+  const role = project.ownerId === viewerId ? "owner" : projectRole(project);
+  if (!role || !canProject(role, "deploy")) return null;
+  return {
+    projectId: project.id,
+    repositoryUrl: project.repositoryUrl,
+    ...deploymentBranchChoices(project.deployments),
+  };
 }
