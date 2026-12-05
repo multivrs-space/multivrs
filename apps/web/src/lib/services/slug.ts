@@ -1,5 +1,12 @@
-/** Slugs taken by dashboard routes under /[username] (e.g. /[username]/new). */
-export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set(["new"]);
+/**
+ * Slugs taken by dashboard routes under /[username] (e.g. /[username]/new) or
+ * by platform hostnames under the deployment domain (cname.<domain> is where
+ * custom domains point).
+ */
+export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
+  "new",
+  "cname",
+]);
 
 /**
  * Derive a URL-safe kebab-case slug from a project name.

@@ -9,9 +9,14 @@ compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 workers_dev = true
 preview_urls = false
 
-# Customer deployments: <project-or-deployment>.multivrs.app
+# Customer deployments: <project-or-deployment>.multivrs.app, plus customers'
+# own domains. A custom hostname is attached to the multivrs.app zone, so only
+# the catch-all `*/*` route matches it; the control plane maps the hostname to
+# its project. The zone needs a fallback origin (an originless proxied record
+# such as `cname.multivrs.app`, AAAA 100::) for custom hostnames to resolve.
 routes = [
   { pattern = "*.multivrs.app/*", zone_name = "multivrs.app" },
+  { pattern = "*/*", zone_name = "multivrs.app" },
 ]
 
 # R2 bucket that stores every deployment's blobs + manifests.
