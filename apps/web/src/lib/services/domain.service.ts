@@ -21,15 +21,20 @@ export interface DomainProjectOption {
   slug: string;
 }
 
-/** The domains of the account at `username` that the viewer can see. */
+/**
+ * The domains of the account at `username` (a user's name or a team's slug)
+ * that the viewer can see.
+ */
 export async function dashboardDomains(
   viewerId: string,
   username: string,
   projectSlug?: string,
 ): Promise<DashboardDomain[]> {
+  const ownerId = await accountOwnerIdForSlug(username);
+  if (!ownerId) return [];
   const domains = await prisma.domain.findMany({
     where: {
-      user: { username },
+      userId: ownerId,
       OR: ownedOrTeamWhere(viewerId),
       ...(projectSlug ? { project: { slug: projectSlug } } : {}),
     },
