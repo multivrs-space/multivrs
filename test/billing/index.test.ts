@@ -131,13 +131,13 @@ describe("billing entitlement decisions", () => {
     expect(METER_CATALOG.function_memory_mb_ms).toMatchObject({
       hobbyAllowance: gibHourMbMs,
       proAllowance: 8n * gibHourMbMs,
-      unitPriceCents: 2.5,
+      unitPriceCents: 3,
       unitSize: gibHourMbMs,
     });
     expect(METER_CATALOG.sandbox_memory_mb_ms).toMatchObject({
       hobbyAllowance: gibHourMbMs,
       proAllowance: 4n * gibHourMbMs,
-      unitPriceCents: 2.5,
+      unitPriceCents: 3,
       unitSize: gibHourMbMs,
     });
     expect(METER_CATALOG.sandbox_creations).toMatchObject({
@@ -154,9 +154,14 @@ describe("billing entitlement decisions", () => {
     });
   });
 
-  it("accumulates fractional-cent catalog rates without underbilling", () => {
+  it("accumulates fractional-cent rates without underbilling", () => {
     const gibHourMbMs = 1024n * 3_600_000n;
-    const enabled = context({ overagesEnabled: true, plan: "pro" });
+    // A negotiated rate of 2.5 cents per GiB-hour.
+    const enabled = context({
+      overageRateOverrides: { function_memory_mb_ms: 2.5 },
+      overagesEnabled: true,
+      plan: "pro",
+    });
     const first = decideUsage({
       context: enabled,
       currentEstimatedCostCents: 0,

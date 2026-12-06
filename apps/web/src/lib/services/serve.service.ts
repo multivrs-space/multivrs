@@ -9,8 +9,8 @@ import {
 import { deploymentEnvironment } from "@/lib/services/environment-variable.service";
 
 export interface ServeResolution {
-  /** Production deployment on a paid plan: its container never sleeps. */
-  alwaysOn: boolean;
+  /** Production on a paid plan: its app is woken as visitors arrive. */
+  prewarm: boolean;
   analyticsEnabled: boolean;
   deploymentId: string;
   artifactHash: string;
@@ -102,11 +102,12 @@ async function readyResolution(
       id: row.id,
     }),
   );
-  const alwaysOn =
+  // Cold start prevention: compute wakes the app as visitors arrive.
+  const prewarm =
     billing?.productionDeploymentId === deployment.id &&
     (await paidPlan(billing.ownerId, deployment.projectId));
   return {
-    alwaysOn,
+    prewarm,
     analyticsEnabled: settings?.analyticsEnabled ?? true,
     artifactHash: deployment.artifactHash,
     attackMode: settings?.attackMode ?? false,

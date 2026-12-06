@@ -7,7 +7,12 @@ import type {
 const DAY_MS = 86_400_000;
 const GiB = 1024 ** 3;
 
-export type MeterFormat = "count" | "bytes" | "minutes" | "duration";
+export type MeterFormat =
+  | "count"
+  | "bytes"
+  | "minutes"
+  | "duration"
+  | "gibHours";
 export type MeterTone = "ok" | "near" | "over";
 
 /** 5 → "5", 1.5 → "1.5", 38.437 → "38.44": no trailing zeros. */
@@ -28,12 +33,17 @@ function duration(ms: number): string {
   return `${fixed(ms / 3_600_000, 1)} h`;
 }
 
+/** Memory meters count MiB × ms; billing and pricing speak GiB-hours. */
+const MIB_MS_PER_GIB_HOUR = 1024 * 3_600_000;
+
 /** A meter amount in its own unit, short enough for a row. */
 export function formatAmount(value: number, format: MeterFormat): string {
   if (format === "bytes") return value ? bytes(value) : "0 B";
   if (format === "minutes")
     return `${formatCompact(Math.round(value / 60_000))} min`;
   if (format === "duration") return value ? duration(value) : "0 s";
+  if (format === "gibHours")
+    return `${fixed(value / MIB_MS_PER_GIB_HOUR, 2)} GiB-h`;
   return formatCompact(value);
 }
 

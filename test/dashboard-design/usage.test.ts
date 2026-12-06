@@ -77,6 +77,9 @@ describe("usage meters", () => {
     expect(formatAmount(38.4 * GiB, "bytes")).toBe("38.4 GB");
     expect(formatAmount(431 * 60_000, "minutes")).toBe("431 min");
     expect(formatAmount(90 * 60_000, "duration")).toBe("90 min");
+    // Memory meters count MiB × ms: 2 GiB for 15 minutes is half a GiB-hour.
+    expect(formatAmount(2048 * 15 * 60_000, "gibHours")).toBe("0.5 GiB-h");
+    expect(formatAmount(0, "gibHours")).toBe("0 GiB-h");
     expect(formatAmount(3 * 3_600_000, "duration")).toBe("3 h");
     expect(formatAmount(1_284_000, "count")).toBe("1.3M");
   });

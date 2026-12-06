@@ -82,7 +82,7 @@ export const METER_CATALOG: Record<string, MetricDefinition> = {
     MB_MS_PER_GIB_HOUR,
     8n * MB_MS_PER_GIB_HOUR,
     MB_MS_PER_GIB_HOUR,
-    2.5,
+    3,
   ),
   image_cache_reads: meter(
     "image_cache_reads",
@@ -128,7 +128,7 @@ export const METER_CATALOG: Record<string, MetricDefinition> = {
     MB_MS_PER_GIB_HOUR,
     4n * MB_MS_PER_GIB_HOUR,
     MB_MS_PER_GIB_HOUR,
-    2.5,
+    3,
   ),
   sandbox_network_bytes: meter("sandbox_network", GiB, 10n * GiB, GiB, 10),
   sandbox_operations: meter("sandbox_operations", 100n, 1_000n, 1_000n, 10),
