@@ -32,6 +32,7 @@ const repository = (
 export const LAB_REPOSITORIES = [
   repository(1, "storefront", "TypeScript", true, "2026-10-28T08:00:00Z"),
   repository(2, "api", "TypeScript", true, "2026-10-26T12:00:00Z"),
+  repository(4, "platform", "TypeScript", true, "2026-10-20T15:00:00Z"),
   repository(3, "docs", "MDX", false, "2026-10-12T09:00:00Z"),
 ];
 
@@ -44,6 +45,7 @@ export const LAB_DETECTION: DetectionState = {
     packageManager: "bun",
     buildCommand: "next build",
     outputDirectory: ".next",
+    monorepo: null,
   },
 };
 

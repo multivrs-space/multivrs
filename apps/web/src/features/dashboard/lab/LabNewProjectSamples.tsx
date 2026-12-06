@@ -32,12 +32,26 @@ export function LabNewProjectSamples() {
       <div className="grid items-start gap-3 lg:grid-cols-12">
         <DashCard className="lg:col-span-8">
           <DashCardHeader
-            description="acme · 3 repositories"
+            description="acme · 4 repositories"
             mark={<GitHubMark className="size-4" />}
             title="Import from GitHub"
           />
           <GitHubRepositoryList
-            frameworks={{ "acme/storefront": "nextjs", "acme/api": "hono" }}
+            stacks={{
+              "acme/storefront": { framework: "nextjs", monorepo: null },
+              "acme/api": { framework: "hono", monorepo: null },
+              "acme/platform": {
+                framework: null,
+                monorepo: {
+                  tool: "turborepo",
+                  apps: [
+                    { path: "apps/web", framework: "nextjs" },
+                    { path: "apps/site", framework: "swift-rust" },
+                    { path: "apps/admin", framework: "vite" },
+                  ],
+                },
+              },
+            }}
             importingId={null}
             loading={false}
             onImport={() => undefined}

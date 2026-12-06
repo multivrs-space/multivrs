@@ -6,6 +6,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { githubAccessToken, githubFetch } from "@/lib/github/github-client";
 import { GitHubFilesystem } from "@/lib/github/github-filesystem";
+import { detectRepositoryMonorepo } from "@/lib/github/monorepo-detection";
 import {
   type FrameworkDetection,
   frameworkDetectionQuerySchema,
@@ -37,9 +38,16 @@ export async function GET(req: NextRequest) {
         { status: 404 },
       );
     }
-    const result = await detectProject(
-      new GitHubFilesystem({ ...parsed.data, ref }, token),
-    );
+    const files = new GitHubFilesystem({ ...parsed.data, ref }, token);
+    const [result, monorepo] = await Promise.all([
+      detectProject(files),
+      // Only the top level says whether the repository is a monorepo.
+      parsed.data.root
+        ? null
+        : detectRepositoryMonorepo({ owner, repo, ref }, token, files).catch(
+            () => null,
+          ),
+    ]);
     const framework = result.frameworkId
       ? getFramework(result.frameworkId)
       : undefined;
@@ -50,6 +58,7 @@ export async function GET(req: NextRequest) {
       packageManager: result.packageManager,
       buildCommand: framework?.build.buildCommand ?? null,
       outputDirectory: framework?.build.outputDirectory ?? null,
+      monorepo,
     };
     return NextResponse.json(body);
   } catch (err: unknown) {

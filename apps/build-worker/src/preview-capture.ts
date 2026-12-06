@@ -1,5 +1,5 @@
 import { type BuildJob, deploymentSchema } from "@multivrs/client";
-import { PREVIEW_HEADER, previewObjectKey, previewToken } from "@multivrs/client/preview";
+import { PREVIEW_COOKIE, previewObjectKey, previewToken } from "@multivrs/client/preview";
 import type { BuildWorkerEnv } from "./build-worker.types";
 
 const VIEWPORT = { width: 1280, height: 800 };
@@ -46,10 +46,16 @@ export async function captureDeploymentPreview(
         url,
         viewport: VIEWPORT,
         gotoOptions: { waitUntil: "networkidle2", timeout: 20_000 },
+        // A moment for font swaps and entrance animations once it settles.
+        waitForTimeout: 1_500,
         // Signed for this deployment, so the visit is never counted or billed.
-        setExtraHTTPHeaders: {
-          [PREVIEW_HEADER]: await previewToken(env.RUNTIME_ORIGIN_SECRET, deploymentId),
-        },
+        cookies: [
+          {
+            name: PREVIEW_COOKIE,
+            value: await previewToken(env.RUNTIME_ORIGIN_SECRET, deploymentId),
+            url,
+          },
+        ],
         screenshotOptions: { type: "jpeg", quality: 80 },
       }),
       signal: AbortSignal.timeout(45_000),

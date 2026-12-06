@@ -77,7 +77,7 @@ export async function getProjectAnalytics(
       queryAnalytics(top("blob3", requests)),
       queryAnalytics(top("blob5", requests, COUNTRY_LIMIT)),
       queryAnalytics(
-        `SELECT SUM(_sample_interval) pageviews, uniq(blob6) visitors, uniq(blob7) sessions FROM ${DATASET} WHERE ${pages}`,
+        `SELECT SUM(_sample_interval) pageviews, COUNT(DISTINCT blob6) visitors, COUNT(DISTINCT blob7) sessions FROM ${DATASET} WHERE ${pages}`,
       ),
       queryAnalytics(
         `SELECT ${selected.bucket} bucket, SUM(_sample_interval) pageviews FROM ${DATASET} WHERE ${pages} GROUP BY bucket ORDER BY bucket`,

@@ -1,4 +1,4 @@
-import { FRAMEWORK_IDS } from "@multivrs/config";
+import { FRAMEWORK_IDS, MONOREPO_TOOLS } from "@multivrs/config";
 import { z } from "zod";
 
 export const githubRepositorySchema = z.object({
@@ -54,6 +54,16 @@ export const frameworkDetectionQuerySchema = z.object({
     ),
 });
 
+/** A monorepo's tool and the apps found in its workspace folders. */
+export const monorepoDetectionSchema = z.object({
+  tool: z.enum(MONOREPO_TOOLS),
+  apps: z.array(
+    z.object({ path: z.string(), framework: z.enum(FRAMEWORK_IDS) }),
+  ),
+});
+
+export type MonorepoDetection = z.infer<typeof monorepoDetectionSchema>;
+
 export const frameworkDetectionSchema = z.object({
   /** The branch that was read (resolves the default branch when none was given). */
   ref: z.string(),
@@ -62,6 +72,8 @@ export const frameworkDetectionSchema = z.object({
   packageManager: z.enum(["bun", "pnpm", "yarn", "npm"]),
   buildCommand: z.string().nullable(),
   outputDirectory: z.string().nullable(),
+  /** Top-level detections only: `null` for a single project. */
+  monorepo: monorepoDetectionSchema.nullable().default(null),
 });
 
 export type FrameworkDetection = z.infer<typeof frameworkDetectionSchema>;
