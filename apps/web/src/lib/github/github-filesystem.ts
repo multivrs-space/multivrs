@@ -21,6 +21,8 @@ interface RepositoryLocation {
  */
 export class GitHubFilesystem implements DetectorFilesystem {
   private listing: Promise<Set<string>> | null = null;
+  /** Several detectors read package.json; each file costs one request. */
+  private readonly reads = new Map<string, Promise<string>>();
 
   constructor(
     private readonly location: RepositoryLocation,
@@ -56,12 +58,41 @@ export class GitHubFilesystem implements DetectorFilesystem {
     return (await this.names()).has(path);
   }
 
-  async readFile(path: string): Promise<string> {
+  readFile(path: string): Promise<string> {
+    let read = this.reads.get(path);
+    if (!read) {
+      read = this.fetchFile(path);
+      this.reads.set(path, read);
+    }
+    return read;
+  }
+
+  private async fetchFile(path: string): Promise<string> {
     const response = await githubFetch(this.contentsPath(path), this.token);
     if (!response.ok) throw new Error(`Could not read ${path}`);
     const file = fileSchema.parse(await response.json());
     if (file.encoding !== "base64")
       throw new Error(`Unexpected encoding for ${path}`);
     return Buffer.from(file.content, "base64").toString("utf8");
+  }
+}
+
+/**
+ * One folder of a repository whose file list is already known (see
+ * github-tree.ts): `exists` costs nothing, and reads go through `reader`.
+ */
+export class GitHubTreeFilesystem implements DetectorFilesystem {
+  constructor(
+    private readonly paths: ReadonlySet<string>,
+    private readonly folder: string,
+    private readonly reader: GitHubFilesystem,
+  ) {}
+
+  async exists(path: string): Promise<boolean> {
+    return this.paths.has(`${this.folder}/${path}`);
+  }
+
+  readFile(path: string): Promise<string> {
+    return this.reader.readFile(`${this.folder}/${path}`);
   }
 }

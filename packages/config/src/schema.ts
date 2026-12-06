@@ -8,6 +8,10 @@
  */
 import { z } from "zod";
 
+/** Monorepo tools detection recognises; `workspaces` is plain package-manager workspaces. */
+export const MONOREPO_TOOLS = ["turborepo", "nx", "lerna", "workspaces"] as const;
+export type MonorepoTool = (typeof MONOREPO_TOOLS)[number];
+
 /** Frameworks detection + builders understand. `null`/omitted = auto-detect. */
 export const FRAMEWORK_IDS = [
   "nextjs",

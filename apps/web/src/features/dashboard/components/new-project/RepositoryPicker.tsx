@@ -10,7 +10,7 @@ import { DashboardSearchInput } from "@/features/dashboard/components/DashboardS
 import { GitHubMark } from "@/features/dashboard/components/GitHubMark";
 import { GitHubRepositoryList } from "@/features/dashboard/components/new-project/GitHubRepositoryList";
 import { useGithubRepositories } from "@/features/dashboard/hooks/useGithubRepositories";
-import { useRepositoryFrameworks } from "@/features/dashboard/hooks/useRepositoryFrameworks";
+import { useRepositoryStacks } from "@/features/dashboard/hooks/useRepositoryStacks";
 import { authClient } from "@/lib/auth-client";
 import type { GitHubRepository } from "@/lib/schemas/github.schemas";
 import { cn } from "@/lib/utils";
@@ -30,7 +30,7 @@ export function RepositoryPicker({
   onImport,
 }: RepositoryPickerProps) {
   const github = useGithubRepositories();
-  const frameworks = useRepositoryFrameworks(github.repositories);
+  const stacks = useRepositoryStacks(github.repositories);
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const repositories = github.repositories.filter((repository) =>
@@ -100,7 +100,7 @@ export function RepositoryPicker({
           </div>
           <GitHubRepositoryList
             error={github.error}
-            frameworks={frameworks}
+            stacks={stacks}
             importingId={importingId}
             loading={github.loading}
             onImport={onImport}

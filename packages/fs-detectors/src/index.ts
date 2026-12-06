@@ -4,6 +4,7 @@ import { detectPackageManager, type PackageManager } from "./detect-package-mana
 import type { DetectorFilesystem } from "./filesystem";
 
 export * from "./detect-framework";
+export * from "./detect-monorepo";
 export * from "./detect-package-manager";
 export * from "./filesystem";
 

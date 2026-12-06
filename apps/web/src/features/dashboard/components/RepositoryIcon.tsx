@@ -1,67 +1,42 @@
 import type { FrameworkId } from "@multivrs/config";
-import Image from "next/image";
+import { StackGlyph } from "@/features/dashboard/components/StackGlyph";
 import { FRAMEWORK_LABELS } from "@/features/dashboard/constants/framework-labels";
-import {
-  FRAMEWORK_ICONS,
-  LANGUAGE_ICONS,
-} from "@/features/dashboard/constants/stack-icons";
+import { cn } from "@/lib/utils";
 
-const ICON_SIZE = 18;
-
-/** Framework logo when detected, else the language logo, else the initial. */
+/** Framework mark when detected, else the language's, else the initial. */
 export function RepositoryIcon({
+  className,
   framework,
   language,
   name,
+  round = false,
   size = "md",
 }: {
+  className?: string;
   framework: FrameworkId | null | undefined;
   language: string | null;
   name: string;
-  /** `lg` for page heroes. */
-  size?: "md" | "lg";
+  /** A circle, as in repository lists, rather than a tile. */
+  round?: boolean;
+  /** `lg` for page heroes, `sm` for overlapping stacks. */
+  size?: "sm" | "md" | "lg";
 }) {
-  const icon =
-    (framework ? FRAMEWORK_ICONS[framework] : undefined) ??
-    (language ? LANGUAGE_ICONS[language] : undefined);
   const label = framework ? FRAMEWORK_LABELS[framework] : (language ?? name);
   return (
     <span
       title={label}
-      className={
+      className={cn(
+        "grid shrink-0 place-items-center text-foreground/85",
         size === "lg"
-          ? "surface-raised grid size-12 shrink-0 place-items-center rounded-tile text-sm font-semibold uppercase text-foreground/80 [&_img]:size-6!"
-          : "surface-inset grid size-8 shrink-0 place-items-center rounded-[9px] text-xs font-semibold uppercase text-foreground/80"
-      }
-    >
-      {icon ? (
-        <>
-          <Image
-            src={icon.light}
-            alt={label}
-            width={ICON_SIZE}
-            height={ICON_SIZE}
-            className={
-              icon.dark
-                ? "size-[18px] object-contain dark:hidden"
-                : "size-[18px] object-contain"
-            }
-            unoptimized
-          />
-          {icon.dark ? (
-            <Image
-              src={icon.dark}
-              alt=""
-              width={ICON_SIZE}
-              height={ICON_SIZE}
-              className="hidden size-[18px] object-contain dark:block"
-              unoptimized
-            />
-          ) : null}
-        </>
-      ) : (
-        name[0]
+          ? "surface-raised size-12 rounded-tile [&_svg]:size-6"
+          : size === "sm"
+            ? "surface-inset size-6 rounded-[7px] [&_svg]:size-3.5"
+            : "surface-inset size-8 rounded-[9px] [&_svg]:size-[17px]",
+        round && "rounded-full",
+        className,
       )}
+    >
+      <StackGlyph framework={framework} language={language} name={name} />
     </span>
   );
 }
