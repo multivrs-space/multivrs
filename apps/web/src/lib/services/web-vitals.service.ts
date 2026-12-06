@@ -36,10 +36,10 @@ export async function getProjectWebVitals(
     const filter = `index1 = '${id}' AND blob4 = 'web-vital' AND timestamp >= NOW() - INTERVAL '${period}'`;
     const [rows, routeRows, deviceRows] = await Promise.all([
       queryAnalytics(
-        `SELECT blob5 name, quantile(0.75)(double1) value, SUM(_sample_interval) samples, 100 * SUM(if(blob6 = 'good', _sample_interval, 0)) / SUM(_sample_interval) goodRate FROM ${DATASET} WHERE ${filter} GROUP BY name`,
+        `SELECT blob5 name, quantileExactWeighted(0.75)(double1, _sample_interval) value, SUM(_sample_interval) samples, 100 * SUM(if(blob6 = 'good', _sample_interval, 0)) / SUM(_sample_interval) goodRate FROM ${DATASET} WHERE ${filter} GROUP BY name`,
       ),
       queryAnalytics(
-        `SELECT blob3 path, blob5 name, quantile(0.75)(double1) value, SUM(_sample_interval) samples FROM ${DATASET} WHERE ${filter} GROUP BY path, name ORDER BY samples DESC LIMIT 80`,
+        `SELECT blob3 path, blob5 name, quantileExactWeighted(0.75)(double1, _sample_interval) value, SUM(_sample_interval) samples FROM ${DATASET} WHERE ${filter} GROUP BY path, name ORDER BY samples DESC LIMIT 80`,
       ),
       queryAnalytics(
         `SELECT blob9 label, SUM(_sample_interval) requests FROM ${DATASET} WHERE ${filter} GROUP BY label ORDER BY requests DESC`,

@@ -109,5 +109,5 @@ export function pageviewFilter(id: string, period: string): string {
 
 /** Share of sessions with a single pageview, as a percentage. */
 export function bounceSql(pageFilter: string): string {
-  return `SELECT 100 * countIf(pageviews = 1) / greatest(count(), 1) bounceRate FROM (SELECT blob7, SUM(_sample_interval) pageviews FROM ${DATASET} WHERE ${pageFilter} GROUP BY blob7)`;
+  return `SELECT 100 * SUM(if(pageviews = 1, 1, 0)) / if(COUNT() > 0, COUNT(), 1) bounceRate FROM (SELECT blob7, SUM(_sample_interval) pageviews FROM ${DATASET} WHERE ${pageFilter} GROUP BY blob7)`;
 }

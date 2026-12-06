@@ -35,7 +35,7 @@ export async function getPreviousAnalyticsTotals(
         `SELECT SUM(_sample_interval) requests, SUM(if(double1 >= 500, _sample_interval, 0)) errors FROM ${DATASET} WHERE ${requestFilter(id, period)}`,
       ),
       queryAnalytics(
-        `SELECT SUM(_sample_interval) pageviews, uniq(blob6) visitors, uniq(blob7) sessions FROM ${DATASET} WHERE ${pages}`,
+        `SELECT SUM(_sample_interval) pageviews, COUNT(DISTINCT blob6) visitors, COUNT(DISTINCT blob7) sessions FROM ${DATASET} WHERE ${pages}`,
       ),
       queryAnalytics(bounceSql(pages)).catch(() => []),
     ]);

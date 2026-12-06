@@ -36,16 +36,16 @@ export async function getAnalyticsAudience(
   const events = `index1 = '${id}' AND blob4 = 'custom-event' AND ${period}`;
   const people = (column: string, filter: string, limit: number) =>
     queryAnalytics(
-      `SELECT ${column} label, uniq(blob6) requests FROM ${DATASET} WHERE ${filter} AND ${column} != '' GROUP BY label ORDER BY requests DESC LIMIT ${limit}`,
+      `SELECT ${column} label, COUNT(DISTINCT blob6) requests FROM ${DATASET} WHERE ${filter} AND ${column} != '' GROUP BY label ORDER BY requests DESC LIMIT ${limit}`,
     );
   try {
     const [live, countries, cities, browsers, eventRows] = await Promise.all([
       queryAnalytics(
-        `SELECT uniq(blob6) live FROM ${DATASET} WHERE index1 = '${id}' AND blob4 IN ('pageview', 'custom-event') AND timestamp >= NOW() - INTERVAL '5' MINUTE`,
+        `SELECT COUNT(DISTINCT blob6) live FROM ${DATASET} WHERE index1 = '${id}' AND blob4 IN ('pageview', 'custom-event') AND timestamp >= NOW() - INTERVAL '5' MINUTE`,
       ),
       people("blob14", views, 250),
       queryAnalytics(
-        `SELECT concat(blob15, ', ', blob14) label, uniq(blob6) requests FROM ${DATASET} WHERE ${views} AND blob15 != '' GROUP BY label ORDER BY requests DESC LIMIT 8`,
+        `SELECT blob15 city, blob14 country, COUNT(DISTINCT blob6) requests FROM ${DATASET} WHERE ${views} AND blob15 != '' GROUP BY city, country ORDER BY requests DESC LIMIT 8`,
       ),
       people("blob9", views, 8),
       queryAnalytics(
@@ -55,11 +55,19 @@ export async function getAnalyticsAudience(
     return {
       live: number(live[0], "live"),
       countries: breakdown(countries, "label"),
-      cities: breakdown(cities, "label"),
+      cities: breakdown(cities.map(cityLabel), "label"),
       browsers: breakdown(browsers, "label"),
       events: breakdown(eventRows, "label"),
     };
   } catch {
     return EMPTY;
   }
+}
+
+/** "Lagos, NG": the database has no string functions, so labels join here. */
+function cityLabel(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...row,
+    label: `${String(row.city ?? "")}, ${String(row.country ?? "")}`,
+  };
 }

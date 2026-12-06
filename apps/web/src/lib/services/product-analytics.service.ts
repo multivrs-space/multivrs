@@ -30,16 +30,16 @@ export async function getProductAnalytics(
   try {
     const [totals, reach, series, names] = await Promise.all([
       queryAnalytics(
-        `SELECT SUM(_sample_interval) events, uniq(blob6) users FROM ${DATASET} WHERE ${events}`,
+        `SELECT SUM(_sample_interval) events, COUNT(DISTINCT blob6) users FROM ${DATASET} WHERE ${events}`,
       ),
       queryAnalytics(
-        `SELECT uniq(blob6) visitors FROM ${DATASET} WHERE ${scope} AND blob4 = 'pageview'`,
+        `SELECT COUNT(DISTINCT blob6) visitors FROM ${DATASET} WHERE ${scope} AND blob4 = 'pageview'`,
       ),
       queryAnalytics(
-        `SELECT ${bucket} bucket, SUM(_sample_interval) events, uniq(blob6) users FROM ${DATASET} WHERE ${events} GROUP BY bucket ORDER BY bucket`,
+        `SELECT ${bucket} bucket, SUM(_sample_interval) events, COUNT(DISTINCT blob6) users FROM ${DATASET} WHERE ${events} GROUP BY bucket ORDER BY bucket`,
       ),
       queryAnalytics(
-        `SELECT blob5 name, SUM(_sample_interval) events, uniq(blob6) users FROM ${DATASET} WHERE ${events} GROUP BY name ORDER BY events DESC LIMIT 20`,
+        `SELECT blob5 name, SUM(_sample_interval) events, COUNT(DISTINCT blob6) users FROM ${DATASET} WHERE ${events} GROUP BY name ORDER BY events DESC LIMIT 20`,
       ),
     ]);
     const buckets = series.map((row) => String(row.bucket ?? ""));
