@@ -1,5 +1,11 @@
 import { Container } from "@cloudflare/containers";
-import { keepWarmActive, recordKeepWarm } from "./keep-warm";
+import {
+  type AwakeMark,
+  closeAwake,
+  openAwake,
+  SLEEP_AFTER_SECONDS,
+  visitAwake,
+} from "./awake-usage";
 import type { RuntimeRequest } from "./request";
 import type { Env } from "./types";
 
@@ -17,24 +23,26 @@ type RuntimeLogLine = { level: "info" | "error"; message: string };
 
 export class SwiftRustContainer extends Container<Env> {
   defaultPort = PORT;
-  sleepAfter = "10m";
+  /**
+   * Asleep costs nothing; awake is billed by the second, to the project
+   * (see awake-usage.ts). Production sites that prevent cold starts are
+   * woken as visitors arrive (`keepAwake`), so the app needn't idle long
+   * between them.
+   */
+  sleepAfter = SLEEP_AFTER_SECONDS;
   enableInternet = false;
   private flushPromise?: Promise<void>;
   private lastFlush = 0;
   /** The runtime this instance last confirmed serving, and when. */
   private confirmed?: { key: string; at: number };
+  /** Who this app's awake time is billed to, as the latest visit said. */
+  private billedTo?: { projectId: string; runtime: string };
+  /** Awake time not yet written; `undefined` until read from storage. */
+  private awake?: AwakeMark | null;
 
-  async setKeepWarm(keepWarm: boolean): Promise<void> {
-    await recordKeepWarm(this.ctx.storage, keepWarm);
-  }
-
-  /** Paid production deployments renew instead of sleeping; see keep-warm.ts. */
-  async onActivityExpired(): Promise<void> {
-    if (await keepWarmActive(this.ctx.storage)) {
-      this.renewActivityTimeout();
-      return;
-    }
-    await super.onActivityExpired();
+  /** A warm-up request: count it as activity, so the app stays up for the visit. */
+  async keepAwake(): Promise<void> {
+    this.renewActivityTimeout();
   }
 
   /**
@@ -42,7 +50,8 @@ export class SwiftRustContainer extends Container<Env> {
    * round trips into the container; otherwise the process and port are
    * checked. A request that then fails calls `forgetRuntime` and retries.
    */
-  async ensureRuntime(state: RuntimeState): Promise<boolean> {
+  async ensureRuntime(state: RuntimeState, projectId?: string): Promise<boolean> {
+    await this.noteVisit(state.runtime, projectId);
     const key = JSON.stringify(state);
     const recent = this.confirmed;
     if (recent?.key === key && Date.now() - recent.at < TRUST_MS && this.runtime.running) {
@@ -58,6 +67,19 @@ export class SwiftRustContainer extends Container<Env> {
     await this.waitForPort({ portToCheck: PORT, retries: 4, waitInterval: 100 });
     this.confirmed = { key, at: Date.now() };
     return true;
+  }
+
+  override async onStart(): Promise<void> {
+    const now = Date.now();
+    // A stop that was never reported ends before this start.
+    await this.closeAwakeMark(now);
+    if (!this.billedTo) return;
+    this.awake = openAwake(this.billedTo.projectId, this.billedTo.runtime, now);
+    await this.ctx.storage.put("awake", this.awake);
+  }
+
+  override async onStop(): Promise<void> {
+    await this.closeAwakeMark(Date.now());
   }
 
   /** A request to the app failed: check it properly before trusting it again. */
@@ -204,6 +226,37 @@ export class SwiftRustContainer extends Container<Env> {
     );
     const output = await process.output();
     return new TextDecoder().decode(output.stdout);
+  }
+
+  /**
+   * A visit to this app. While it's awake, its time is written about once a
+   * minute; the last visit also bounds the time written when it stops.
+   */
+  private async noteVisit(runtime: string, projectId?: string): Promise<void> {
+    if (projectId) this.billedTo = { projectId, runtime };
+    if (!this.billedTo || !this.ctx.container?.running) return;
+    const now = Date.now();
+    const mark = await this.awakeMark();
+    const next = mark
+      ? visitAwake(this.env.USAGE_ANALYTICS, mark, now)
+      : openAwake(this.billedTo.projectId, this.billedTo.runtime, now);
+    this.awake = next;
+    if (next.since !== mark?.since) await this.ctx.storage.put("awake", next);
+  }
+
+  private async closeAwakeMark(now: number): Promise<void> {
+    const mark = await this.awakeMark();
+    if (!mark) return;
+    closeAwake(this.env.USAGE_ANALYTICS, mark, now);
+    this.awake = null;
+    await this.ctx.storage.delete("awake");
+  }
+
+  private async awakeMark(): Promise<AwakeMark | null> {
+    if (this.awake === undefined) {
+      this.awake = (await this.ctx.storage.get<AwakeMark>("awake")) ?? null;
+    }
+    return this.awake;
   }
 
   private async ensureContainer(): Promise<void> {

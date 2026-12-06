@@ -57,6 +57,7 @@ export const USAGE_GROUPS: UsageGroup[] = [
   group("compute", "Compute", LiveSquareFunction, [
     ["function_invocations", "Function invocations", "count", "Calls to your functions"],
     ["function_duration_ms", "Function execution", "duration", "Time your functions ran"],
+    ["function_memory_mb_ms", "Function memory", "gibHours", "Memory your apps held while awake"],
   ]),
   group("builds", "Builds and sandboxes", LiveRocket, [
     ["build_duration_ms_standard", "Build minutes", "minutes", "Time on standard build machines"],

@@ -1,6 +1,6 @@
 import { getContainer } from "@cloudflare/containers";
 import { loadArtifact } from "./artifact";
-import { parseRuntimeRequest } from "./request";
+import { billedProject, isWarmRequest, parseRuntimeRequest } from "./request";
 import { SwiftRustContainer } from "./runtime-container";
 import { type TarEntry, tarStream, ustarPath } from "./tar-stream";
 import type { Env } from "./types";
@@ -8,15 +8,16 @@ import type { Env } from "./types";
 export { SwiftRustContainer };
 
 type Runtime = DurableObjectStub<SwiftRustContainer>;
-type RuntimeState = Omit<NonNullable<ReturnType<typeof parseRuntimeRequest>>, "keepWarm">;
+type RuntimeState = NonNullable<ReturnType<typeof parseRuntimeRequest>>;
 
 /** Make sure this deployment's app is running; a Response means it can't be. */
 async function ensureServing(
   container: Runtime,
   env: Env,
   state: RuntimeState,
+  projectId: string | null,
 ): Promise<Response | null> {
-  if (await container.ensureRuntime(state)) return null;
+  if (await container.ensureRuntime(state, projectId ?? undefined)) return null;
   const manifest = await loadArtifact(env, state.artifactHash);
   if (!manifest.files.some((file) => file.path === state.entrypoint)) {
     return new Response("Runtime entrypoint not found", { status: 404 });
@@ -58,18 +59,20 @@ async function* runtimeFiles(
 }
 
 async function invoke(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
-  const runtimeRequest = parseRuntimeRequest(request);
-  if (!runtimeRequest) {
+  const runtimeState = parseRuntimeRequest(request);
+  if (!runtimeState) {
     return new Response("Invalid runtime request", { status: 400 });
   }
-  // keepWarm is policy, not runtime identity: keep it out of the state the
-  // container compares, or toggling it would reinstall the runtime.
-  const { keepWarm, ...runtimeState } = runtimeRequest;
-  const container = getContainer(env.RUNTIME, runtimeRequest.deploymentId);
-  context.waitUntil(container.setKeepWarm(keepWarm));
+  const container = getContainer(env.RUNTIME, runtimeState.deploymentId);
+  const projectId = billedProject(request);
   const startedAt = Date.now();
-  const unavailable = await ensureServing(container, env, runtimeState);
+  const unavailable = await ensureServing(container, env, runtimeState, projectId);
   if (unavailable) return unavailable;
+  if (isWarmRequest(request)) {
+    // Up and counted as active; the app itself has nothing to answer.
+    await container.keepAwake();
+    return new Response(null, { status: 204 });
+  }
   const readyAt = Date.now();
   // Only bodiless reads are safe to send twice.
   const retryable = request.method === "GET" || request.method === "HEAD";
@@ -80,7 +83,7 @@ async function invoke(request: Request, env: Env, context: ExecutionContext): Pr
     // The app stopped since it was last confirmed: check it again, retry once.
     await container.forgetRuntime();
     if (!retryable) throw error;
-    const stillUnavailable = await ensureServing(container, env, runtimeState);
+    const stillUnavailable = await ensureServing(container, env, runtimeState, projectId);
     if (stillUnavailable) return stillUnavailable;
     response = await container.fetch(request);
   }

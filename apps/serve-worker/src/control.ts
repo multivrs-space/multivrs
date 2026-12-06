@@ -2,8 +2,10 @@ import { cachedResolution } from "./resolution-cache";
 import type { Env } from "./types";
 
 export interface ControlResolution {
-  /** Production deployment on a paid plan: its container never sleeps. */
+  /** Older control planes' name for `prewarm`. */
   alwaysOn?: boolean;
+  /** Production on a paid plan: its app is woken as visitors arrive. */
+  prewarm?: boolean;
   analyticsEnabled: boolean;
   attackMode: boolean;
   browserTtl: number;

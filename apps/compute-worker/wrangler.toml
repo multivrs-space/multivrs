@@ -9,8 +9,14 @@ class_name = "SwiftRustContainer"
 image = "./Dockerfile"
 max_instances = 25
 # A full vCPU, like a serverless function gets elsewhere. On lite (1/16 vCPU)
-# a server-rendered page took about a second. Memory and disk bill while running.
-instance_type = "standard-2"
+# a server-rendered page took about a second. Memory and disk bill for every
+# second the app is awake, so memory is the least Cloudflare allows with a
+# full vCPU (3 GiB), not a build machine's 6. Disk costs little and holds the
+# app's dependencies.
+[containers.instance_type]
+vcpu = 1
+memory_mib = 3072
+disk_mb = 8000
 
 [[durable_objects.bindings]]
 name = "RUNTIME"
@@ -23,6 +29,10 @@ new_sqlite_classes = ["SwiftRustContainer"]
 [[r2_buckets]]
 binding = "ARTIFACTS"
 bucket_name = "multivrs-artifacts"
+
+[[analytics_engine_datasets]]
+binding = "USAGE_ANALYTICS"
+dataset = "multivrs_usage"
 
 [vars]
 CONTROL_PLANE_URL = "https://multivrs.space"

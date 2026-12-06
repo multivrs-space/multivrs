@@ -14,8 +14,6 @@ export interface RuntimeRequest {
   artifactHash: string;
   environment: Record<string, string>;
   entrypoint: string;
-  /** Set by the serve Worker for production deployments on a paid plan. */
-  keepWarm: boolean;
   runtime: z.infer<typeof runtimeSchema>;
 }
 
@@ -42,10 +40,23 @@ export function parseRuntimeRequest(request: Request): RuntimeRequest | null {
       artifactHash,
       entrypoint,
       environment,
-      keepWarm: request.headers.get("x-multivrs-keep-warm") === "1",
       runtime: runtime.data,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * A warm-up from the serve Worker: a visitor is on the site, so start its
+ * app now, before they reach a server route. Nothing is sent to the app.
+ */
+export function isWarmRequest(request: Request): boolean {
+  return request.headers.get("x-multivrs-warm") === "1";
+}
+
+/** The project billed for the app's awake time; `null` if the request names none. */
+export function billedProject(request: Request): string | null {
+  const projectId = request.headers.get("x-multivrs-project") ?? "";
+  return ID_PATTERN.test(projectId) ? projectId : null;
 }

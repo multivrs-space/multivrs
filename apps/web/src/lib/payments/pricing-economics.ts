@@ -32,7 +32,7 @@ export const RECOMMENDED_METER_RATES = {
   },
   containerMemory: {
     providerCostUsd: 0.009,
-    retailPriceUsd: 0.025,
+    retailPriceUsd: 0.03,
     unit: "GiB-hour",
   },
   edgeRequests: {

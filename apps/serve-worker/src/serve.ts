@@ -19,6 +19,7 @@ import { serveImage } from "./image";
 import { collectVital, insightsScript, instrumentHtml } from "./insights";
 import { loadManifest } from "./manifest-cache";
 import { previewCapture } from "./preview-capture";
+import { prewarmsColdStarts, prewarmTarget, warmDue } from "./prewarm";
 import { notFoundPage, resolveRequest, selectAssetVariant } from "./resolve";
 import { applyBulkRedirects, resolveMicrofrontend } from "./routing";
 import { loadRuntimeConfig } from "./runtime-config";
@@ -38,7 +39,12 @@ export async function serveDeployment(
   // The dashboard's screenshot: served like any visit, never counted or billed.
   const preview = await previewCapture(request, env, deployment.deploymentId);
   if (preview) {
-    const served = await serveResolvedDeployment(preview.request, preview.env, context, deployment);
+    // A screenshot isn't a visitor: it doesn't wake the app ahead of time.
+    const served = await serveResolvedDeployment(preview.request, preview.env, context, {
+      ...deployment,
+      alwaysOn: false,
+      prewarm: false,
+    });
     return { ...served, analyticsEnabled: false };
   }
   return serveResolvedDeployment(request, env, context, deployment);
@@ -159,6 +165,7 @@ async function serveResolvedDeployment(
     return { ...deployment, response };
   }
   const file = selectAssetVariant(manifest, resolved.file, request.headers.get("accept") ?? "");
+  if (file.path.endsWith(".html")) prewarm(request, env, context, deployment, manifest);
   return {
     ...deployment,
     response: instrumentHtml(
@@ -211,19 +218,10 @@ async function invokeFunctionResponse(
   if (!entrypoint) return new Response("Function artifact not found", { status: 502 });
   const forwarded = new Request(request);
   forwarded.headers.delete("x-multivrs-firewall-bypass");
-  forwarded.headers.set("x-multivrs-artifact", deployment.artifactHash);
-  forwarded.headers.set("x-multivrs-deployment", deployment.deploymentId);
-  forwarded.headers.set("x-multivrs-entrypoint", fn.entrypoint);
-  forwarded.headers.set("x-multivrs-function", fn.name);
+  setRuntimeHeaders(forwarded.headers, deployment, fn);
   forwarded.headers.set(
     "x-multivrs-request-id",
     request.headers.get("x-multivrs-request-id") ?? crypto.randomUUID(),
-  );
-  forwarded.headers.set("x-multivrs-runtime", fn.runtime);
-  if (deployment.alwaysOn) forwarded.headers.set("x-multivrs-keep-warm", "1");
-  forwarded.headers.set(
-    "x-multivrs-environment",
-    encodeRuntimeEnvironment(deployment.runtimeEnvironment),
   );
   forwarded.headers.set("x-forwarded-host", new URL(request.url).host);
   forwarded.headers.set("x-forwarded-proto", new URL(request.url).protocol.slice(0, -1));
@@ -239,6 +237,7 @@ async function invokeFunctionResponse(
       env.RUNTIME_WORKERS_SUBDOMAIN,
     );
   } else if (env.COMPUTE) {
+    // Compute bills the app's memory for the time it's awake.
     response = await env.COMPUTE.fetch(forwarded);
     // The compute layer's own failure (not the app's): show the platform page.
     if (response.headers.get("x-multivrs-error") === "APP_UNAVAILABLE") {
@@ -255,10 +254,9 @@ async function invokeFunctionResponse(
   } else {
     return platformError(request, "APP_UNAVAILABLE");
   }
+  const durationMs = Date.now() - startedAt;
   recordUsage(env, deployment.projectId, "function_invocations");
-  recordUsage(env, deployment.projectId, "function_duration_ms", Date.now() - startedAt, [
-    fn.runtime,
-  ]);
+  recordUsage(env, deployment.projectId, "function_duration_ms", durationMs, [fn.runtime]);
   const upstream = instrumentHtml(
     meterOriginTransfer(response, env, deployment.projectId),
     deployment,
@@ -276,6 +274,42 @@ async function invokeFunctionResponse(
     status: upstream.status,
     statusText: upstream.statusText,
   });
+}
+
+/** Which app compute should run, and with what environment. */
+function setRuntimeHeaders(headers: Headers, deployment: ControlResolution, fn: BuildFunction) {
+  headers.set("x-multivrs-artifact", deployment.artifactHash);
+  headers.set("x-multivrs-deployment", deployment.deploymentId);
+  headers.set("x-multivrs-entrypoint", fn.entrypoint);
+  headers.set("x-multivrs-function", fn.name);
+  headers.set("x-multivrs-runtime", fn.runtime);
+  headers.set("x-multivrs-environment", encodeRuntimeEnvironment(deployment.runtimeEnvironment));
+  headers.set("x-multivrs-project", deployment.projectId);
+}
+
+/**
+ * A visitor opened a page: wake the deployment's app in the background, so
+ * it's running before they reach a server route (see prewarm.ts). Carries
+ * none of the visitor's request; compute starts the app and answers itself.
+ */
+function prewarm(
+  request: Request,
+  env: Env,
+  context: ExecutionContext,
+  deployment: ControlResolution,
+  manifest: ArtifactManifest,
+) {
+  if (!env.COMPUTE || request.method !== "GET" || !prewarmsColdStarts(deployment)) return;
+  const fn = prewarmTarget(manifest);
+  if (!fn || !warmDue(deployment.deploymentId)) return;
+  const headers = new Headers({ "x-multivrs-warm": "1" });
+  setRuntimeHeaders(headers, deployment, fn);
+  const warm = new Request(new URL("/", request.url), { headers });
+  context.waitUntil(
+    env.COMPUTE.fetch(warm)
+      .then((response) => response.body?.cancel())
+      .catch(() => undefined),
+  );
 }
 
 function meterOriginTransfer(response: Response, env: Env, projectId: string): Response {
