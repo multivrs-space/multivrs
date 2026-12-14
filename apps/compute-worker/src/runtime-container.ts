@@ -15,6 +15,8 @@ const PORT = 8080;
 const TRUST_MS = 30_000;
 /** Runtime logs are drained at most this often, not after every request. */
 const FLUSH_EVERY_MS = 5_000;
+/** A start that hasn't finished by now is taken to have died with its request. */
+const START_LEASE_MS = 90_000;
 type RuntimeState = Pick<
   RuntimeRequest,
   "artifactHash" | "deploymentId" | "entrypoint" | "environment" | "runtime"
@@ -30,11 +32,18 @@ export class SwiftRustContainer extends Container<Env> {
    * between them.
    */
   sleepAfter = SLEEP_AFTER_SECONDS;
-  enableInternet = false;
+  /**
+   * Apps call out when they render (a CMS, an API, a database), as they do on
+   * any host. Without internet every such request hung until it timed out and
+   * the page failed after ~10 seconds.
+   */
+  enableInternet = true;
   private flushPromise?: Promise<void>;
   private lastFlush = 0;
   /** The runtime this instance last confirmed serving, and when. */
   private confirmed?: { key: string; at: number };
+  /** The install-and-start in flight, so concurrent requests don't start a second app. */
+  private starting?: { key: string; at: number; done: Promise<void>; finish: () => void };
   /** Who this app's awake time is billed to, as the latest visit said. */
   private billedTo?: { projectId: string; runtime: string };
   /** Awake time not yet written; `undefined` until read from storage. */
@@ -85,6 +94,44 @@ export class SwiftRustContainer extends Container<Env> {
   /** A request to the app failed: check it properly before trusting it again. */
   async forgetRuntime(): Promise<void> {
     this.confirmed = undefined;
+  }
+
+  /**
+   * Claim the right to install and start this runtime. Requests that arrive
+   * while another is starting it wait for that start instead of running their
+   * own: two starts used to wipe each other's files and leave a second server
+   * crashing on the port the first held. Returns the lease to hand back to
+   * `endStart`, or null when the runtime came up meanwhile and the caller has
+   * nothing to do.
+   */
+  async beginStart(state: RuntimeState): Promise<number | null> {
+    const key = JSON.stringify(state);
+    while (this.starting && Date.now() - this.starting.at < START_LEASE_MS) {
+      const current = this.starting;
+      await Promise.race([
+        current.done,
+        new Promise((resolve) => setTimeout(resolve, START_LEASE_MS)),
+      ]);
+      if (this.starting === current) break; // its request died: take over
+      if (this.confirmed?.key === key) return null;
+    }
+    let finish = () => {};
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const at = Date.now();
+    this.starting = { key, at, done, finish };
+    return at;
+  }
+
+  /**
+   * The start claimed with `beginStart` is over, whether it worked or not. A
+   * stale lease (taken over after it expired) leaves the newer start alone.
+   */
+  async endStart(lease: number): Promise<void> {
+    if (this.starting?.at !== lease) return;
+    this.starting.finish();
+    this.starting = undefined;
   }
 
   async prepareRuntime(): Promise<void> {
@@ -178,14 +225,22 @@ export class SwiftRustContainer extends Container<Env> {
   }
 
   private async stopRuntime(): Promise<void> {
-    const pid = await this.ctx.storage.get<number>("runtimePid");
-    if (pid && (await this.isAlive(pid))) {
-      // The image has no kill binary; the shell's built-in one is always there.
-      await this.runtime.exec(["sh", "-c", 'kill "$1"', "sh", String(pid)], {
-        stdout: "ignore",
-        stderr: "ignore",
-      });
-    }
+    // Every process started from the app folder, not just the one on record:
+    // an earlier double start could leave a server holding the port that the
+    // stored pid no longer names. The image has no kill or pkill binaries, so
+    // this walks /proc with the shell's built-ins.
+    await this.runtime.exec(
+      [
+        "sh",
+        "-c",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion, not JS.
+        'for d in /proc/[0-9]*; do p="${d#/proc/}"; [ "$p" = "$$" ] && continue; ' +
+          'case "$(tr "\\0" " " < "$d/cmdline" 2>/dev/null)" in *"$1"/*) kill "$p" 2>/dev/null;; esac; done',
+        "sh",
+        APP_ROOT,
+      ],
+      { stdout: "ignore", stderr: "ignore" },
+    );
     await this.ctx.storage.delete("runtimePid");
     await this.ctx.storage.delete("runtimeState");
   }
@@ -260,7 +315,7 @@ export class SwiftRustContainer extends Container<Env> {
   }
 
   private async ensureContainer(): Promise<void> {
-    if (!this.runtime.running) await this.start({ enableInternet: false });
+    if (!this.runtime.running) await this.start({ enableInternet: this.enableInternet });
   }
 
   private async isAlive(pid: number): Promise<boolean> {
