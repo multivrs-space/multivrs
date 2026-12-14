@@ -2,10 +2,8 @@ import { NotFoundError } from "@multivrs/error-utils";
 import { notFound } from "next/navigation";
 import { DomainDnsPage } from "@/features/dashboard/components/DomainDnsPage";
 import { getServerSession } from "@/lib/auth/session";
-import type { DomainDetail } from "@/lib/domains/dns.types";
-import type { CertificateValidation } from "@/lib/domains/domain-target";
-import { readEdgeHostname } from "@/lib/services/cloudflare-hostname.service";
 import { domainProjectOptions } from "@/lib/services/domain.service";
+import { certificateValidation } from "@/lib/services/domain-certificate-records.service";
 import { getDomainDns } from "@/lib/services/domain-dns.service";
 import { getDomainDetail } from "@/lib/services/domain-management.service";
 import { getDomainPointing } from "@/lib/services/domain-pointing.service";
@@ -52,18 +50,8 @@ async function loadDomainPage(
       detail
         .then((found) => getDomainPointing(found.hostname))
         .catch(() => null),
-      detail.then(loadCertificateValidation).catch(() => null),
+      detail.then(certificateValidation).catch(() => null),
     ],
   );
   return { domain, overview, projects, pointing, certificate };
-}
-
-/** The records a pending certificate waits on, straight from the edge. */
-async function loadCertificateValidation(
-  domain: DomainDetail,
-): Promise<CertificateValidation | null> {
-  if (!domain.projectId || !domain.verified || domain.certStatus === "active")
-    return null;
-  const state = await readEdgeHostname(domain.hostname);
-  return state ? { records: state.records, errors: state.errors } : null;
 }
