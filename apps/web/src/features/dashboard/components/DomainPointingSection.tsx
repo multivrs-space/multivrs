@@ -10,7 +10,10 @@ import { StatusOrb } from "@/components/dashboard/StatusOrb";
 import { LiveLink, LiveRefresh } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
 import type { DomainDetail } from "@/lib/domains/dns.types";
-import type { DomainPointing } from "@/lib/domains/domain-target";
+import type {
+  CertificateValidation,
+  DomainPointing,
+} from "@/lib/domains/domain-target";
 
 const GRID = "grid-cols-[64px_minmax(140px,0.7fr)_minmax(260px,1.5fr)_130px]";
 
@@ -113,10 +116,13 @@ function relativeHost(name: string, zone: string | null): string {
 export function DomainPointingSection({
   domain,
   pointing,
+  certificate,
   multivrsDns,
 }: {
   domain: DomainDetail;
   pointing: DomainPointing;
+  /** What a pending certificate waits on; null when nothing is pending. */
+  certificate: CertificateValidation | null;
   /** The domain's DNS is hosted by Multivrs (records are added below). */
   multivrsDns: boolean;
 }) {
@@ -145,22 +151,18 @@ export function DomainPointingSection({
       doneLabel: "Pointing here",
       waitingLabel: "Not detected",
     },
-    // Multivrs DNS adds the certificate's record itself; other hosts need it.
-    ...(!multivrsDns &&
-    domain.certVerificationName &&
-    domain.certVerificationValue
-      ? [
-          {
-            type: "TXT",
-            host: relativeHost(domain.certVerificationName, zone),
-            full: domain.certVerificationName,
-            value: domain.certVerificationValue,
-            done: domain.certStatus === "active",
-            doneLabel: "Certificate issued",
-            waitingLabel: "Not found",
-          },
-        ]
-      : []),
+    // Multivrs DNS adds the certificate's records itself; other hosts need them.
+    ...(multivrsDns
+      ? []
+      : (certificate?.records ?? []).map((record) => ({
+          type: record.type,
+          host: relativeHost(record.name, zone),
+          full: record.name,
+          value: record.value,
+          done: false,
+          doneLabel: "Found",
+          waitingLabel: "Needed for HTTPS",
+        }))),
   ];
   // A host that flattens root CNAMEs proxies them too; ours must stay DNS only.
   const flattensRoot = dnsHost?.id === "cloudflare";
@@ -189,7 +191,7 @@ export function DomainPointingSection({
             {rows.map((row) => (
               <div
                 className={`grid ${GRID} items-center gap-4 rounded-tile px-3 py-3 transition-colors hover:bg-foreground/[0.025]`}
-                key={row.type + row.host}
+                key={row.type + row.host + row.value}
               >
                 <span className="surface-inset w-fit rounded-md px-2 py-0.5 font-geist-mono text-[11px] font-semibold text-foreground/80">
                   {row.type}
@@ -233,6 +235,13 @@ export function DomainPointingSection({
             the CNAME DNS only, not proxied.
           </p>
         ) : null}
+        {certificate && !multivrsDns
+          ? certificate.errors.map((error) => (
+              <p className="text-destructive" key={error}>
+                {error}
+              </p>
+            ))
+          : null}
         {!domain.projectId ? (
           <p>Connect a project above so this domain has something to serve.</p>
         ) : domain.verified ? null : (

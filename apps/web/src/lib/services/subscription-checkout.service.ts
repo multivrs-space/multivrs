@@ -1,6 +1,6 @@
 import "server-only";
-import type Stripe from "stripe";
 import { ConflictError, NotFoundError } from "@multivrs/error-utils";
+import type Stripe from "stripe";
 import { getProPlan } from "@/lib/payments/pricing";
 import { getStripe } from "@/lib/payments/stripe-client";
 import { resolveCatalogPrice } from "@/lib/payments/stripe-product-catalog";
@@ -69,7 +69,10 @@ export async function createSubscriptionCheckout(
             lineItems.push({ price: addonPrice.id, quantity: 1 });
           }
         } catch (error) {
-          console.warn(`[subscription-checkout] Failed to resolve price for ${key}:`, error);
+          console.warn(
+            `[subscription-checkout] Failed to resolve price for ${key}:`,
+            error,
+          );
         }
       }
     }

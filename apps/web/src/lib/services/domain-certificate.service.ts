@@ -17,21 +17,23 @@ export async function syncDomainCertificate(domainId: string): Promise<void> {
     domain.edgeHostnameId,
   );
   if (!state.configured) return;
+  // The columns keep the first record for older readers; the domain page
+  // reads the full, current list live from the edge.
+  const first = state.records.find((record) => record.type === "TXT");
   await prisma.domain.update({
     where: { id: domain.id },
     data: {
       certStatus: state.status,
-      certVerificationName: state.verificationName ?? null,
-      certVerificationValue: state.verificationValue ?? null,
+      certVerificationName: first?.name ?? null,
+      certVerificationValue: first?.value ?? null,
       edgeHostnameId: state.id,
     },
   });
-  if (domain.managed && state.verificationName && state.verificationValue) {
-    await ensureValidationRecord(
-      domain.hostname,
-      state.verificationName,
-      state.verificationValue,
-    );
+  if (domain.managed) {
+    for (const record of state.records) {
+      if (record.type !== "TXT") continue;
+      await ensureValidationRecord(domain.hostname, record.name, record.value);
+    }
   }
 }
 

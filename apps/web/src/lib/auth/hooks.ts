@@ -82,7 +82,9 @@ export const databaseHooks: BetterAuthOptions["databaseHooks"] = {
         if (user.twoFactorEnabled !== undefined) {
           void recordAuditEvent({
             userId: user.id,
-            action: user.twoFactorEnabled ? "user.2fa_enabled" : "user.2fa_disabled",
+            action: user.twoFactorEnabled
+              ? "user.2fa_enabled"
+              : "user.2fa_disabled",
             entityType: "user",
           }).catch(() => {});
         }
