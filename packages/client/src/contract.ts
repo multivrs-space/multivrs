@@ -179,11 +179,23 @@ export const artifactMetadataInputSchema = z.object({
   target: z.enum(DEPLOYMENT_TARGETS).default("preview"),
   output: buildOutputSchema,
   files: z.array(artifactFileMetadataSchema).min(1),
+  /**
+   * The uploader can PUT straight to storage: absolute URLs with the headers
+   * they were signed with, and no Multivrs token. Older CLIs leave it out.
+   */
+  directUploads: z.boolean().optional(),
 });
 export type ArtifactMetadataInput = z.infer<typeof artifactMetadataInputSchema>;
 
 export const prepareArtifactResponseSchema = z.object({
-  uploads: z.array(z.object({ hash: z.string(), url: z.string() })),
+  uploads: z.array(
+    z.object({
+      hash: z.string(),
+      url: z.string(),
+      /** Headers a direct upload must send exactly as given. */
+      headers: z.record(z.string(), z.string()).optional(),
+    }),
+  ),
 });
 export type PrepareArtifactResponse = z.infer<typeof prepareArtifactResponseSchema>;
 

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::{Result, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -17,6 +19,9 @@ struct ArtifactMetadataPayload<'a> {
     target: &'a str,
     output: &'a BuildOutputPayload,
     files: Vec<ArtifactFileMetadata<'a>>,
+    /// Big files may go straight to storage through presigned URLs.
+    #[serde(rename = "directUploads")]
+    direct_uploads: bool,
 }
 
 #[derive(Serialize)]
@@ -35,6 +40,9 @@ struct PrepareArtifactResponse {
 struct BlobUpload {
     hash: String,
     url: String,
+    /// Signed headers a direct upload must send unchanged.
+    #[serde(default)]
+    headers: HashMap<String, String>,
 }
 
 impl ApiClient {
@@ -57,6 +65,7 @@ impl ApiClient {
                     size: file.size,
                 })
                 .collect(),
+            direct_uploads: true,
         };
         let prefix = format!("/api/projects/{project_id}/deployments/{deployment_id}/artifact");
         let prepared: PrepareArtifactResponse =
@@ -73,17 +82,20 @@ impl ApiClient {
                     .find(|file| file.hash == upload.hash)
                     .ok_or_else(|| anyhow::anyhow!("Missing local blob {}", upload.hash))?;
                 let bytes = BASE64.decode(&file.contents_base64)?;
-                self.put_blob(&upload.url, bytes)
+                self.put_blob(upload, bytes)
             })
         })?;
         self.post_idempotent(&format!("{prefix}/complete"), &metadata)
     }
 
-    fn put_blob(&self, path: &str, body: Vec<u8>) -> Result<()> {
-        let url = if path.starts_with("http://") || path.starts_with("https://") {
-            path.to_string()
+    fn put_blob(&self, upload: &BlobUpload, body: Vec<u8>) -> Result<()> {
+        // An absolute URL is presigned storage: it carries its own auth, so the
+        // Multivrs token stays home. A path is the control plane's blob route.
+        let direct = upload.url.starts_with("http://") || upload.url.starts_with("https://");
+        let url = if direct {
+            upload.url.clone()
         } else {
-            format!("{}{}", self.base_url, path)
+            format!("{}{}", self.base_url, upload.url)
         };
         // Blobs are content-addressed, so sending one twice is harmless.
         for (attempt, delay) in std::iter::once(None)
@@ -93,13 +105,16 @@ impl ApiClient {
             if let Some(delay) = delay {
                 std::thread::sleep(*delay);
             }
-            match self
-                .http
-                .put(&url)
-                .bearer_auth(&self.token)
-                .body(body.clone())
-                .send()
-            {
+            let mut request = self.http.put(&url).body(body.clone());
+            request = if direct {
+                upload
+                    .headers
+                    .iter()
+                    .fold(request, |request, (name, value)| request.header(name, value))
+            } else {
+                request.bearer_auth(&self.token)
+            };
+            match request.send() {
                 Ok(response) if response.status().is_success() => return Ok(()),
                 Ok(response) => bail!("a file upload was refused ({})", response.status()),
                 Err(error)
