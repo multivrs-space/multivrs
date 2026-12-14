@@ -154,7 +154,8 @@ export async function markDomainVerified(
     });
     try {
       await syncDomainCertificate(domainId);
-    } catch {
+    } catch (error) {
+      console.error("Certificate request failed", domainId, error);
       await prisma.domain.update({
         where: { id: domainId },
         data: { certStatus: "error" },

@@ -83,6 +83,9 @@ export function DomainDnsPage({
         />
       ) : null}
       <DomainDnsRecordsSection
+        dnsHostName={pointing?.dnsHost?.name ?? null}
+        enabling={dns.enabling}
+        hostname={domain.hostname}
         overview={dns.overview}
         onAdd={() => dns.setEditorOpen(true)}
         onEdit={(record) => {

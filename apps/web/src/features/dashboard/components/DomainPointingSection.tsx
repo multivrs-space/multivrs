@@ -101,6 +101,14 @@ function CheckRecordsButton({
   );
 }
 
+/** `_acme-challenge.example.com` in zone example.com is `_acme-challenge`. */
+function relativeHost(name: string, zone: string | null): string {
+  const bare = name.replace(/\.$/, "");
+  if (!zone) return bare;
+  if (bare === zone) return "@";
+  return bare.endsWith(`.${zone}`) ? bare.slice(0, -(zone.length + 1)) : bare;
+}
+
 /** The records that point a domain the customer owns at Multivrs. */
 export function DomainPointingSection({
   domain,
@@ -137,6 +145,22 @@ export function DomainPointingSection({
       doneLabel: "Pointing here",
       waitingLabel: "Not detected",
     },
+    // Multivrs DNS adds the certificate's record itself; other hosts need it.
+    ...(!multivrsDns &&
+    domain.certVerificationName &&
+    domain.certVerificationValue
+      ? [
+          {
+            type: "TXT",
+            host: relativeHost(domain.certVerificationName, zone),
+            full: domain.certVerificationName,
+            value: domain.certVerificationValue,
+            done: domain.certStatus === "active",
+            doneLabel: "Certificate issued",
+            waitingLabel: "Not found",
+          },
+        ]
+      : []),
   ];
   // A host that flattens root CNAMEs proxies them too; ours must stay DNS only.
   const flattensRoot = dnsHost?.id === "cloudflare";

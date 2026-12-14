@@ -1,4 +1,5 @@
 import "server-only";
+import { ConflictError } from "@multivrs/error-utils";
 import { z } from "zod";
 import type { DomainDnsOverview } from "@/lib/domains/dns.types";
 import { OPENPROVIDER_NAMESERVERS } from "@/lib/domains/dns.types";
@@ -21,7 +22,7 @@ import {
 import {
   type DnsRecordInput,
   providerRecordSchema,
-  toDnsRecord,
+  toDnsRecords,
   toProviderRecord,
 } from "@/lib/domains/openprovider-dns-record";
 
@@ -57,7 +58,7 @@ export async function getProviderDns(
       dnssec: Boolean(zone.dnskey),
       ...delegation,
       nameservers: OPENPROVIDER_NAMESERVERS,
-      records: zone.records.map((record) => toDnsRecord(hostname, record)),
+      records: toDnsRecords(hostname, zone.records),
     };
   } catch (error) {
     if (isMissingZone(error)) {
@@ -158,7 +159,13 @@ export async function removeProviderRecords(
 }
 
 async function modifyZone(hostname: string, records: object): Promise<void> {
-  const zone = await fetchZone(hostname);
+  const zone = await fetchZone(hostname).catch((error: unknown) => {
+    if (isMissingZone(error))
+      throw new ConflictError(
+        "Multivrs DNS is off for this domain. Turn it on before adding records.",
+      );
+    throw error;
+  });
   await openproviderFetch(`/v1beta/dns/zones/${encodeURIComponent(hostname)}`, {
     method: "PUT",
     body: JSON.stringify({ id: zone.id, name: hostname, records }),
