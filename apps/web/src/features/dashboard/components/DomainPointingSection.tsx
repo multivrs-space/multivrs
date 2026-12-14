@@ -127,6 +127,7 @@ export function DomainPointingSection({
   multivrsDns: boolean;
 }) {
   const { dnsHost, routing, root, zone } = pointing;
+  const rootUnsupported = root && !multivrsDns && routing.type === "ALIAS";
   const where = multivrsDns
     ? "in DNS records below"
     : dnsHost
@@ -142,25 +143,31 @@ export function DomainPointingSection({
       doneLabel: "Verified",
       waitingLabel: "Not found",
     },
-    {
-      type: routing.type,
-      host: routing.host,
-      full: domain.hostname,
-      value: routing.value,
-      done: routing.pointed,
-      doneLabel: "Pointing here",
-      waitingLabel: "Not detected",
-    },
+    // A root on a host without root CNAMEs can't point here at all (an
+    // ALIAS reaches the edge as bare addresses, which it won't activate).
+    ...(rootUnsupported
+      ? []
+      : [
+          {
+            type: routing.type,
+            host: routing.host,
+            full: domain.hostname,
+            value: routing.value,
+            done: routing.pointed,
+            doneLabel: "Pointing here",
+            waitingLabel: "Not detected",
+          },
+        ]),
     // Multivrs DNS adds the certificate's records itself; other hosts need them.
-    ...(multivrsDns
+    ...(multivrsDns || rootUnsupported
       ? []
       : (certificate?.records ?? []).map((record) => ({
           type: record.type,
           host: relativeHost(record.name, zone),
           full: record.name,
           value: record.value,
-          done: false,
-          doneLabel: "Found",
+          done: record.done,
+          doneLabel: record.type === "CAA" ? "Allows HTTPS" : "Found",
           waitingLabel: "Needed for HTTPS",
         }))),
   ];
@@ -218,15 +225,15 @@ export function DomainPointingSection({
             </span>{" "}
             instead and send the root there.
           </p>
-        ) : root && routing.type === "ALIAS" ? (
+        ) : rootUnsupported ? (
           <p>
-            A root domain can't use a plain CNAME. Add an ALIAS or ANAME record
-            if {dnsHost ? dnsHost.name : "your DNS host"} offers one, or a CNAME
-            if it flattens it. If it offers neither, connect{" "}
+            {dnsHost ? dnsHost.name : "Your DNS host"} can't point a root domain
+            here: it needs a CNAME, and a root domain can't have one. Connect{" "}
             <span className="font-geist-mono text-[12px]">
               www.{domain.hostname}
             </span>{" "}
-            instead and send the root there.
+            instead, then redirect {domain.hostname} to it at{" "}
+            {dnsHost ? dnsHost.name : "your DNS host"}.
           </p>
         ) : null}
         {flattensRoot && dnsHost ? (

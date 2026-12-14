@@ -36,9 +36,18 @@ const listSchema = z.object({
   success: z.boolean(),
 });
 
-// Certificate authority selection is Enterprise-only, so the edge picks one;
-// a domain whose CAA records leave it out gets a CAA record to add instead.
-const SSL_SETTINGS = { method: "txt", type: "dv" } as const;
+// HTTP validation: once the hostname CNAMEs here the edge answers the
+// challenge itself, so no TXT records are needed and renewals take care of
+// themselves. Authority selection is Enterprise-only, so the edge picks one; a
+// domain whose CAA leaves it out gets a CAA record to add instead.
+const SSL_SETTINGS = { method: "http", type: "dv" } as const;
+/** States where asking again re-runs validation instead of waiting it out. */
+const REVALIDATE_SSL_STATUSES = new Set([
+  "pending_validation",
+  "validation_timed_out",
+  "issuance_timed_out",
+  "failed",
+]);
 const CAA_BLOCKED = /CAA records block issuance.*\(([^)]+)\)/i;
 
 /** A record the domain's DNS needs before the certificate can issue. */
@@ -98,6 +107,19 @@ export async function provisionEdgeHostname(
     if (!response.ok)
       throw cloudflareError(
         `Custom hostname creation failed (${response.status})`,
+      );
+    record = responseSchema.parse(await response.json()).result;
+  } else if (REVALIDATE_SSL_STATUSES.has(record.ssl?.status ?? "")) {
+    // Re-sending the SSL settings re-runs validation now rather than at the
+    // edge's next retry, and moves older TXT-validated hostnames to HTTP.
+    const response = await fetch(`${endpoint(config.zoneId)}/${record.id}`, {
+      body: JSON.stringify({ ssl: SSL_SETTINGS }),
+      headers: config.headers,
+      method: "PATCH",
+    });
+    if (!response.ok)
+      throw cloudflareError(
+        `Custom hostname update failed (${response.status})`,
       );
     record = responseSchema.parse(await response.json()).result;
   }

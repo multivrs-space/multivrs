@@ -12,12 +12,23 @@ export function customDomainTarget(): string | null {
 
 export type RoutingRecordType = "CNAME" | "ALIAS";
 
-/** What the certificate still waits on, read live from the edge. */
+/** A record the domain's certificate depends on, and whether DNS has it. */
+export interface CertificateRecord {
+  type: "TXT" | "CAA";
+  name: string;
+  value: string;
+  done: boolean;
+}
+
+/** Everything the domain's certificate depends on, checked live. */
 export interface CertificateValidation {
-  /** Records to add: CAA permission, hostname ownership, then DCV TXT. */
-  records: { type: "TXT" | "CAA"; name: string; value: string }[];
-  /** Why issuance is stuck, e.g. a CAA record that blocks the authority. */
+  issued: boolean;
+  /** CAA permission first, then any TXT records the edge waits on. */
+  records: CertificateRecord[];
+  /** Why issuance is stuck, beyond a missing record. */
   errors: string[];
+  /** The DNS zone the records go in, when it resolves. */
+  zone: string | null;
 }
 
 /** The records that point a customer's own domain at Multivrs, and whether they're live. */

@@ -5,7 +5,6 @@ import {
   LiveLock,
   LiveNetwork,
 } from "@/components/icons/animated";
-import { DomainVerificationValue } from "@/features/dashboard/components/DomainVerificationValue";
 import { formatDomainDate } from "@/features/dashboard/lib/domain-date";
 import type { DomainDetail, DomainDnsOverview } from "@/lib/domains/dns.types";
 
@@ -62,22 +61,13 @@ export function DomainDnsStatusPanels({
               pill
               tone={certActive ? "ready" : "building"}
             />
-            {!certActive &&
-            domain.certVerificationName &&
-            domain.certVerificationValue ? (
-              <div className="mt-4 grid gap-px overflow-hidden rounded-tile bg-hairline">
-                <DomainVerificationValue
-                  copy
-                  label="Certificate TXT name"
-                  value={domain.certVerificationName}
-                />
-                <DomainVerificationValue
-                  copy
-                  label="Certificate TXT value"
-                  value={domain.certVerificationValue}
-                />
-              </div>
-            ) : null}
+            {certActive ? null : (
+              <p className="mt-3 text-[12.5px] leading-relaxed text-muted-foreground">
+                {overview.delegated
+                  ? "Multivrs DNS adds the records it needs; it issues within a few minutes."
+                  : "Issued once every record in \u201cPoint your domain\u201d shows as done, then Check records."}
+              </p>
+            )}
           </div>
         </DashCard>
       </div>
