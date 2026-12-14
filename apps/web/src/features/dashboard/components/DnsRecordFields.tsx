@@ -82,7 +82,10 @@ export function DnsRecordFields(props: DnsRecordFieldsProps) {
           />
         </Field>
       ) : null}
-      <Field label="TTL">
+      <Field
+        hint="How long resolvers cache this record. It stays until you delete it."
+        label="TTL"
+      >
         <Select
           value={String(props.ttl)}
           onValueChange={(value) => props.setTtl(Number(value))}
@@ -105,15 +108,22 @@ export function DnsRecordFields(props: DnsRecordFieldsProps) {
 
 function Field({
   label,
+  hint,
   children,
 }: {
   label: string;
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="grid gap-1.5">
       <Label className="text-xs">{label}</Label>
       {children}
+      {hint ? (
+        <p className="text-[11.5px] leading-snug text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 }

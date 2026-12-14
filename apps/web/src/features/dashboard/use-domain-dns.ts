@@ -21,6 +21,7 @@ export function useDomainDns(
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<DnsRecord>();
   const [pending, startTransition] = useTransition();
+  const [enabling, startEnabling] = useTransition();
 
   function save(record: DnsRecordInput) {
     startTransition(async () => {
@@ -72,8 +73,17 @@ export function useDomainDns(
     );
   }
 
-  async function enable() {
-    setOverview(await enableDns(domain.id));
+  function enable() {
+    startEnabling(async () => {
+      try {
+        setOverview(await enableDns(domain.id));
+        toast.success("Multivrs DNS is on");
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : "Unable to enable DNS",
+        );
+      }
+    });
   }
 
   return {
@@ -87,6 +97,7 @@ export function useDomainDns(
     remove,
     addVerification,
     enable,
+    enabling,
   };
 }
 

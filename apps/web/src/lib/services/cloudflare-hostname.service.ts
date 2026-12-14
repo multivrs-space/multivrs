@@ -39,10 +39,17 @@ export interface EdgeHostnameState {
 }
 
 function providerConfig() {
-  const token = process.env.CLOUDFLARE_API_TOKEN;
+  // `||`, not `??`: an env var set to "" counts as unset.
+  const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
   const zoneId =
-    process.env.CLOUDFLARE_SAAS_ZONE_ID ?? process.env.CLOUDFLARE_ZONE_ID;
-  if (!token || !zoneId) return null;
+    process.env.CLOUDFLARE_SAAS_ZONE_ID?.trim() ||
+    process.env.CLOUDFLARE_ZONE_ID?.trim();
+  if (!token || !zoneId) {
+    console.warn(
+      "Custom-domain certificates are off: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_SAAS_ZONE_ID.",
+    );
+    return null;
+  }
   return {
     headers: {
       authorization: `Bearer ${token}`,
