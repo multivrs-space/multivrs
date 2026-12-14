@@ -18,6 +18,21 @@ async function ensureServing(
   projectId: string | null,
 ): Promise<Response | null> {
   if (await container.ensureRuntime(state, projectId ?? undefined)) return null;
+  // One start at a time: a request that finds one in flight waits for it.
+  const lease = await container.beginStart(state);
+  if (lease === null) return null;
+  try {
+    return await installAndStart(container, env, state);
+  } finally {
+    await container.endStart(lease);
+  }
+}
+
+async function installAndStart(
+  container: Runtime,
+  env: Env,
+  state: RuntimeState,
+): Promise<Response | null> {
   const manifest = await loadArtifact(env, state.artifactHash);
   if (!manifest.files.some((file) => file.path === state.entrypoint)) {
     return new Response("Runtime entrypoint not found", { status: 404 });
