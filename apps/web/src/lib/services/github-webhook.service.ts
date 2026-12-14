@@ -12,6 +12,7 @@ import {
   dispatchCloudBuild,
 } from "@/lib/services/cloud-build-dispatch.service";
 import { createDeployment } from "@/lib/services/deployment.service";
+import { repositoryProjectsWhere } from "@/lib/services/repository-webhook.service";
 
 interface GitHubBuildEvent {
   branch: string;
@@ -56,7 +57,7 @@ export async function processGitHubDeploymentWebhook(input: {
   if (!claimed.count) return { deployments: 0, duplicate: true };
   const repoUrl = `https://github.com/${buildEvent.fullName}`;
   const projects = await prisma.project.findMany({
-    where: { repositoryUrl: { in: [repoUrl, `${repoUrl}.git`] } },
+    where: repositoryProjectsWhere(buildEvent.fullName),
     select: { id: true, ownerId: true },
   });
   await Promise.all(
