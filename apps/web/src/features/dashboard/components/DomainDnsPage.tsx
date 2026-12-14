@@ -11,12 +11,17 @@ import { DomainPointingSection } from "@/features/dashboard/components/DomainPoi
 import { PageBody } from "@/features/dashboard/components/PageBody";
 import { useDomainDns } from "@/features/dashboard/use-domain-dns";
 import type { DomainDetail, DomainDnsOverview } from "@/lib/domains/dns.types";
-import type { DomainPointing } from "@/lib/domains/domain-target";
+import type {
+  CertificateValidation,
+  DomainPointing,
+} from "@/lib/domains/domain-target";
 import type { DomainProjectOption } from "@/lib/services/domain.service";
 
 interface DomainDnsPageProps {
   domain: DomainDetail;
   initialOverview: DomainDnsOverview;
+  /** What a pending certificate waits on; null when nothing is pending. */
+  certificate: CertificateValidation | null;
   /** Records that point the domain here; null when DNS couldn't be checked. */
   pointing: DomainPointing | null;
   backUrl: string;
@@ -26,6 +31,7 @@ interface DomainDnsPageProps {
 export function DomainDnsPage({
   domain,
   initialOverview,
+  certificate,
   pointing,
   backUrl,
   projects,
@@ -77,6 +83,7 @@ export function DomainDnsPage({
       <DomainConnectionSection domain={domain} projects={projects} />
       {pointing ? (
         <DomainPointingSection
+          certificate={certificate}
           domain={domain}
           multivrsDns={dns.overview.delegated}
           pointing={pointing}

@@ -2,20 +2,26 @@ import "server-only";
 import { MultivrsError } from "@multivrs/error-utils";
 import { z } from "zod";
 
-const validationRecordSchema = z.object({
-  txt_name: z.string(),
-  txt_value: z.string(),
+/** A DCV record; HTTP-method entries have no TXT fields. */
+const sslValidationSchema = z.object({
+  txt_name: z.string().optional(),
+  txt_value: z.string().optional(),
 });
 const hostnameSchema = z.object({
   id: z.string(),
   hostname: z.string(),
   status: z.string().optional().default("pending"),
-  ownership_verification: validationRecordSchema.optional(),
+  // Hostname ownership, asked for when the hostname doesn't CNAME to the
+  // zone (a root domain behind an ALIAS, say). Shaped name/value, not txt_*.
+  ownership_verification: z
+    .object({ name: z.string(), value: z.string() })
+    .optional(),
   ssl: z
     .object({
       status: z.string().optional().default("pending"),
-      validation_records: z
-        .array(validationRecordSchema)
+      validation_records: z.array(sslValidationSchema).optional().default([]),
+      validation_errors: z
+        .array(z.object({ message: z.string() }))
         .optional()
         .default([]),
     })
@@ -30,12 +36,26 @@ const listSchema = z.object({
   success: z.boolean(),
 });
 
+// Certificate authority selection is Enterprise-only, so the edge picks one;
+// a domain whose CAA records leave it out gets a CAA record to add instead.
+const SSL_SETTINGS = { method: "txt", type: "dv" } as const;
+const CAA_BLOCKED = /CAA records block issuance.*\(([^)]+)\)/i;
+
+/** A record the domain's DNS needs before the certificate can issue. */
+export interface EdgeValidationRecord {
+  type: "TXT" | "CAA";
+  name: string;
+  value: string;
+}
+
 export interface EdgeHostnameState {
   configured: boolean;
   id?: string;
   status: "active" | "error" | "pending";
-  verificationName?: string;
-  verificationValue?: string;
+  /** Records still needed: CAA permission, hostname ownership, then DCV. */
+  records: EdgeValidationRecord[];
+  /** Why issuance is stuck, e.g. a CAA record that blocks the authority. */
+  errors: string[];
 }
 
 function providerConfig() {
@@ -64,13 +84,14 @@ export async function provisionEdgeHostname(
   id?: string | null,
 ): Promise<EdgeHostnameState> {
   const config = providerConfig();
-  if (!config) return { configured: false, status: "pending" };
-  let record = id
-    ? await getHostname(config, id)
-    : await findHostname(config, hostname);
+  if (!config)
+    return { configured: false, status: "pending", records: [], errors: [] };
+  let record =
+    (id ? await getHostname(config, id) : undefined) ??
+    (await findHostname(config, hostname));
   if (!record) {
     const response = await fetch(endpoint(config.zoneId), {
-      body: JSON.stringify({ hostname, ssl: { method: "txt", type: "dv" } }),
+      body: JSON.stringify({ hostname, ssl: SSL_SETTINGS }),
       headers: config.headers,
       method: "POST",
     });
@@ -81,6 +102,19 @@ export async function provisionEdgeHostname(
     record = responseSchema.parse(await response.json()).result;
   }
   return toState(record);
+}
+
+/** The hostname's current state without creating or changing anything. */
+export async function readEdgeHostname(
+  hostname: string,
+  id?: string | null,
+): Promise<EdgeHostnameState | null> {
+  const config = providerConfig();
+  if (!config) return null;
+  const record =
+    (id ? await getHostname(config, id) : undefined) ??
+    (await findHostname(config, hostname));
+  return record ? toState(record) : null;
 }
 
 export async function deleteEdgeHostname(id: string): Promise<void> {
@@ -127,22 +161,56 @@ function endpoint(zoneId: string) {
 }
 
 function toState(record: z.infer<typeof hostnameSchema>): EdgeHostnameState {
-  const validation =
-    record.ssl?.validation_records[0] ?? record.ownership_verification;
-  const rawStatus = record.ssl?.status ?? record.status;
+  const sslStatus = record.ssl?.status ?? "pending";
+  const ownershipDone = record.status === "active";
+  const errors = (record.ssl?.validation_errors ?? []).map(
+    (error) => error.message,
+  );
+  const records: EdgeValidationRecord[] = [];
+  const blockedFor = errors
+    .map((message) => CAA_BLOCKED.exec(message)?.[1])
+    .find(Boolean);
+  if (blockedFor) {
+    records.push({
+      type: "CAA",
+      name: record.hostname,
+      value: `0 issue "${blockedFor}"`,
+    });
+  }
+  if (!ownershipDone && record.ownership_verification) {
+    records.push({ type: "TXT", ...record.ownership_verification });
+  }
+  if (sslStatus !== "active") {
+    for (const entry of record.ssl?.validation_records ?? []) {
+      if (entry.txt_name && entry.txt_value)
+        records.push({
+          type: "TXT",
+          name: entry.txt_name,
+          value: entry.txt_value,
+        });
+    }
+  }
   return {
     configured: true,
     id: record.id,
     status:
-      rawStatus === "active"
+      ownershipDone && sslStatus === "active"
         ? "active"
-        : rawStatus === "failed"
+        : FAILED_SSL_STATUSES.has(sslStatus)
           ? "error"
           : "pending",
-    verificationName: validation?.txt_name,
-    verificationValue: validation?.txt_value,
+    records,
+    // A CAA block is listed as a record to add, so it isn't repeated here.
+    errors: errors.filter((message) => !CAA_BLOCKED.test(message)),
   };
 }
+
+const FAILED_SSL_STATUSES = new Set([
+  "validation_timed_out",
+  "issuance_timed_out",
+  "deletion_timed_out",
+  "failed",
+]);
 
 function cloudflareError(message: string) {
   return new MultivrsError("internal_error", message, 502);

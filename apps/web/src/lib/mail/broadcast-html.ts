@@ -12,8 +12,7 @@ export function broadcastHtml(body: string): string {
     .trim()
     .split(/\n{2,}/)
     .map(
-      (paragraph) =>
-        `<p>${escapeHtml(paragraph).replaceAll("\n", "<br>")}</p>`,
+      (paragraph) => `<p>${escapeHtml(paragraph).replaceAll("\n", "<br>")}</p>`,
     )
     .join("");
 }

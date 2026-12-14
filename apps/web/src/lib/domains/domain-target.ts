@@ -12,6 +12,14 @@ export function customDomainTarget(): string | null {
 
 export type RoutingRecordType = "CNAME" | "ALIAS";
 
+/** What the certificate still waits on, read live from the edge. */
+export interface CertificateValidation {
+  /** Records to add: CAA permission, hostname ownership, then DCV TXT. */
+  records: { type: "TXT" | "CAA"; name: string; value: string }[];
+  /** Why issuance is stuck, e.g. a CAA record that blocks the authority. */
+  errors: string[];
+}
+
 /** The records that point a customer's own domain at Multivrs, and whether they're live. */
 export interface DomainPointing {
   /** Where the domain points, e.g. cname.multivrs.app. */
