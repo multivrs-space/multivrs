@@ -12,6 +12,7 @@ import { GitHubRepositoryList } from "@/features/dashboard/components/new-projec
 import { useGithubRepositories } from "@/features/dashboard/hooks/useGithubRepositories";
 import { useRepositoryStacks } from "@/features/dashboard/hooks/useRepositoryStacks";
 import { authClient } from "@/lib/auth-client";
+import { GITHUB_HOOK_SCOPE } from "@/lib/github/auto-deploy";
 import type { GitHubRepository } from "@/lib/schemas/github.schemas";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +41,12 @@ export function RepositoryPicker({
 
   async function connect() {
     try {
-      await authClient.linkSocial({ callbackURL, provider: "github" });
+      // Webhook access too, so imported projects deploy on every push.
+      await authClient.linkSocial({
+        callbackURL,
+        provider: "github",
+        scopes: [GITHUB_HOOK_SCOPE],
+      });
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "GitHub connection failed",

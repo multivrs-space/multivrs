@@ -18,14 +18,26 @@ export async function githubAccessToken(
   }
 }
 
-/** GET a GitHub REST path. A null token makes an unauthenticated request. */
-export function githubFetch(path: string, token: string | null) {
+/**
+ * Call a GitHub REST path; GET unless `init` says otherwise. A null token makes
+ * an unauthenticated request. A body is sent as JSON.
+ */
+export function githubFetch(
+  path: string,
+  token: string | null,
+  init: { body?: unknown; method?: "DELETE" | "GET" | "PATCH" | "POST" } = {},
+) {
   return fetch(`${GITHUB_API}${path}`, {
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
     headers: {
       Accept: "application/vnd.github+json",
       "User-Agent": "Multivrs-App",
+      ...(init.body === undefined
+        ? {}
+        : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
+    method: init.method ?? "GET",
     cache: "no-store",
   });
 }
