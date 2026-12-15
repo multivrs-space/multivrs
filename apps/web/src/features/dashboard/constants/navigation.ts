@@ -174,14 +174,12 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     slug: "cdn",
     group: "deliver",
     icon: LiveNetwork,
-    badge: "Soon",
   },
   {
     name: "Environment Variables",
     slug: "environment-variables",
     group: "configure",
     icon: LiveKeyRound,
-    badge: "Soon",
   },
   {
     name: "Integrations",
