@@ -3,6 +3,7 @@
 import { XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type * as React from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -46,14 +47,32 @@ function DialogOverlay({
   );
 }
 
+/** An open dropdown (select, menu, popover) somewhere on the page. */
+const OPEN_DROPDOWN =
+  "[data-radix-popper-content-wrapper], [data-slot='select-content']";
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
 }) {
+  // A tap outside an open dropdown closes the dropdown, not the dialog too.
+  // Recorded as the tap begins: on touch the dialog only hears about it after
+  // the dropdown has already closed.
+  const dropdownOpenAtPress = useRef(false);
+  useEffect(() => {
+    const record = () => {
+      dropdownOpenAtPress.current = Boolean(
+        document.querySelector(OPEN_DROPDOWN),
+      );
+    };
+    document.addEventListener("pointerdown", record, true);
+    return () => document.removeEventListener("pointerdown", record, true);
+  }, []);
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -64,6 +83,10 @@ function DialogContent({
           className,
         )}
         {...props}
+        onInteractOutside={(event) => {
+          if (dropdownOpenAtPress.current) event.preventDefault();
+          onInteractOutside?.(event);
+        }}
       >
         {children}
         {showCloseButton && (
