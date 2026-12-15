@@ -41,6 +41,9 @@ export function useAutoDeploy(projectId: string, repositoryUrl: string | null) {
     if (returning) {
       url.searchParams.delete(RETURN_PARAM);
       window.history.replaceState(null, "", url);
+      document
+        .getElementById("auto-deploy")
+        ?.scrollIntoView({ block: "center" });
     }
     void requestOk(endpoint, { method: "GET" }, "Auto deploy status failed")
       .then((response) => response.json() as Promise<AutoDeployState>)
@@ -60,12 +63,11 @@ export function useAutoDeploy(projectId: string, repositoryUrl: string | null) {
   /** Send the user to GitHub to grant webhook access, then come back and turn it on. */
   function grantAccess() {
     setBusy(true);
-    const back = new URL(window.location.href);
-    back.searchParams.set(RETURN_PARAM, "enable");
-    back.hash = "auto-deploy";
+    // Only the path and our flag: the auth server refuses a relative return
+    // address with a #fragment or other characters in its query.
     void authClient
       .linkSocial({
-        callbackURL: `${back.pathname}${back.search}${back.hash}`,
+        callbackURL: `${window.location.pathname}?${RETURN_PARAM}=enable`,
         provider: "github",
         scopes: [GITHUB_HOOK_SCOPE],
       })
