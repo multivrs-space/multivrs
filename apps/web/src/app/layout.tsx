@@ -17,7 +17,7 @@ const inter = localFont({
 const SITE_DESCRIPTION =
   "MULTIVRS is a modern software ecosystem: cloud deployment, developer tooling, AI workflows, and premium product experiences.";
 // Bump ?v= when the image changes: link previews cache images by URL.
-const SOCIAL_IMAGE_PATH = "/og.jpg?v=2";
+const SOCIAL_IMAGE_PATH = "/og.jpg?v=3";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
