@@ -1,0 +1,3 @@
+[test]
+# Next.js supplies "server-only"; tests that load app code need a stand-in.
+preload = ["./test/databases/preload.ts"]

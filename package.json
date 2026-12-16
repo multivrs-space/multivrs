@@ -31,6 +31,7 @@
     "check-types": "turbo run check-types",
     "test": "bun test ./test",
     "test:all": "turbo run test",
+    "test:databases": "./scripts/test-databases.sh",
     "test:rust": "cargo test --workspace",
     "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings",
     "build:rust": "cargo build --workspace --release",
