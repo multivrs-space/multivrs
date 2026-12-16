@@ -37,6 +37,11 @@ const PRODUCTS: BillingAddOnProduct[] = [
     label: "Multivrs Mail Volume",
     note: "$10 per 5,000 email units / month",
   },
+  {
+    key: "database",
+    label: "Multivrs Database",
+    note: "$20 / month",
+  },
 ];
 
 /** Paid add-ons for a subscribed scope; personal accounts have no seats. */

@@ -14,7 +14,7 @@ import { canonicalSectionSlug } from "@/features/dashboard/constants/sections";
 import { useDashboardScope } from "@/features/dashboard/lib/useDashboardScope";
 
 /** Sections that open their own sub-navigation in the context panel. */
-export const OPENS_PANEL = new Set(["emails", "observability"]);
+export const OPENS_PANEL = new Set(["emails", "observability", "databases"]);
 
 interface RailNavProps {
   narrow: boolean;

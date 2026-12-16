@@ -12,6 +12,7 @@ export const BILLING_PRODUCT_KEYS = [
   "web_analytics_plus",
   "observability_plus",
   "mail_volume",
+  "database",
   "mail_email_units",
   "usage_overage_cents",
 ] as const;
@@ -39,6 +40,11 @@ export const BILLING_PRODUCTS: Record<BillingProductKey, ProductDefinition> = {
     "plan",
     "multivrs_enterprise_base_v2",
     "STRIPE_ENTERPRISE_MONTHLY_PRICE_ID",
+  ),
+  database: product(
+    "addon",
+    "multivrs_database_v1",
+    "STRIPE_DATABASE_PRICE_ID",
   ),
   mail_email_units: product(
     "meter",

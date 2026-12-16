@@ -3,7 +3,11 @@ import { ResolutionNotFoundError } from "./resolution-cache";
 import { processRevalidation, serveDeployment } from "./serve";
 import { recordRequest } from "./telemetry";
 import type { Env, RevalidationMessage } from "./types";
-import { dispatchScheduledWorkflows, handleWorkflowControl } from "./workflow-control";
+import {
+  dispatchScheduledWorkflows,
+  handleWorkflowControl,
+  sampleDatabaseUsage,
+} from "./workflow-control";
 
 export { CacheCoordinator } from "./cache-coordinator";
 export { MultivrsWorkflow } from "./platform-workflow";
@@ -37,8 +41,12 @@ export default {
       return response;
     }
   },
-  async scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext) {
+  async scheduled(controller: ScheduledController, env: Env, context: ExecutionContext) {
     context.waitUntil(dispatchScheduledWorkflows(env));
+    // Once an hour: measure databases and hold them to their storage limits.
+    if (new Date(controller.scheduledTime).getUTCMinutes() === 5) {
+      context.waitUntil(sampleDatabaseUsage(env));
+    }
   },
   async queue(
     batch: MessageBatch<RevalidationMessage>,

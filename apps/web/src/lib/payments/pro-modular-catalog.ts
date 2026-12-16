@@ -51,6 +51,18 @@ export const PRO_MODULAR_MODULES: ProModularModule[] = [
     details: "Deep performance traces and extended audit logs.",
     defaultEnabled: true,
   },
+  {
+    key: "database",
+    name: "Multivrs Database",
+    priceUsd: 20,
+    lookupKey: "multivrs_database_v1",
+    metadataKey: "database",
+    iconName: "Database",
+    description:
+      "Postgres with 20 databases per project, 10 GB each, metrics, logs & 30-day backups.",
+    details: "Managed Postgres for your projects, billed past its allowance.",
+    defaultEnabled: false,
+  },
 ];
 
 export function calculateProMaxPrice(): number {

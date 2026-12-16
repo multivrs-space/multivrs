@@ -47,6 +47,16 @@ export async function dispatchScheduledWorkflows(env: Env): Promise<void> {
   }
 }
 
+export async function sampleDatabaseUsage(env: Env): Promise<void> {
+  const endpoint = new URL("/api/databases/internal/usage", env.CONTROL_PLANE_URL);
+  const headers = new Headers({ "content-type": "application/json" });
+  if (env.CONTROL_PLANE_TOKEN) {
+    headers.set("authorization", `Bearer ${env.CONTROL_PLANE_TOKEN}`);
+  }
+  const response = await fetch(endpoint, { method: "POST", headers, body: "{}" });
+  if (!response.ok) throw new Error(`Database usage sampling returned ${response.status}`);
+}
+
 function constantTimeEqual(left: string, right: string): boolean {
   const leftBytes = new TextEncoder().encode(left);
   const rightBytes = new TextEncoder().encode(right);

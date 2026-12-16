@@ -7,5 +7,6 @@ export const RAIL_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 export type DashboardContextNav =
   | "mail"
   | "observability"
+  | "database"
   | "team-settings"
   | "account";

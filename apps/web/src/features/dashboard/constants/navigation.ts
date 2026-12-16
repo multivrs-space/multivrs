@@ -4,6 +4,7 @@ import {
   LiveAtSign,
   LiveBell,
   LiveBug,
+  LiveDatabase,
   LiveGantt,
   LiveGauge,
   LiveGlobe,
@@ -58,6 +59,7 @@ export type DashboardNavGroup =
   | "deliver"
   | "configure"
   | "run"
+  | "data"
   | "communicate"
   | "grow"
   | "settings";
@@ -74,6 +76,7 @@ export const DASHBOARD_NAV_GROUPS: readonly {
   { id: "deliver", label: "Deliver" },
   { id: "configure", label: "Configure" },
   { id: "run", label: "Run" },
+  { id: "data", label: "Data" },
   { id: "communicate", label: "Communicate" },
   { id: "grow", label: "Grow" },
 ];
@@ -201,6 +204,13 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     group: "run",
     icon: LiveWorkflow,
     badge: "Soon",
+  },
+  {
+    name: "Databases",
+    slug: "databases",
+    group: "data",
+    icon: LiveDatabase,
+    badge: "Beta",
   },
   { name: "Domains", slug: "domains", group: "deliver", icon: LiveGlobe },
   { name: "Emails", slug: "emails", group: "communicate", icon: LiveAtSign },

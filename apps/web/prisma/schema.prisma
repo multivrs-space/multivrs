@@ -34,8 +34,8 @@ model User {
   mailDomains          MailDomain[]
   mailboxes            Mailbox[]
   mailboxMemberships   MailboxMember[]
-  mailThreads          MailThread[]          @relation("MailThreadOwner")
-  assignedMailThreads  MailThread[]          @relation("MailThreadAssignee")
+  mailThreads          MailThread[]           @relation("MailThreadOwner")
+  assignedMailThreads  MailThread[]           @relation("MailThreadAssignee")
   mailMessages         MailMessage[]
   mailAliases          MailAlias[]
   mailContacts         MailContact[]
@@ -57,12 +57,14 @@ model User {
   platformSandboxes    PlatformSandbox[]
   workflows            PlatformWorkflow[]
   logDrains            ProjectLogDrain[]
+  databases            ProjectDatabase[]
+  databaseQueries      ProjectDatabaseQuery[]
   twoFactor            TwoFactor?
   organizationMembers  Member[]
   /// The team that belongs to this account: members can open its projects.
-  accountTeam          Organization?         @relation("AccountTeam")
-  organizationInvites  Invitation[]          @relation("InvitationInviter")
-  createdDeployments   Deployment[]          @relation("DeploymentCreator")
+  accountTeam          Organization?          @relation("AccountTeam")
+  organizationInvites  Invitation[]           @relation("InvitationInviter")
+  createdDeployments   Deployment[]           @relation("DeploymentCreator")
 
   @@index([email])
   @@index([username])
@@ -181,6 +183,7 @@ model Project {
   domainOrders         DomainOrder[]
   edgeSettings         ProjectEdgeSettings?
   environmentVariables EnvironmentVariable[]
+  databases            ProjectDatabase[]
   firewallRules        FirewallRule[]
   emailRoutes          EmailRoute[]
   auditEvents          AuditEvent[]
@@ -817,6 +820,116 @@ model EnvironmentVariable {
   @@unique([projectId, key])
   @@index([projectId, createdAt])
   @@map("environment_variables")
+}
+
+// A Postgres database on the Multivrs database server: its own database and
+// login, so one project's code and dashboard tools can only reach its own.
+model ProjectDatabase {
+  id                String    @id @default(uuid())
+  // The account it belongs to; its team can open it.
+  ownerId           String
+  // The project it's attached to, if any.
+  projectId         String?
+  name              String
+  // The server it lives on, by location and Postgres version, e.g. "iad1-pg17".
+  serverId          String
+  // The database and login on the server, e.g. "db_3f9a1c2b7d".
+  databaseName      String    @unique
+  roleName          String    @unique
+  encryptedPassword String    @db.Text
+  iv                String
+  authTag           String
+  // The environment variable the connection string was saved as, if any.
+  environmentKey    String?
+  // "ready" | "restoring" | "error"
+  status            String    @default("ready")
+  // Size on disk at the last hourly measurement.
+  sizeBytes         BigInt?
+  measuredAt        DateTime?
+  // Set while the database only accepts reads, and why ("storage_limit").
+  readOnlyReason    String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  owner    User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  project  Project?                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  samples  ProjectDatabaseSample[]
+  restores ProjectDatabaseRestore[] @relation("RestoreTarget")
+  queries  ProjectDatabaseQuery[]
+
+  @@unique([projectId, name])
+  @@index([projectId, createdAt])
+  @@index([ownerId, createdAt])
+  @@map("project_databases")
+}
+
+/// One hourly reading of a database. Counters are Postgres's running totals,
+/// so a chart shows the difference between neighbouring hours.
+model ProjectDatabaseSample {
+  id           String   @id @default(uuid())
+  databaseId   String
+  at           DateTime
+  sizeBytes    BigInt
+  connections  Int
+  commits      BigInt
+  rollbacks    BigInt
+  rowsRead     BigInt
+  rowsInserted BigInt
+  rowsUpdated  BigInt
+  rowsDeleted  BigInt
+  blocksHit    BigInt
+  blocksRead   BigInt
+  deadlocks    BigInt
+
+  database ProjectDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+
+  @@unique([databaseId, at])
+  @@index([at])
+  @@map("project_database_samples")
+}
+
+/// A query from a database's SQL editor: saved under a name, or kept in the
+/// person's history after it ran. Each person sees their own.
+model ProjectDatabaseQuery {
+  id         String   @id @default(uuid())
+  databaseId String
+  userId     String
+  // Set for a saved query; null for a run kept in history.
+  name       String?
+  sql        String   @db.Text
+  // For history: whether it ran without an error, and how long it took.
+  succeeded  Boolean?
+  durationMs Int?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  database ProjectDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([databaseId, userId, updatedAt])
+  @@map("project_database_queries")
+}
+
+/// A nightly dump loaded into a new database, run as a one-off job.
+model ProjectDatabaseRestore {
+  id               String    @id @default(uuid())
+  // The database the dump came from; it may have been deleted since.
+  sourceDatabaseId String
+  sourceKey        String
+  targetDatabaseId String
+  // "running" | "succeeded" | "failed"
+  status           String    @default("running")
+  taskArn          String?
+  error            String?
+  requestedBy      String
+  createdAt        DateTime  @default(now())
+  finishedAt       DateTime?
+
+  target ProjectDatabase @relation("RestoreTarget", fields: [targetDatabaseId], references: [id], onDelete: Cascade)
+
+  @@index([sourceDatabaseId, createdAt])
+  @@index([targetDatabaseId])
+  @@map("project_database_restores")
 }
 
 model EmailRoute {

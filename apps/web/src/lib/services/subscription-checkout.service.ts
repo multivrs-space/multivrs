@@ -1,6 +1,10 @@
 import "server-only";
 import { ConflictError, NotFoundError } from "@multivrs/error-utils";
 import type Stripe from "stripe";
+import {
+  MODULE_ADD_ON_KEYS,
+  type ModuleAddOnKey,
+} from "@/lib/payments/billing.types";
 import { getProPlan } from "@/lib/payments/pricing";
 import { getStripe } from "@/lib/payments/stripe-client";
 import { resolveCatalogPrice } from "@/lib/payments/stripe-product-catalog";
@@ -13,7 +17,7 @@ export async function createSubscriptionCheckout(
   options?: {
     organizationId?: string | null;
     returnSlug?: string | null;
-    addOns?: ("developer_seat" | "mail_volume" | "observability_plus")[] | null;
+    addOns?: ModuleAddOnKey[] | null;
   },
 ): Promise<{ checkoutUrl: string }> {
   const organizationId = options?.organizationId || null;
@@ -56,13 +60,8 @@ export async function createSubscriptionCheckout(
   ];
 
   if (options?.addOns && options.addOns.length > 0) {
-    const validAddOns = [
-      "developer_seat",
-      "mail_volume",
-      "observability_plus",
-    ] as const;
     for (const key of options.addOns) {
-      if (validAddOns.includes(key)) {
+      if (MODULE_ADD_ON_KEYS.includes(key)) {
         try {
           const addonPrice = await resolveCatalogPrice(key);
           if (addonPrice?.id) {

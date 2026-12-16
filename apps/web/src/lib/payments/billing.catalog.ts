@@ -15,6 +15,10 @@ export const RESOURCE_LIMITS: Record<
   bulk_redirects: { enterprise: 1_000, hobby: 100, pro: 1_000 },
   concurrent_sandboxes: { enterprise: 2, hobby: 1, pro: 2 },
   cron_jobs: { enterprise: 10, hobby: 2, pro: 10 },
+  // Per project, with the Database add-on; without it there are none.
+  databases: { enterprise: 20, hobby: 0, pro: 20 },
+  // Per database; past it the database only accepts reads.
+  database_storage_mb: { enterprise: 10_240, hobby: 0, pro: 10_240 },
   developer_seats: { enterprise: 1, hobby: 1, pro: 1 },
   edge_config_entries: { enterprise: 1_000, hobby: 100, pro: 1_000 },
   environment_variables: { enterprise: 500, hobby: 50, pro: 500 },
@@ -34,6 +38,10 @@ export const ADD_ON_CATALOG: Record<
   AddOnKey,
   { lookupKey: string; projectScoped: boolean }
 > = {
+  database: {
+    lookupKey: "multivrs_database_v1",
+    projectScoped: false,
+  },
   developer_seat: {
     lookupKey: "multivrs_team_seats_v2",
     projectScoped: false,
