@@ -2,12 +2,13 @@ import "server-only";
 
 import { connection } from "next/server";
 
+import { lastActivity } from "@/app/admin/_actions/statistics";
 import { prisma } from "@/lib/prisma";
 
 /**
  * Read-only aggregations backing the internal admin area. These never mutate
- * anything and only touch identity tables (users, accounts, sessions) — no
- * customer content such as mail or deployments is read here.
+ * anything. They read identities, plans and counts; no customer content such
+ * as message bodies or code is read here.
  */
 
 export interface AdminOverview {
@@ -119,8 +120,20 @@ export interface AdminUserRow {
   twoFactorEnabled: boolean;
   createdAt: Date;
   providers: string[];
-  lastSessionAt: Date | null;
+  /** Latest sign-in, API use, deployment, SQL run or sent email. */
+  lastActiveAt: Date | null;
+  /** "pro", "enterprise" or null for the free plan. */
+  plan: string | null;
+  projects: number;
+  deployments: number;
+  /** Sessions ever started, the one made at sign-up included. */
+  signIns: number;
+  /** Did anything happen after the first hour of the account? */
+  returned: boolean;
 }
+
+/** Activity this long after sign-up counts as coming back. */
+const SIGN_UP_WINDOW_MS = 60 * 60 * 1000;
 
 export interface AdminUserPage {
   rows: AdminUserRow[];
@@ -135,8 +148,8 @@ export async function getAdminUsers(
   query: string,
   page: number,
 ): Promise<AdminUserPage> {
-  // Session liveness is checked against Date.now() below, so this read must
-  // be request-bound too (same reasoning as getAdminOverview).
+  // Last activity is relative to now, so this read is request-bound too
+  // (same reasoning as getAdminOverview).
   await connection();
 
   const trimmed = query.trim();
@@ -167,12 +180,18 @@ export async function getAdminUsers(
         twoFactorEnabled: true,
         createdAt: true,
         accounts: { select: { providerId: true } },
-        sessions: { select: { expiresAt: true, createdAt: true } },
+        subscriptions: {
+          select: { planKey: true },
+          where: { status: { in: ["active", "trialing", "past_due"] } },
+        },
+        _count: {
+          select: { projects: true, createdDeployments: true, sessions: true },
+        },
       },
     }),
   ]);
 
-  const now = Date.now();
+  const activity = await lastActivity(users.map((user) => user.id));
 
   return {
     total,
@@ -188,16 +207,16 @@ export async function getAdminUsers(
       providers: [
         ...new Set(user.accounts.map((account) => account.providerId)),
       ],
-      lastSessionAt:
-        user.sessions
-          .filter((session) => session.expiresAt.getTime() > now)
-          .reduce<Date | null>(
-            (latest, session) =>
-              latest === null || session.createdAt > latest
-                ? session.createdAt
-                : latest,
-            null,
-          ) ?? null,
+      lastActiveAt: activity.get(user.id) ?? null,
+      plan: user.subscriptions.some((sub) => sub.planKey === "enterprise")
+        ? "enterprise"
+        : (user.subscriptions[0]?.planKey ?? null),
+      projects: user._count.projects,
+      deployments: user._count.createdDeployments,
+      signIns: user._count.sessions,
+      returned:
+        (activity.get(user.id)?.getTime() ?? 0) >
+        user.createdAt.getTime() + SIGN_UP_WINDOW_MS,
     })),
   };
 }

@@ -8,6 +8,7 @@ import {
   plotPoints,
   smoothPath,
   uniqueKeys,
+  wholeCeil,
 } from "@/components/dashboard/lib/chart-math";
 import { formatCompact } from "@/components/dashboard/lib/format";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,7 @@ interface TrafficChartProps {
 }
 
 const W = 600;
+const TICK_STEPS = 3;
 const H = 220;
 
 /**
@@ -46,7 +48,11 @@ export function TrafficChart({
 }: TrafficChartProps) {
   const id = useId();
   const values = buckets.map((bucket) => bucket.value);
-  const ceiling = niceCeil(Math.max(...values, 0));
+  const top = Math.max(...values, 0);
+  // Counts get whole-number steps; fractional series keep the round ceiling.
+  const ceiling = values.every(Number.isInteger)
+    ? wholeCeil(top, TICK_STEPS)
+    : niceCeil(top);
   const rateCeiling = niceCeil(Math.max(...buckets.map((b) => b.rate ?? 0), 1));
   const peak = peakIndex(values);
   const step = W / Math.max(buckets.length, 1);
@@ -63,11 +69,15 @@ export function TrafficChart({
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="relative flex min-h-0 flex-1 gap-3">
-        <div className="flex w-10 shrink-0 flex-col justify-between py-0 text-right font-geist-mono text-[10px] text-muted-foreground/70">
-          {axisTicks(ceiling, 3).map((tick) => (
+        <div
+          aria-hidden="true"
+          className="relative w-10 shrink-0 text-right font-geist-mono text-[10px] text-muted-foreground/70"
+        >
+          {axisTicks(ceiling, TICK_STEPS).map((tick, index) => (
             <span
-              className="-translate-y-1/2 first:translate-y-0 last:translate-y-0"
+              className="absolute right-0 -translate-y-1/2 leading-none"
               key={tick}
+              style={{ top: `${(index / TICK_STEPS) * 100}%` }}
             >
               {format(tick)}
             </span>
@@ -111,7 +121,7 @@ export function TrafficChart({
                 />
               </linearGradient>
             </defs>
-            {axisTicks(H, 3).map((y) => (
+            {axisTicks(H, TICK_STEPS).map((y) => (
               <line
                 key={y}
                 stroke="var(--hairline-strong)"

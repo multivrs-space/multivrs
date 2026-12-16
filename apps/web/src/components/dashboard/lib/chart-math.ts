@@ -14,6 +14,16 @@ export function niceCeil(value: number): number {
   return (step ?? 10) * exponent;
 }
 
+/**
+ * An axis ceiling for whole counts that splits into `count` whole steps, so
+ * no tick lands between two integers (a top of 1 over three steps would read
+ * 1, 0.67, 0.33, 0 and round to "1, 1, 0, 0").
+ */
+export function wholeCeil(value: number, count = 4): number {
+  if (!Number.isFinite(value) || value <= 0) return count;
+  return Math.max(1, Math.ceil(niceCeil(value / count))) * count;
+}
+
 /** `count + 1` evenly spaced ticks from the ceiling down to zero. */
 export function axisTicks(ceiling: number, count = 4): number[] {
   return Array.from(
