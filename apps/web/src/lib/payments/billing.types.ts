@@ -9,8 +9,18 @@ export const ADD_ON_KEYS = [
   "web_analytics_plus",
   "observability_plus",
   "mail_volume",
+  "database",
 ] as const;
 export type AddOnKey = (typeof ADD_ON_KEYS)[number];
+
+/** The add-ons sold as Pro modules at checkout. */
+export const MODULE_ADD_ON_KEYS = [
+  "developer_seat",
+  "mail_volume",
+  "observability_plus",
+  "database",
+] as const satisfies readonly AddOnKey[];
+export type ModuleAddOnKey = (typeof MODULE_ADD_ON_KEYS)[number];
 
 const RESOURCE_KEYS = [
   "projects",
@@ -30,6 +40,8 @@ const RESOURCE_KEYS = [
   "microfrontend_routes",
   "workflows",
   "cron_jobs",
+  "databases",
+  "database_storage_mb",
 ] as const;
 export type ResourceKey = (typeof RESOURCE_KEYS)[number];
 

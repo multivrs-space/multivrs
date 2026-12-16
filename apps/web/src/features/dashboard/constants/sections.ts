@@ -27,6 +27,7 @@ const SECTION_DESCRIPTIONS: Record<string, string> = {
   sandboxes: "Ephemeral isolated development environments.",
   workflows: "Durable steps, event runs and UTC schedules.",
   domains: "Custom domains, DNS and certificates.",
+  databases: "Postgres databases for your projects, with tables and SQL.",
   emails: "Transactional delivery, templates and logs.",
   templates: "Create and sell templates in the Multivrs marketplace.",
   settings: "Account, members, billing and developer settings.",

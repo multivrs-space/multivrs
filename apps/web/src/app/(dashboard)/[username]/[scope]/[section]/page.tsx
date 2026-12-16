@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { DeploymentsPage } from "@/features/dashboard/components/DeploymentsPage";
 import { DomainsPage } from "@/features/dashboard/components/DomainsPage";
+import { DatabasesPage } from "@/features/dashboard/components/databases/DatabasesPage";
 import { LogsSection } from "@/features/dashboard/components/logs/LogsSection";
 import {
   isObserveSection,
@@ -22,6 +23,10 @@ import {
 import { isPlatformProjectSection } from "@/features/dashboard/lib/project-platform-sections";
 import type { AnalyticsRange } from "@/features/dashboard/types/analytics.types";
 import { getServerSession } from "@/lib/auth/session";
+import {
+  databaseLocationOptions,
+  databaseServerConfigured,
+} from "@/lib/databases/servers";
 import { ensureAccountTeam } from "@/lib/services/account-team.service";
 import { getBillingOverview } from "@/lib/services/billing-overview.service";
 import {
@@ -34,6 +39,10 @@ import {
   domainProjectOptions,
 } from "@/lib/services/domain.service";
 import { getProject } from "@/lib/services/project.service";
+import {
+  accountDatabaseAddOnActive,
+  dashboardDatabases,
+} from "@/lib/services/project-database.service";
 import {
   getSellerTemplates,
   getTemplateCategories,
@@ -173,6 +182,28 @@ export default async function SectionPage({
         projects={projects}
         teamSlug={username}
         scope={scope}
+      />
+    );
+  }
+
+  if (section === "databases") {
+    const session = await getServerSession();
+    if (!session) notFound();
+    const projectSlug = scope === ALL_PROJECTS_SCOPE ? undefined : scope;
+    const [databases, projects, addOnActive] = await Promise.all([
+      dashboardDatabases(session.user.id, username, projectSlug),
+      domainProjectOptions(session.user.id, username, projectSlug),
+      accountDatabaseAddOnActive(username),
+    ]);
+    return (
+      <DatabasesPage
+        addOnActive={addOnActive}
+        configured={databaseServerConfigured()}
+        locations={databaseLocationOptions()}
+        databases={databases}
+        projects={projects}
+        scope={scope}
+        teamSlug={username}
       />
     );
   }

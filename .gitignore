@@ -48,3 +48,11 @@ yarn-error.log*
 
 # Wrangler local dev overrides
 .dev.vars
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log

@@ -1,0 +1,2 @@
+alert_email    = "alerts@example.com"
+jobs_image_tag = "2026-12-16.1"

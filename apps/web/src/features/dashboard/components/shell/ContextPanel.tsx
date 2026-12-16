@@ -2,6 +2,7 @@
 
 import { Suspense } from "react";
 import { SidebarAccountNav } from "@/features/dashboard/components/SidebarAccountNav";
+import { SidebarDatabaseNav } from "@/features/dashboard/components/SidebarDatabaseNav";
 import { SidebarMailNav } from "@/features/dashboard/components/SidebarMailNav";
 import { SidebarObservabilityNav } from "@/features/dashboard/components/SidebarObservabilityNav";
 import { SidebarTeamSettingsNav } from "@/features/dashboard/components/SidebarTeamSettingsNav";
@@ -11,6 +12,7 @@ import { useContextNav } from "@/features/dashboard/lib/useContextNav";
 const LABELS: Record<DashboardContextNav, string> = {
   mail: "Mail",
   observability: "Monitoring",
+  database: "Database",
   "team-settings": "Team settings",
   account: "Account",
 };
@@ -18,6 +20,7 @@ const LABELS: Record<DashboardContextNav, string> = {
 function ContextNav({ nav }: { nav: DashboardContextNav }) {
   if (nav === "mail") return <SidebarMailNav />;
   if (nav === "observability") return <SidebarObservabilityNav />;
+  if (nav === "database") return <SidebarDatabaseNav />;
   if (nav === "team-settings") return <SidebarTeamSettingsNav />;
   return <SidebarAccountNav />;
 }

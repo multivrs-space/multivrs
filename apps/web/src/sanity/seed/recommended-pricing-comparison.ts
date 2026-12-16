@@ -121,7 +121,7 @@ const comparison = {
       _type: "pricingPlan" as const,
       key: "pro" as const,
       name: "Pro",
-      description: "Modular plan: $20/mo base, up to $50/mo with all add-ons",
+      description: "Modular plan: $20/mo base, up to $70/mo with all add-ons",
     },
     {
       _key: "enterprise",

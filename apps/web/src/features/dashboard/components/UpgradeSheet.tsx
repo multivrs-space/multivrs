@@ -36,7 +36,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { startSubscriptionCheckout } from "@/features/billing/subscription-checkout-api";
 import type { DashboardWorkspace } from "@/features/dashboard/types/workspace.types";
-import type { DisplayPlan } from "@/lib/payments/billing.types";
+import type { DisplayPlan, ModuleAddOnKey } from "@/lib/payments/billing.types";
 import {
   PRO_BASE_PRICE_USD,
   PRO_MODULAR_MODULES,
@@ -325,10 +325,7 @@ export function UpgradeSheet({
     try {
       const activeAddons = PRO_MODULAR_MODULES.filter(
         (mod) => selectedAddonKeys[mod.key],
-      ).map(
-        (mod) =>
-          mod.key as "developer_seat" | "mail_volume" | "observability_plus",
-      );
+      ).map((mod) => mod.key as ModuleAddOnKey);
 
       const checkoutUrl = await startSubscriptionCheckout({
         organizationId: selectedWorkspace.organizationId,

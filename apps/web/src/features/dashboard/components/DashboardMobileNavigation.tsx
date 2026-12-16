@@ -9,6 +9,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { SidebarAccountNav } from "@/features/dashboard/components/SidebarAccountNav";
+import { SidebarDatabaseNav } from "@/features/dashboard/components/SidebarDatabaseNav";
 import { SidebarFooter } from "@/features/dashboard/components/SidebarFooter";
 import { SidebarMailNav } from "@/features/dashboard/components/SidebarMailNav";
 import { SidebarObservabilityNav } from "@/features/dashboard/components/SidebarObservabilityNav";
@@ -92,6 +93,8 @@ export function DashboardMobileNavigation({
           <SidebarMailNav onBack={back} onLinkClick={close} />
         ) : view === "observability" ? (
           <SidebarObservabilityNav onBack={back} onLinkClick={close} />
+        ) : view === "database" ? (
+          <SidebarDatabaseNav onBack={back} onLinkClick={close} />
         ) : view === "team-settings" ? (
           <SidebarTeamSettingsNav onBack={back} onLinkClick={close} />
         ) : view === "account" ? (

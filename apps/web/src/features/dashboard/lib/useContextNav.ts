@@ -11,6 +11,10 @@ export function useContextNav(): DashboardContextNav | null {
   if (pathname.startsWith("/account")) return "account";
   if (activeSlug === "emails" || activeSlug === "email") return "mail";
   if (activeSlug === "observability") return "observability";
+  // One database's pages; the list of databases has no side panel.
+  if (activeSlug === "databases" && /\/databases\/[^/]+/.test(pathname)) {
+    return "database";
+  }
   // A project's settings are one page of cards; only the team's have sections.
   if (activeSlug === "settings" && isAllProjects) return "team-settings";
   return null;

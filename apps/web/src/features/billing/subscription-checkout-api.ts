@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ModuleAddOnKey } from "@/lib/payments/billing.types";
 
 const checkoutSchema = z.object({ checkoutUrl: z.url() });
 const apiErrorSchema = z.object({
@@ -8,7 +9,7 @@ const apiErrorSchema = z.object({
 export async function startSubscriptionCheckout(options?: {
   organizationId?: string | null;
   returnSlug?: string | null;
-  addOns?: ("developer_seat" | "mail_volume" | "observability_plus")[];
+  addOns?: ModuleAddOnKey[];
 }): Promise<string> {
   const response = await fetch("/api/stripe/checkout/subscriptions", {
     method: "POST",

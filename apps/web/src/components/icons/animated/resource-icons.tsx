@@ -101,3 +101,16 @@ export const LiveSquareM = createAnimatedIcon("square-m", [
   ),
   rect(3, 3, 18, 18, 2),
 ]);
+
+export const LiveDatabase = createAnimatedIcon("database", [
+  path("M3 5a9 3 0 1 0 18 0a9 3 0 1 0-18 0", { motion: "pop" }),
+  path("M3 5V19A9 3 0 0 0 21 19V5"),
+  path("M3 12A9 3 0 0 0 21 12", { motion: "draw", delay: 1 }),
+]);
+
+export const LiveTable = createAnimatedIcon("table", [
+  rect(3, 3, 18, 18, 2),
+  path("M12 3v18", { motion: "draw", delay: 1 }),
+  path("M3 9h18", { motion: "draw" }),
+  path("M3 15h18", { motion: "draw", delay: 2 }),
+]);
