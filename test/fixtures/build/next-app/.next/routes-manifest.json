@@ -1,0 +1,4 @@
+{
+  "staticRoutes": [{ "page": "/" }, { "page": "/about" }],
+  "dynamicRoutes": [{ "page": "/blog/[slug]", "regex": "^/blog/([^/]+)$" }]
+}

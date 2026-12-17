@@ -21,11 +21,18 @@ coverage
 # Vercel
 .vercel
 
-# Build Outputs
+# Build outputs. `/build` is the repo root only, so source trees named build
+# stay tracked: the warm-up route, the /build pages, and builder fixtures.
 .next/
 out/
-build
 dist
+/build
+
+# The builder tests read these compiled fixtures.
+!test/fixtures/build/next-app/.next/
+!test/fixtures/build/next-app/.next/**
+!test/fixtures/build/swift-rust-app/dist/
+!test/fixtures/build/swift-rust-app/dist/**
 
 
 # Debug

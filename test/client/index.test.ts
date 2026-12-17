@@ -48,6 +48,29 @@ describe("@multivrs/client", () => {
     expect(project.slug).toBe("kontinue-ai");
   });
 
+  test("accepts the blank build settings an import sends as null", async () => {
+    const { fetch, calls } = createFakeFetch(() => ({
+      status: 201,
+      body: projectBody("trust-flow"),
+    }));
+    const client = createClient({ baseUrl: "https://api.test", fetch });
+    const input = {
+      account: "multivrs",
+      rootDirectory: null,
+      installCommand: null,
+      buildCommand: null,
+      outputDirectory: null,
+      framework: "static" as const,
+      name: "trust-flow",
+      repositoryUrl: "https://github.com/colesites/trust-flow",
+    };
+
+    await client.createProject(input);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toEqual(input);
+  });
+
   test("rejects invalid input before sending anything", () => {
     const { fetch, calls } = createFakeFetch(() => ({ status: 201, body: {} }));
     const client = createClient({ baseUrl: "https://api.test", fetch });

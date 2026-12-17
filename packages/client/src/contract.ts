@@ -55,10 +55,11 @@ export const createProjectInputSchema = z.object({
   slug: z.string().min(1).max(100).regex(SLUG_PATTERN, "slug must be kebab-case").optional(),
   framework: z.enum(FRAMEWORK_IDS).nullable().optional(),
   repositoryUrl: repositoryUrlSchema.optional(),
-  rootDirectory: repositoryPathSchema.optional(),
-  installCommand: commandSchema.optional(),
-  buildCommand: commandSchema.optional(),
-  outputDirectory: repositoryPathSchema.optional(),
+  /** Left out or null: detected. A blank import field is sent as null. */
+  rootDirectory: repositoryPathSchema.nullable().optional(),
+  installCommand: commandSchema.nullable().optional(),
+  buildCommand: commandSchema.nullable().optional(),
+  outputDirectory: repositoryPathSchema.nullable().optional(),
   organizationId: z.string().uuid().optional(),
   /** Username of the account to create it in; your own by default. Needs a team role there. */
   account: z.string().min(1).max(100).optional(),

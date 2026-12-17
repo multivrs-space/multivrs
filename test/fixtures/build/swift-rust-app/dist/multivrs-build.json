@@ -1,0 +1,10 @@
+{
+  "framework": "swift-rust",
+  "binary": "server",
+  "staticDir": "static",
+  "routes": [
+    { "src": "/", "renderMode": "ssr", "runtime": "bun" },
+    { "src": "/about", "renderMode": "wasm" },
+    { "src": "/feed", "renderMode": "ssr-htmx", "runtime": "bun" }
+  ]
+}
