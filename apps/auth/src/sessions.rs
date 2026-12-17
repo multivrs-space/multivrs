@@ -1,0 +1,278 @@
+use chrono::{DateTime, Duration, Utc};
+use serde::Serialize;
+use sqlx::{FromRow, PgPool};
+
+use crate::apps::App;
+use crate::crypto;
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+pub struct Session {
+    pub id: String,
+    #[serde(skip)]
+    pub app_id: String,
+    pub user_id: String,
+    pub user_agent: Option<String>,
+    pub ip: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_active_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+const SESSION_COLUMNS: &str =
+    "id, app_id, user_id, user_agent, ip, created_at, last_active_at, expires_at";
+
+/// Start a session; returns it with the cookie token (shown once, stored hashed).
+pub async fn create(
+    db: &PgPool,
+    app: &App,
+    user_id: &str,
+    user_agent: Option<&str>,
+    ip: Option<&str>,
+) -> sqlx::Result<(Session, String)> {
+    let token = crypto::random_token(32);
+    let now = Utc::now();
+    let settings = &app.settings.session;
+    let max = now + Duration::days(i64::from(settings.max_days.max(1)));
+    let idle = (now + Duration::days(i64::from(settings.inactivity_days.max(1)))).min(max);
+    let session: Session = sqlx::query_as(&format!(
+        "INSERT INTO sessions (id, app_id, user_id, token_hash, user_agent, ip, expires_at, max_expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {SESSION_COLUMNS}"
+    ))
+    .bind(crypto::new_id("sess"))
+    .bind(&app.id)
+    .bind(user_id)
+    .bind(crypto::sha256(token.as_bytes()))
+    .bind(user_agent.map(|ua| ua.chars().take(400).collect::<String>()))
+    .bind(ip)
+    .bind(idle)
+    .bind(max)
+    .fetch_one(db)
+    .await?;
+    sqlx::query("UPDATE users SET last_active_at = now() WHERE id = $1")
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok((session, token))
+}
+
+/// A live session from its cookie token, or None.
+pub async fn by_token(db: &PgPool, app_id: &str, token: &str) -> sqlx::Result<Option<Session>> {
+    sqlx::query_as(&format!(
+        "SELECT {SESSION_COLUMNS} FROM sessions WHERE app_id = $1 AND token_hash = $2 \
+         AND revoked_at IS NULL AND expires_at > now()"
+    ))
+    .bind(app_id)
+    .bind(crypto::sha256(token.as_bytes()))
+    .fetch_optional(db)
+    .await
+}
+
+pub async fn by_id(db: &PgPool, app_id: &str, id: &str) -> sqlx::Result<Option<Session>> {
+    sqlx::query_as(&format!(
+        "SELECT {SESSION_COLUMNS} FROM sessions WHERE app_id = $1 AND id = $2 \
+         AND revoked_at IS NULL AND expires_at > now()"
+    ))
+    .bind(app_id)
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Record activity and push the idle expiry forward, never past the maximum.
+/// Writes at most once a minute per session.
+pub async fn touch(db: &PgPool, app: &App, session_id: &str) -> sqlx::Result<()> {
+    let days = i64::from(app.settings.session.inactivity_days.max(1));
+    sqlx::query(&format!(
+        "UPDATE sessions SET last_active_at = now(), \
+         expires_at = LEAST(now() + interval '{days} days', max_expires_at) \
+         WHERE app_id = $1 AND id = $2 AND last_active_at < now() - interval '1 minute'"
+    ))
+    .bind(&app.id)
+    .bind(session_id)
+    .execute(db)
+    .await?;
+    sqlx::query(
+        "UPDATE users SET last_active_at = now() WHERE id = (SELECT user_id FROM sessions WHERE app_id = $1 AND id = $2) \
+         AND (last_active_at IS NULL OR last_active_at < now() - interval '1 minute')",
+    )
+    .bind(&app.id)
+    .bind(session_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn revoke(db: &PgPool, app_id: &str, session_id: &str) -> sqlx::Result<bool> {
+    let done = sqlx::query("UPDATE sessions SET revoked_at = now() WHERE app_id = $1 AND id = $2 AND revoked_at IS NULL")
+        .bind(app_id)
+        .bind(session_id)
+        .execute(db)
+        .await?
+        .rows_affected()
+        == 1;
+    sqlx::query("DELETE FROM refresh_tokens WHERE app_id = $1 AND session_id = $2")
+        .bind(app_id)
+        .bind(session_id)
+        .execute(db)
+        .await?;
+    Ok(done)
+}
+
+/// Sign a user out everywhere, optionally keeping one session.
+pub async fn revoke_all(
+    db: &PgPool,
+    app_id: &str,
+    user_id: &str,
+    keep: Option<&str>,
+) -> sqlx::Result<u64> {
+    let revoked = sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE app_id = $1 AND user_id = $2 AND revoked_at IS NULL \
+         AND ($3::text IS NULL OR id <> $3)",
+    )
+    .bind(app_id)
+    .bind(user_id)
+    .bind(keep)
+    .execute(db)
+    .await?
+    .rows_affected();
+    sqlx::query(
+        "DELETE FROM refresh_tokens r USING sessions s WHERE r.session_id = s.id AND s.app_id = $1 \
+         AND s.user_id = $2 AND s.revoked_at IS NOT NULL",
+    )
+    .bind(app_id)
+    .bind(user_id)
+    .execute(db)
+    .await?;
+    Ok(revoked)
+}
+
+pub async fn list_for_user(db: &PgPool, app_id: &str, user_id: &str) -> sqlx::Result<Vec<Session>> {
+    sqlx::query_as(&format!(
+        "SELECT {SESSION_COLUMNS} FROM sessions WHERE app_id = $1 AND user_id = $2 \
+         AND revoked_at IS NULL AND expires_at > now() ORDER BY last_active_at DESC"
+    ))
+    .bind(app_id)
+    .bind(user_id)
+    .fetch_all(db)
+    .await
+}
+
+pub async fn create_refresh_token(
+    db: &PgPool,
+    app_id: &str,
+    session_id: &str,
+) -> sqlx::Result<String> {
+    let token = format!("rt_{}", crypto::random_token(32));
+    sqlx::query("INSERT INTO refresh_tokens (token_hash, app_id, session_id) VALUES ($1, $2, $3)")
+        .bind(crypto::sha256(token.as_bytes()))
+        .bind(app_id)
+        .bind(session_id)
+        .execute(db)
+        .await?;
+    Ok(token)
+}
+
+/// The live session behind a refresh token.
+pub async fn by_refresh_token(
+    db: &PgPool,
+    app_id: &str,
+    token: &str,
+) -> sqlx::Result<Option<Session>> {
+    sqlx::query_as(&format!(
+        "SELECT {} FROM sessions s JOIN refresh_tokens r ON r.session_id = s.id \
+         WHERE r.app_id = $1 AND r.token_hash = $2 AND s.revoked_at IS NULL AND s.expires_at > now()",
+        SESSION_COLUMNS.split(", ").map(|c| format!("s.{c}")).collect::<Vec<_>>().join(", ")
+    ))
+    .bind(app_id)
+    .bind(crypto::sha256(token.as_bytes()))
+    .fetch_optional(db)
+    .await
+}
+
+pub struct CodeGrant {
+    pub session_id: String,
+    pub redirect_uri: String,
+    pub code_challenge: Option<String>,
+    pub scope: String,
+    pub nonce: Option<String>,
+}
+
+pub async fn create_code(
+    db: &PgPool,
+    app_id: &str,
+    session_id: &str,
+    redirect_uri: &str,
+    code_challenge: Option<&str>,
+    scope: &str,
+    nonce: Option<&str>,
+) -> sqlx::Result<String> {
+    let code = format!("ac_{}", crypto::random_token(32));
+    sqlx::query(
+        "INSERT INTO authorization_codes (code_hash, app_id, session_id, redirect_uri, code_challenge, scope, nonce, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + interval '60 seconds')",
+    )
+    .bind(crypto::sha256(code.as_bytes()))
+    .bind(app_id)
+    .bind(session_id)
+    .bind(redirect_uri)
+    .bind(code_challenge)
+    .bind(scope)
+    .bind(nonce)
+    .execute(db)
+    .await?;
+    Ok(code)
+}
+
+/// Use a code once. A second use revokes the session it was issued for,
+/// as RFC 6749 asks, since the code has likely leaked.
+pub async fn consume_code(
+    db: &PgPool,
+    app_id: &str,
+    code: &str,
+) -> sqlx::Result<Option<CodeGrant>> {
+    let mut tx = db.begin().await?;
+    type CodeRow = (
+        String,
+        String,
+        Option<String>,
+        String,
+        Option<String>,
+        Option<DateTime<Utc>>,
+        bool,
+    );
+    let row: Option<CodeRow> =
+        sqlx::query_as(
+            "SELECT session_id, redirect_uri, code_challenge, scope, nonce, used_at, expires_at > now() \
+             FROM authorization_codes WHERE app_id = $1 AND code_hash = $2 FOR UPDATE",
+        )
+        .bind(app_id)
+        .bind(crypto::sha256(code.as_bytes()))
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some((session_id, redirect_uri, code_challenge, scope, nonce, used_at, fresh)) = row else {
+        return Ok(None);
+    };
+    if used_at.is_some() {
+        tx.commit().await?;
+        revoke(db, app_id, &session_id).await?;
+        return Ok(None);
+    }
+    sqlx::query(
+        "UPDATE authorization_codes SET used_at = now() WHERE app_id = $1 AND code_hash = $2",
+    )
+    .bind(app_id)
+    .bind(crypto::sha256(code.as_bytes()))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    if !fresh {
+        return Ok(None);
+    }
+    Ok(Some(CodeGrant {
+        session_id,
+        redirect_uri,
+        code_challenge,
+        scope,
+        nonce,
+    }))
+}

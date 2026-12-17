@@ -4,6 +4,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "apps/auth",
   "packages/builder-core",
   "packages/cli",
   "packages/cli-auth",

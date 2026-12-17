@@ -1,0 +1,209 @@
+//! The server API an app calls with its secret key: read and manage its own
+//! users and sessions. Every query is scoped to the key's app.
+
+use axum::extract::{FromRequestParts, Path, Query, State as AxState};
+use axum::http::request::Parts;
+use axum::http::{StatusCode, header};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::apps::{self, App};
+use crate::error::{ApiError, ApiResult};
+use crate::users::{self, USER_COLUMNS, User};
+use crate::{Client, State, audit, sessions};
+
+pub fn router() -> Router<State> {
+    Router::new()
+        .route("/v1/users", get(list_users))
+        .route(
+            "/v1/users/{id}",
+            get(get_user).patch(update_user).delete(delete_user),
+        )
+        .route("/v1/users/{id}/sessions", get(user_sessions))
+        .route("/v1/sessions/{id}", get(get_session))
+        .route("/v1/sessions/{id}/revoke", post(revoke_session))
+}
+
+/// The app a `Bearer sk_…` secret key belongs to.
+pub struct SecretKeyApp(pub App);
+
+impl FromRequestParts<State> for SecretKeyApp {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &State) -> Result<Self, Self::Rejection> {
+        let key = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .filter(|key| key.starts_with("sk_"))
+            .ok_or(ApiError::Unauthorized)?;
+        apps::by_key(&state.db, "secret", key.trim())
+            .await?
+            .map(Self)
+            .ok_or(ApiError::Unauthorized)
+    }
+}
+
+#[derive(Deserialize)]
+struct ListParams {
+    limit: Option<i64>,
+    offset: Option<i64>,
+    email: Option<String>,
+}
+
+async fn list_users(
+    AxState(state): AxState<State>,
+    SecretKeyApp(app): SecretKeyApp,
+    Query(params): Query<ListParams>,
+) -> ApiResult<Json<Value>> {
+    let limit = params.limit.unwrap_or(50).clamp(1, 500);
+    let offset = params.offset.unwrap_or(0).max(0);
+    let email = params.email.filter(|email| !email.trim().is_empty());
+    let rows: Vec<User> = sqlx::query_as(&format!(
+        "SELECT {USER_COLUMNS} FROM users WHERE app_id = $1 AND ($2::text IS NULL OR lower(email) LIKE '%' || lower($2) || '%') \
+         ORDER BY created_at DESC LIMIT $3 OFFSET $4"
+    ))
+    .bind(&app.id)
+    .bind(email.as_deref().map(|e| e.replace('%', "\\%").replace('_', "\\_")))
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&state.db)
+    .await?;
+    let (total,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE app_id = $1")
+        .bind(&app.id)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(Json(json!({ "data": rows, "total": total })))
+}
+
+async fn get_user(
+    AxState(state): AxState<State>,
+    SecretKeyApp(app): SecretKeyApp,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let user = users::by_id(&state.db, &app.id, &id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let identities = users::identities(&state.db, &app.id, &id).await?;
+    let mut body = serde_json::to_value(&user).map_err(anyhow::Error::from)?;
+    body["identities"] = serde_json::to_value(identities).map_err(anyhow::Error::from)?;
+    Ok(Json(body))
+}
+
+#[derive(Deserialize)]
+struct UpdateUser {
+    name: Option<Option<String>>,
+    image_url: Option<Option<String>>,
+    public_metadata: Option<Value>,
+    private_metadata: Option<Value>,
+    unsafe_metadata: Option<Value>,
+}
+
+fn metadata(value: Option<Value>) -> ApiResult<Option<Value>> {
+    match value {
+        Some(value) if !value.is_object() => Err(ApiError::BadRequest(
+            "invalid_metadata",
+            "Metadata must be a JSON object.".into(),
+        )),
+        Some(value) if value.to_string().len() > 8 * 1024 => Err(ApiError::BadRequest(
+            "metadata_too_large",
+            "Metadata must be under 8 KB.".into(),
+        )),
+        other => Ok(other),
+    }
+}
+
+async fn update_user(
+    AxState(state): AxState<State>,
+    SecretKeyApp(app): SecretKeyApp,
+    Path(id): Path<String>,
+    Json(body): Json<UpdateUser>,
+) -> ApiResult<Json<User>> {
+    let current = users::by_id(&state.db, &app.id, &id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let public = metadata(body.public_metadata)?;
+    let private = metadata(body.private_metadata)?;
+    let unsafe_ = metadata(body.unsafe_metadata)?;
+    let user: User = sqlx::query_as(&format!(
+        "UPDATE users SET name = $3, image_url = $4, public_metadata = $5, private_metadata = $6, unsafe_metadata = $7, \
+         updated_at = now() WHERE app_id = $1 AND id = $2 RETURNING {USER_COLUMNS}"
+    ))
+    .bind(&app.id)
+    .bind(&id)
+    .bind(body.name.unwrap_or(current.name))
+    .bind(body.image_url.unwrap_or(current.image_url))
+    .bind(public.unwrap_or(current.public_metadata))
+    .bind(private.unwrap_or(current.private_metadata))
+    .bind(unsafe_.unwrap_or(current.unsafe_metadata))
+    .fetch_one(&state.db)
+    .await?;
+    Ok(Json(user))
+}
+
+async fn delete_user(
+    AxState(state): AxState<State>,
+    SecretKeyApp(app): SecretKeyApp,
+    client: Client,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    if !users::delete(&state.db, &app.id, &id).await? {
+        return Err(ApiError::NotFound);
+    }
+    audit::log(
+        &state.db,
+        &app.id,
+        Some(&id),
+        "user.deleted",
+        &client,
+        json!({ "by": "server_api" }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn user_sessions(
+    AxState(state): AxState<State>,
+    SecretKeyApp(app): SecretKeyApp,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let list = sessions::list_for_user(&state.db, &app.id, &id).await?;
+    Ok(Json(json!({ "data": list })))
+}
+
+/// For apps that cannot accept a token living out its 60 seconds after
+/// sign-out: ask whether the session behind it is still live.
+async fn get_session(
+    AxState(state): AxState<State>,
+    SecretKeyApp(app): SecretKeyApp,
+    Path(id): Path<String>,
+) -> ApiResult<Json<sessions::Session>> {
+    sessions::by_id(&state.db, &app.id, &id)
+        .await?
+        .map(Json)
+        .ok_or(ApiError::NotFound)
+}
+
+async fn revoke_session(
+    AxState(state): AxState<State>,
+    SecretKeyApp(app): SecretKeyApp,
+    client: Client,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    if !sessions::revoke(&state.db, &app.id, &id).await? {
+        return Err(ApiError::NotFound);
+    }
+    audit::log(
+        &state.db,
+        &app.id,
+        None,
+        "session.revoked",
+        &client,
+        json!({ "session_id": id, "by": "server_api" }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}

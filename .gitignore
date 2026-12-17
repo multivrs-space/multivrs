@@ -34,6 +34,9 @@ dist
 !test/fixtures/build/swift-rust-app/dist/
 !test/fixtures/build/swift-rust-app/dist/**
 
+# Next writes this beside the app. The web app already ignores its own copy.
+next-env.d.ts
+
 
 # Debug
 npm-debug.log*
