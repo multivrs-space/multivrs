@@ -1,0 +1,11 @@
+node_modules/
+.swift-rust/
+.vercel/
+dist/
+bun.lock
+*.log
+.DS_Store
+tsconfig.tsbuildinfo
+.env
+.env.*
+!.env.example

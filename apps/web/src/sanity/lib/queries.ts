@@ -175,6 +175,7 @@ export const docsNavigationQuery = defineQuery(`
       icon,
       section,
       summary,
+      sdks,
       ${PER_SDK},
       "children": *[_type == "docPage" && parent._ref == ^._id] | order(order asc) {
         _id,
@@ -186,6 +187,7 @@ export const docsNavigationQuery = defineQuery(`
         order,
         icon,
         summary,
+        sdks,
         ${PER_SDK}
       }
     }

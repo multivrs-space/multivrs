@@ -8,7 +8,7 @@ import { MultivrsMark } from "@/components/brand/Logo";
 import { docsIcon } from "../docs-icons";
 import { splitDocsSdk } from "../sdks";
 import type { DocCategory, DocsBadge, DocsSection } from "../types";
-import { useDocsHref } from "./DocsSdkContext";
+import { useDocsHref, useDocsSdk } from "./DocsSdkContext";
 import { DocsSdkSwitcher } from "./DocsSdkSwitcher";
 
 const SECTIONS: { id: DocsSection; label: string; icon: typeof BookOpen }[] = [
@@ -30,6 +30,7 @@ export function DocsSidebar({
   // Which page is open, whichever SDK's version of it is shown.
   const pathname = splitDocsSdk(usePathname() ?? "").path;
   const docsHref = useDocsHref();
+  const [sdk] = useDocsSdk();
   const [filterText, setFilterText] = useState("");
   // All accordion items are closed by default
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>(
@@ -81,16 +82,26 @@ export function DocsSidebar({
   }>();
   const section = picked?.path === pathname ? picked.section : pathSection;
 
-  const sectionCategories = useMemo(
-    () =>
-      categories
-        .map((cat) => ({
-          ...cat,
-          items: cat.items.filter((item) => item.section === section),
-        }))
-        .filter((cat) => cat.items.length > 0),
-    [categories, section],
-  );
+  // Pages written for some SDKs only are listed when one of them is picked.
+  // A page left with no sub-pages for this SDK becomes a plain link.
+  const sectionCategories = useMemo(() => {
+    const forSdk = (page: { sdks?: string[] }) =>
+      !page.sdks || page.sdks.includes(sdk);
+    return categories
+      .map((cat) => ({
+        ...cat,
+        items: cat.items
+          .filter((item) => item.section === section && forSdk(item))
+          .map((item) => {
+            const children = item.children?.filter(forSdk);
+            return {
+              ...item,
+              children: children?.length ? children : undefined,
+            };
+          }),
+      }))
+      .filter((cat) => cat.items.length > 0);
+  }, [categories, section, sdk]);
 
   // Filter categories and items dynamically
   const filteredCategories = useMemo(() => {
