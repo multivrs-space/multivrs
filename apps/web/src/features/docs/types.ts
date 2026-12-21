@@ -1,4 +1,10 @@
-export type DocsBadge = "Flagship" | "New" | "Beta" | "Coming soon" | "Popular" | "Soon";
+export type DocsBadge =
+  | "Flagship"
+  | "New"
+  | "Beta"
+  | "Coming soon"
+  | "Popular"
+  | "Soon";
 
 export interface DocSubItem {
   id: string;
