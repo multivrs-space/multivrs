@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import SpecularButton from "@/components/SpecularButton";
 import { DocPortableText } from "./DocPortableText";
 import type { DocContent } from "../types";
 import type { SanityLanguage } from "@/sanity/lib/languages.service";
@@ -47,24 +46,6 @@ export function DocsContentRenderer({ doc, languages = [] }: DocsContentRenderer
             {doc.summary}
           </p>
         )}
-
-        {/* Action button */}
-        <div className="pt-2 flex items-center gap-3">
-          <Link href="/docs/quickstart">
-            <SpecularButton
-              size="sm"
-              radius={9999}
-              tint="#ffffff"
-              tintOpacity={0.95}
-              baseColor="#ffffff"
-              lineColor="#ffffff"
-              textColor="#000000"
-              forceTheme="dark"
-            >
-              <span className="font-semibold text-xs">Deploy Now</span>
-            </SpecularButton>
-          </Link>
-        </div>
       </div>
 
       {/* 3. Body Content: Rendered 100% from Sanity PortableText */}

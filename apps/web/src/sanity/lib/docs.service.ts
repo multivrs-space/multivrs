@@ -1,5 +1,11 @@
 import { cacheTag } from "next/cache";
-import type { DocCategory, DocContent, DocItem, DocSubItem } from "@/features/docs/types";
+import { stegaClean } from "next-sanity";
+import type {
+  DocCategory,
+  DocContent,
+  DocItem,
+  DocSubItem,
+} from "@/features/docs/types";
 import { type DynamicFetchOptions, sanityFetch } from "./live";
 import { docPageBySlugQuery, docsNavigationQuery } from "./queries";
 
@@ -23,6 +29,7 @@ interface RawNavItem {
   badge?: string;
   order?: number;
   icon?: string;
+  section?: string;
   summary?: string;
   children?: RawNavChild[];
 }
@@ -33,6 +40,7 @@ interface RawNavCategory {
   slug: string;
   icon?: string;
   order?: number;
+  section?: string;
   description?: string;
   items?: RawNavItem[];
 }
@@ -75,6 +83,12 @@ export async function getDocsNavigation(
           icon: item.icon,
           badge: item.badge as any,
           order: item.order ?? 99,
+          // Draft previews mark strings for visual editing; compare clean values.
+          section:
+            stegaClean(item.section) === "reference" ||
+            stegaClean(cat.section) === "reference"
+              ? "reference"
+              : "guides",
           hasChevron: hasChildren,
           children: hasChildren ? children : undefined,
         };

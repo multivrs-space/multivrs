@@ -1,4 +1,10 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
+import { DOCS_SDKS } from "@/features/docs/sdks";
+
+const SDK_OPTIONS = DOCS_SDKS.map((sdk) => ({
+  title: sdk.name,
+  value: sdk.id,
+}));
 
 export const docPageType = defineType({
   name: "docPage",
@@ -34,14 +40,31 @@ export const docPageType = defineType({
       title: "Parent Section / Page",
       type: "reference",
       to: [{ type: "docPage" }],
-      description: "Optional parent page if this is a sub-page in the sidebar (e.g. under Functions or Sandbox).",
+      description:
+        "Optional parent page if this is a sub-page in the sidebar (e.g. under Functions or Sandbox).",
+    }),
+    defineField({
+      name: "section",
+      title: "Sidebar Section",
+      type: "string",
+      description:
+        "Which sidebar tab this page (and its sub-pages) sits under. Only used on top-level pages.",
+      options: {
+        list: [
+          { title: "Guides", value: "guides" },
+          { title: "Reference", value: "reference" },
+        ],
+        layout: "radio",
+      },
+      initialValue: "guides",
     }),
     defineField({
       name: "summary",
       title: "Summary / Subtitle",
       type: "text",
       rows: 2,
-      description: "A punchy 1-2 sentence description shown in page headers and cards.",
+      description:
+        "A punchy 1-2 sentence description shown in page headers and cards.",
     }),
     defineField({
       name: "badge",
@@ -68,7 +91,8 @@ export const docPageType = defineType({
       name: "icon",
       title: "Icon Name",
       type: "string",
-      description: "Lucide icon name (e.g. terminal, mail, globe, shield, cpu, zap, package)",
+      description:
+        "Lucide icon name (e.g. terminal, mail, globe, shield, cpu, zap, package)",
     }),
     defineField({
       name: "body",
@@ -218,7 +242,8 @@ export const docPageType = defineType({
               name: "title",
               title: "Section Heading (Optional)",
               type: "string",
-              description: "Optional heading displayed above the switcher (e.g. Quickstart)",
+              description:
+                "Optional heading displayed above the switcher (e.g. Quickstart)",
             },
             {
               name: "packageName",
@@ -237,6 +262,163 @@ export const docPageType = defineType({
               return {
                 title: title || "Quickstart Code Tabs",
                 subtitle: `Package: ${packageName || "@multivrs/mail"}`,
+              };
+            },
+          },
+        }),
+        defineArrayMember({
+          type: "object",
+          name: "cardGrid",
+          title: "Card Grid",
+          description:
+            "Links shown as cards, such as Start here, Explore by feature or Explore by framework.",
+          fields: [
+            {
+              name: "layout",
+              title: "Layout",
+              type: "string",
+              options: {
+                list: [
+                  { title: "Boxed cards", value: "cards" },
+                  { title: "Icon list", value: "list" },
+                ],
+                layout: "radio",
+              },
+              initialValue: "cards",
+            },
+            {
+              name: "columns",
+              title: "Columns on wide screens",
+              type: "number",
+              options: { list: [2, 3, 4], layout: "radio" },
+              initialValue: 3,
+            },
+            {
+              name: "items",
+              title: "Cards",
+              type: "array",
+              validation: (Rule) => Rule.min(1),
+              of: [
+                defineArrayMember({
+                  type: "object",
+                  name: "card",
+                  fields: [
+                    {
+                      name: "title",
+                      title: "Title",
+                      type: "string",
+                      validation: (Rule) => Rule.required(),
+                    },
+                    {
+                      name: "description",
+                      title: "Description",
+                      type: "text",
+                      rows: 2,
+                    },
+                    {
+                      name: "href",
+                      title: "Link",
+                      type: "string",
+                      description:
+                        "A docs path such as /docs/auth/quickstart, or a full https:// address.",
+                    },
+                    {
+                      name: "icon",
+                      title: "Icon",
+                      type: "string",
+                      description:
+                        "Lucide icon name, such as key-round. Ignored when an SDK is set.",
+                    },
+                    {
+                      name: "sdk",
+                      title: "SDK",
+                      type: "string",
+                      description:
+                        "Shows the SDK's logo, and switches the reader to it when clicked.",
+                      options: { list: SDK_OPTIONS },
+                    },
+                    {
+                      name: "badge",
+                      title: "Badge",
+                      type: "string",
+                      options: { list: ["Coming soon", "New", "Beta"] },
+                    },
+                  ],
+                  preview: { select: { title: "title", subtitle: "href" } },
+                }),
+              ],
+            },
+          ],
+          preview: {
+            select: { items: "items", layout: "layout" },
+            prepare({ items, layout }) {
+              const count = Array.isArray(items) ? items.length : 0;
+              return {
+                title: `Card grid · ${count} card${count === 1 ? "" : "s"}`,
+                subtitle: layout === "list" ? "Icon list" : "Boxed cards",
+              };
+            },
+          },
+        }),
+        defineArrayMember({
+          type: "object",
+          name: "sdkCode",
+          title: "Code per SDK",
+          description:
+            "Code that switches to the reader's SDK. The first version is shown when none matches.",
+          fields: [
+            {
+              name: "variants",
+              title: "Versions",
+              type: "array",
+              validation: (Rule) => Rule.min(1),
+              of: [
+                defineArrayMember({
+                  type: "object",
+                  name: "variant",
+                  fields: [
+                    {
+                      name: "sdks",
+                      title: "For these SDKs",
+                      type: "array",
+                      of: [{ type: "string" }],
+                      options: { list: SDK_OPTIONS },
+                      validation: (Rule) => Rule.min(1),
+                    },
+                    {
+                      name: "filename",
+                      title: "Filename or Title",
+                      type: "string",
+                    },
+                    { name: "language", title: "Language", type: "string" },
+                    {
+                      name: "code",
+                      title: "Code",
+                      type: "text",
+                      rows: 8,
+                      validation: (Rule) => Rule.required(),
+                    },
+                  ],
+                  preview: {
+                    select: { sdks: "sdks", filename: "filename" },
+                    prepare({ sdks, filename }) {
+                      return {
+                        title: Array.isArray(sdks) ? sdks.join(", ") : "No SDK",
+                        subtitle: filename,
+                      };
+                    },
+                  },
+                }),
+              ],
+            },
+          ],
+          preview: {
+            select: { variants: "variants" },
+            prepare({ variants }) {
+              const count = Array.isArray(variants) ? variants.length : 0;
+              return {
+                title: "Code per SDK",
+                subtitle: `${count} version${count === 1 ? "" : "s"}`,
               };
             },
           },

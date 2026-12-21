@@ -1,132 +1,18 @@
 "use client";
 
-import {
-  BarChart2,
-  Bot,
-  Box,
-  Calendar,
-  ChevronRight,
-  Clock,
-  Code2,
-  Cpu,
-  CreditCard,
-  Database,
-  Flame,
-  GitFork,
-  Globe,
-  Image as ImageIcon,
-  Inbox,
-  KeyRound,
-  Layers,
-  LayoutDashboard,
-  LayoutGrid,
-  type LucideIcon,
-  Mail,
-  MailCheck,
-  Mails,
-  Package,
-  Rocket,
-  Search,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Tags,
-  Terminal,
-  Users,
-  Webhook,
-  Workflow,
-  Zap,
-} from "lucide-react";
+import { BookOpen, ChevronRight, Code2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MultivrsMark } from "@/components/brand/Logo";
-import type { DocCategory, DocsBadge } from "../types";
+import { docsIcon } from "../docs-icons";
+import type { DocCategory, DocsBadge, DocsSection } from "../types";
+import { DocsSdkSwitcher } from "./DocsSdkSwitcher";
 
-const ICON_MAP: Record<string, LucideIcon> = {
-  // PascalCase
-  BarChart2,
-  Bot,
-  Box,
-  Calendar,
-  Clock,
-  Code2,
-  Cpu,
-  CreditCard,
-  Database,
-  Flame,
-  GitFork,
-  Globe,
-  Image: ImageIcon,
-  Inbox,
-  KeyRound,
-  Layers,
-  LayoutDashboard,
-  LayoutGrid,
-  Mail,
-  MailCheck,
-  Mails,
-  Package,
-  Rocket,
-  Search,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Tags,
-  Terminal,
-  Users,
-  Webhook,
-  Workflow,
-  Zap,
-  // kebab-case and lowercase aliases
-  "bar-chart-2": BarChart2,
-  barchart2: BarChart2,
-  bot: Bot,
-  box: Box,
-  calendar: Calendar,
-  clock: Clock,
-  code: Code2,
-  "code-2": Code2,
-  code2: Code2,
-  cpu: Cpu,
-  "credit-card": CreditCard,
-  creditcard: CreditCard,
-  database: Database,
-  flame: Flame,
-  "git-fork": GitFork,
-  gitfork: GitFork,
-  globe: Globe,
-  image: ImageIcon,
-  inbox: Inbox,
-  "key-round": KeyRound,
-  keyround: KeyRound,
-  layers: Layers,
-  "layout-dashboard": LayoutDashboard,
-  layoutdashboard: LayoutDashboard,
-  "layout-grid": LayoutGrid,
-  layoutgrid: LayoutGrid,
-  mail: Mail,
-  "mail-check": MailCheck,
-  mailcheck: MailCheck,
-  mails: Mails,
-  package: Package,
-  rocket: Rocket,
-  search: Search,
-  send: Send,
-  "shield-alert": ShieldAlert,
-  shieldalert: ShieldAlert,
-  "shield-check": ShieldCheck,
-  shieldcheck: ShieldCheck,
-  sparkles: Sparkles,
-  tags: Tags,
-  terminal: Terminal,
-  users: Users,
-  webhook: Webhook,
-  workflow: Workflow,
-  zap: Zap,
-};
+const SECTIONS: { id: DocsSection; label: string; icon: typeof BookOpen }[] = [
+  { id: "guides", label: "Guides", icon: BookOpen },
+  { id: "reference", label: "Reference", icon: Code2 },
+];
 
 interface DocsSidebarProps {
   categories: DocCategory[];
@@ -162,16 +48,52 @@ export function DocsSidebar({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const toggleExpand = (itemId: string) => {
-    setExpandedItems((prev) => ({ ...prev, [itemId]: !prev[itemId] }));
+  const toggleExpand = (itemId: string, open: boolean) => {
+    setExpandedItems((prev) => ({ ...prev, [itemId]: !open }));
   };
+
+  // The tab holding the page being read, unless the reader picked the other
+  // one on this page.
+  const pathSection = useMemo<DocsSection>(() => {
+    // The longest matching address wins, so /docs/auth/reference/client
+    // belongs to auth/reference rather than to auth.
+    let best: { length: number; section: DocsSection } | undefined;
+    for (const category of categories) {
+      for (const item of category.items) {
+        const hrefs = [item.href, ...(item.children ?? []).map((c) => c.href)];
+        for (const href of hrefs) {
+          const matches = pathname === href || pathname.startsWith(`${href}/`);
+          if (matches && href.length > (best?.length ?? 0)) {
+            best = { length: href.length, section: item.section };
+          }
+        }
+      }
+    }
+    return best?.section ?? "guides";
+  }, [categories, pathname]);
+  const [picked, setPicked] = useState<{
+    section: DocsSection;
+    path: string;
+  }>();
+  const section = picked?.path === pathname ? picked.section : pathSection;
+
+  const sectionCategories = useMemo(
+    () =>
+      categories
+        .map((cat) => ({
+          ...cat,
+          items: cat.items.filter((item) => item.section === section),
+        }))
+        .filter((cat) => cat.items.length > 0),
+    [categories, section],
+  );
 
   // Filter categories and items dynamically
   const filteredCategories = useMemo(() => {
-    if (!filterText.trim()) return categories;
+    if (!filterText.trim()) return sectionCategories;
     const q = filterText.toLowerCase();
 
-    return categories
+    return sectionCategories
       .map((cat) => {
         const matchesCategory = cat.title.toLowerCase().includes(q);
         const matchingItems = cat.items.filter((item) => {
@@ -191,7 +113,7 @@ export function DocsSidebar({
         return { ...cat, items: matchingItems };
       })
       .filter((cat) => cat.items.length > 0);
-  }, [categories, filterText]);
+  }, [sectionCategories, filterText]);
 
   // Only render badge if it's "Coming soon", fully rounded
   const renderBadge = (badge?: DocsBadge) => {
@@ -228,6 +150,36 @@ export function DocsSidebar({
         </div>
       )}
 
+      <div className="mb-4 flex flex-col gap-3">
+        <DocsSdkSwitcher />
+        <div
+          className="flex flex-col gap-0.5"
+          role="tablist"
+          aria-label="Docs section"
+        >
+          {SECTIONS.map(({ id, label, icon: Icon }) => {
+            const active = section === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setPicked({ section: id, path: pathname })}
+                className={`flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-[13.5px] font-medium transition-colors ${
+                  active
+                    ? "bg-muted text-foreground"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <Icon className="size-4 shrink-0" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Cloudflare-style "Filter sidebar /" search input */}
       <div className="relative mb-4">
         <input
@@ -258,14 +210,15 @@ export function DocsSidebar({
                 const hasChildren = Boolean(
                   item.children && item.children.length > 0,
                 );
-                const isExpanded = expandedItems[item.id] ?? false;
                 const active = !hasChildren && isItemActive(item.href);
                 const hasActiveChild =
                   hasChildren &&
-                  item.children?.some((c) => isItemActive(c.href));
-                const IconComponent = item.icon
-                  ? ICON_MAP[item.icon] || ICON_MAP[item.icon.toLowerCase()]
-                  : null;
+                  (pathname === item.href ||
+                    item.children?.some((c) => isItemActive(c.href)));
+                // Open by default when the page being read is inside it.
+                const isExpanded =
+                  expandedItems[item.id] ?? Boolean(hasActiveChild);
+                const IconComponent = docsIcon(item.icon);
 
                 return (
                   <div key={item.id} className="flex flex-col">
@@ -273,7 +226,7 @@ export function DocsSidebar({
                       /* Accordion Item: Clicking ONLY toggles open/close. Does NOT navigate to a page! */
                       <button
                         type="button"
-                        onClick={() => toggleExpand(item.id)}
+                        onClick={() => toggleExpand(item.id, isExpanded)}
                         className={`group w-full flex items-center justify-between rounded-md px-3 py-2 text-[13.5px] transition-colors cursor-pointer text-left ${
                           hasActiveChild || isExpanded
                             ? "bg-muted text-foreground font-medium"
@@ -339,6 +292,19 @@ export function DocsSidebar({
                     {/* Expandable sub-items: The opened list contains the navigable links */}
                     {hasChildren && isExpanded && (
                       <div className="flex flex-col gap-0.5 pl-7 pr-1 pt-1.5 pb-1 border-l border-border ml-5 my-1">
+                        {/* The parent is a page too. */}
+                        <Link
+                          href={item.href}
+                          className={`flex items-center justify-between rounded px-2.5 py-1.5 text-xs transition-colors ${
+                            pathname === item.href
+                              ? "bg-muted text-foreground font-semibold"
+                              : "text-foreground hover:bg-muted"
+                          }`}
+                        >
+                          <span className="truncate text-foreground font-normal">
+                            Overview
+                          </span>
+                        </Link>
                         {item.children?.map((child) => {
                           const childActive = isItemActive(child.href);
                           return (
