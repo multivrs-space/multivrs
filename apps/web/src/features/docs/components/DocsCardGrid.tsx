@@ -5,7 +5,7 @@ import Link from "next/link";
 import { stegaClean } from "next-sanity";
 import { docsIcon } from "../docs-icons";
 import { docsSdk } from "../sdks";
-import { useDocsSdk } from "./DocsSdkContext";
+import { useDocsHref, useDocsSdk } from "./DocsSdkContext";
 import { DocsSdkLogo } from "./DocsSdkLogo";
 
 export interface DocsCard {
@@ -16,6 +16,8 @@ export interface DocsCard {
   icon?: string;
   sdk?: string;
   badge?: string;
+  /** Only shown to readers of these SDKs; empty means everyone. */
+  showFor?: string[];
 }
 
 interface DocsCardGridValue {
@@ -61,15 +63,19 @@ function CardBadge({ badge }: { badge?: string }) {
 
 /** Links as boxed cards or an icon list, from a Sanity cardGrid block. */
 export function DocsCardGrid({ value }: { value: DocsCardGridValue }) {
-  const [, setSdk] = useDocsSdk();
+  const [sdk, setSdk] = useDocsSdk();
+  const docsHref = useDocsHref();
   // Draft previews carry invisible editing marks; values that drive behaviour
   // must be compared without them.
-  const items = (value.items ?? []).map((card) => ({
-    ...card,
-    href: stegaClean(card.href),
-    icon: stegaClean(card.icon),
-    sdk: stegaClean(card.sdk),
-  }));
+  const items = (value.items ?? [])
+    .map((card) => ({
+      ...card,
+      href: stegaClean(card.href),
+      icon: stegaClean(card.icon),
+      sdk: stegaClean(card.sdk),
+      showFor: stegaClean(card.showFor),
+    }))
+    .filter((card) => !card.showFor?.length || card.showFor.includes(sdk));
   if (items.length === 0) return null;
   const boxed = stegaClean(value.layout) !== "list";
   const columns = stegaClean(value.columns) ?? 3;
@@ -104,8 +110,9 @@ export function DocsCardGrid({ value }: { value: DocsCardGridValue }) {
         const className = boxed
           ? "group flex h-full flex-col gap-4 rounded-xl border border-border bg-card p-5 transition-colors hover:border-ring"
           : "group flex gap-4 rounded-lg transition-opacity";
+        // A framework card opens its page in that framework.
         const pick = () => {
-          if (card.sdk) setSdk(card.sdk);
+          if (card.sdk) setSdk(card.sdk, { navigate: false });
         };
 
         if (!card.href) {
@@ -129,7 +136,7 @@ export function DocsCardGrid({ value }: { value: DocsCardGridValue }) {
         ) : (
           <Link
             key={card._key}
-            href={card.href}
+            href={docsHref(card.href, card.sdk)}
             onClick={pick}
             className={`${className} ${boxed ? "" : "hover:opacity-80"}`}
           >

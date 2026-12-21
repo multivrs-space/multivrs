@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/auth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Multivrs Auth for your server: sign-in links, token checks, users, and Next.js helpers.",
   "type": "module",
   "license": "MIT",
@@ -9,7 +9,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./next": "./src/next.ts"
+    "./next": "./src/next.ts",
+    "./web": "./src/web.ts"
   },
   "files": [
     "src"

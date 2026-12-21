@@ -6,7 +6,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MultivrsMark } from "@/components/brand/Logo";
 import { docsIcon } from "../docs-icons";
+import { splitDocsSdk } from "../sdks";
 import type { DocCategory, DocsBadge, DocsSection } from "../types";
+import { useDocsHref } from "./DocsSdkContext";
 import { DocsSdkSwitcher } from "./DocsSdkSwitcher";
 
 const SECTIONS: { id: DocsSection; label: string; icon: typeof BookOpen }[] = [
@@ -25,7 +27,9 @@ export function DocsSidebar({
   categories,
   showMobileHeader = false,
 }: DocsSidebarProps) {
-  const pathname = usePathname();
+  // Which page is open, whichever SDK's version of it is shown.
+  const pathname = splitDocsSdk(usePathname() ?? "").path;
+  const docsHref = useDocsHref();
   const [filterText, setFilterText] = useState("");
   // All accordion items are closed by default
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>(
@@ -262,7 +266,7 @@ export function DocsSidebar({
                     ) : (
                       /* Direct Leaf Link: item has no children, so clicking it navigates to the page */
                       <Link
-                        href={item.href}
+                        href={docsHref(item.href)}
                         className={`group flex items-center justify-between rounded-md px-3 py-2 text-[13.5px] transition-colors ${
                           active
                             ? "bg-muted text-foreground font-semibold shadow-sm"
@@ -294,7 +298,7 @@ export function DocsSidebar({
                       <div className="flex flex-col gap-0.5 pl-7 pr-1 pt-1.5 pb-1 border-l border-border ml-5 my-1">
                         {/* The parent is a page too. */}
                         <Link
-                          href={item.href}
+                          href={docsHref(item.href)}
                           className={`flex items-center justify-between rounded px-2.5 py-1.5 text-xs transition-colors ${
                             pathname === item.href
                               ? "bg-muted text-foreground font-semibold"
@@ -310,7 +314,7 @@ export function DocsSidebar({
                           return (
                             <Link
                               key={child.id}
-                              href={child.href}
+                              href={docsHref(child.href)}
                               className={`flex items-center justify-between rounded px-2.5 py-1.5 text-xs transition-colors ${
                                 childActive
                                   ? "bg-muted text-foreground font-semibold"

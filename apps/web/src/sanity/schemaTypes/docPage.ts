@@ -343,6 +343,15 @@ export const docPageType = defineType({
                       type: "string",
                       options: { list: ["Coming soon", "New", "Beta"] },
                     },
+                    {
+                      name: "showFor",
+                      title: "Only for these SDKs",
+                      type: "array",
+                      of: [{ type: "string" }],
+                      description:
+                        "Leave empty to show the card to everyone. A page with such cards gets a version for each SDK.",
+                      options: { list: SDK_OPTIONS },
+                    },
                   ],
                   preview: { select: { title: "title", subtitle: "href" } },
                 }),

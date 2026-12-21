@@ -20,6 +20,7 @@ interface RawNavChild {
   order?: number;
   icon?: string;
   summary?: string;
+  perSdk?: boolean;
 }
 
 interface RawNavItem {
@@ -31,6 +32,7 @@ interface RawNavItem {
   icon?: string;
   section?: string;
   summary?: string;
+  perSdk?: boolean;
   children?: RawNavChild[];
 }
 
@@ -71,6 +73,7 @@ export async function getDocsNavigation(
           href: `/docs/${child.slug}`,
           summary: child.summary,
           badge: child.badge as any,
+          perSdk: child.perSdk === true,
         }));
 
         const hasChildren = children.length > 0;
@@ -89,6 +92,7 @@ export async function getDocsNavigation(
             stegaClean(cat.section) === "reference"
               ? "reference"
               : "guides",
+          perSdk: item.perSdk === true,
           hasChevron: hasChildren,
           children: hasChildren ? children : undefined,
         };
@@ -143,6 +147,7 @@ export async function getDocPageBySlug(
         categoryTitle,
         categorySlug: sanityDoc.category?.slug,
         body: sanityDoc.body,
+        perSdk: sanityDoc.perSdk === true,
       };
     }
   } catch (error) {

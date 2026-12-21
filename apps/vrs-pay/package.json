@@ -13,7 +13,7 @@
     "format": "biome format --write ."
   },
   "dependencies": {
-    "swift-rust": "^1.10.11",
+    "swift-rust": "1.10.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwindcss": "^4.0.0",

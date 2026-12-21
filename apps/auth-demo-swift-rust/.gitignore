@@ -1,0 +1,5 @@
+.swift-rust
+dist
+.env*
+!.env.example
+.vercel

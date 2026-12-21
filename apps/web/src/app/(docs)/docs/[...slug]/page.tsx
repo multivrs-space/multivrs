@@ -1,11 +1,16 @@
-import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { DocsContentRenderer } from "@/features/docs/components/DocsContentRenderer";
+import { DocsSdkRedirect } from "@/features/docs/components/DocsSdkContext";
 import { DocsTOC } from "@/features/docs/components/DocsTOC";
+import { DEFAULT_DOCS_SDK, DOCS_SDKS, docsSdk } from "@/features/docs/sdks";
 import { getDocPageBySlug } from "@/sanity/lib/docs.service";
 import { getSanityLanguages } from "@/sanity/lib/languages.service";
-import { getDynamicFetchOptions, sanityFetchStaticParams } from "@/sanity/lib/live";
+import {
+  getDynamicFetchOptions,
+  sanityFetchStaticParams,
+} from "@/sanity/lib/live";
 import { allDocPageSlugsQuery } from "@/sanity/lib/queries";
 
 interface DocsSlugPageProps {
@@ -21,20 +26,47 @@ export async function generateStaticParams() {
 
   const paths: Array<{ slug: string[] }> = [];
   if (Array.isArray(data)) {
-    for (const item of data as Array<{ slug?: string }>) {
+    for (const item of data as Array<{ slug?: string; perSdk?: boolean }>) {
       if (item?.slug && item.slug.trim()) {
-        paths.push({ slug: item.slug.split("/") });
+        const segments = item.slug.split("/");
+        paths.push({ slug: segments });
+        // Each SDK's version of the page, e.g. /docs/nextjs/auth/quickstart.
+        if (item.perSdk) {
+          for (const sdk of DOCS_SDKS)
+            paths.push({ slug: [sdk.id, ...segments] });
+        }
       }
     }
   }
   return paths;
 }
 
-export async function generateMetadata({ params }: DocsSlugPageProps): Promise<Metadata> {
+/**
+ * /docs/<sdk>/<page> is that SDK's version of a page; anything else is the
+ * page itself. A page whose own slug matches wins, so /docs/swift-rust stays
+ * the swift-rust page.
+ */
+async function resolveDoc(
+  slug: string[],
+  fetchOptions: Awaited<ReturnType<typeof getDynamicFetchOptions>>,
+) {
+  const [first, ...rest] = slug;
+  if (rest.length > 0 && docsSdk(first)) {
+    const doc = await getDocPageBySlug(rest.join("/"), fetchOptions);
+    if (doc) return { doc, sdk: first };
+  }
+  return {
+    doc: await getDocPageBySlug(slug.join("/"), fetchOptions),
+    sdk: null,
+  };
+}
+
+export async function generateMetadata({
+  params,
+}: DocsSlugPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const slugPath = slug.join("/");
   const fetchOptions = await getDynamicFetchOptions();
-  const doc = await getDocPageBySlug(slugPath, fetchOptions);
+  const { doc, sdk } = await resolveDoc(slug, fetchOptions);
 
   if (!doc) {
     return {
@@ -42,18 +74,32 @@ export async function generateMetadata({ params }: DocsSlugPageProps): Promise<M
     };
   }
 
+  const sdkName = doc.perSdk && sdk ? docsSdk(sdk)?.name : undefined;
   return {
-    title: `${doc.title} · Multivrs Docs`,
-    description: doc.summary || "Multivrs developer documentation and API reference.",
+    title: sdkName
+      ? `${doc.title} (${sdkName}) · Multivrs Docs`
+      : `${doc.title} · Multivrs Docs`,
+    description:
+      doc.summary || "Multivrs developer documentation and API reference.",
+    alternates: {
+      canonical: doc.perSdk
+        ? `/docs/${sdk ?? DEFAULT_DOCS_SDK}/${doc.slug}`
+        : `/docs/${doc.slug}`,
+    },
   };
 }
 
-function extractHeadings(body: any): Array<{ id: string; text: string; level: number }> {
+function extractHeadings(
+  body: any,
+): Array<{ id: string; text: string; level: number }> {
   if (!Array.isArray(body)) return [];
   const headings: Array<{ id: string; text: string; level: number }> = [];
 
   for (const block of body) {
-    if (block._type === "block" && (block.style === "h2" || block.style === "h3")) {
+    if (
+      block._type === "block" &&
+      (block.style === "h2" || block.style === "h3")
+    ) {
       const text = block.children?.map((c: any) => c.text).join("") || "";
       if (text.trim()) {
         const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -69,17 +115,24 @@ function extractHeadings(body: any): Array<{ id: string; text: string; level: nu
   return headings;
 }
 
-async function SlugContent({ paramsPromise }: { paramsPromise: Promise<{ slug: string[] }> }) {
+async function SlugContent({
+  paramsPromise,
+}: {
+  paramsPromise: Promise<{ slug: string[] }>;
+}) {
   const { slug } = await paramsPromise;
-  const slugPath = slug.join("/");
   const fetchOptions = await getDynamicFetchOptions();
-  const [doc, languages] = await Promise.all([
-    getDocPageBySlug(slugPath, fetchOptions),
+  const [{ doc, sdk }, languages] = await Promise.all([
+    resolveDoc(slug, fetchOptions),
     getSanityLanguages(fetchOptions),
   ]);
 
   if (!doc) {
     notFound();
+  }
+  // The page is the same for every SDK: one address is enough.
+  if (sdk && !doc.perSdk) {
+    redirect(`/docs/${doc.slug}`);
   }
 
   const headings = extractHeadings(doc.body);
@@ -93,6 +146,7 @@ async function SlugContent({ paramsPromise }: { paramsPromise: Promise<{ slug: s
 
       {/* Right On This Page TOC extracted dynamically from document headings */}
       {headings.length > 0 && <DocsTOC headings={headings} />}
+      {doc.perSdk && !sdk && <DocsSdkRedirect />}
     </div>
   );
 }
