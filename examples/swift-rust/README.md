@@ -1,6 +1,6 @@
 # swift-rust examples
 
-Small apps that each show one swift-rust feature. Each runs on its own: copy one, install, and run it.
+Small apps that each show one feature. Each runs on its own: copy one, install, and run it.
 
 ```bash
 bunx degit multivrs-space/multivrs/examples/swift-rust/<example> my-app
@@ -26,5 +26,6 @@ bun dev
 | [pdf](./pdf) | Showing a PDF in the page with `<Pdf>` |
 | [video](./video) | `<Video>` for files, YouTube and Vimeo |
 | [tailwind](./tailwind) | Tailwind CSS v4 through PostCSS |
+| [auth](./auth) | Sign-in, a protected page and sign-out with Multivrs Auth |
 
 Every example deploys to Multivrs with `bunx @multivrs/cli deploy --prod`.
