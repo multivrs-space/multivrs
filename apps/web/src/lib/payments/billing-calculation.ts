@@ -55,7 +55,7 @@ export function metricAllowance(
       ? definition.hobbyAllowance
       : definition.proAllowance;
   if (metric === "mail_email_units") {
-    return base + BigInt(context.addOns.mail_volume ?? 0) * 5_000n;
+    return base + BigInt(context.addOns.mail_volume ?? 0) * 10_000n;
   }
   return base;
 }

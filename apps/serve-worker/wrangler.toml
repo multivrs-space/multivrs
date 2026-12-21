@@ -51,6 +51,16 @@ class_name = "CacheCoordinator"
 tag = "content-cache-v1"
 new_sqlite_classes = ["CacheCoordinator"]
 
+# One per project with realtime connections open. Needs the secret
+# REALTIME_SECRET, the same as the dashboard's MULTIVRS_REALTIME_SECRET.
+[[durable_objects.bindings]]
+name = "REALTIME"
+class_name = "RealtimeHub"
+
+[[migrations]]
+tag = "realtime-v1"
+new_sqlite_classes = ["RealtimeHub"]
+
 # [[dispatch_namespaces]]
 # binding = "DISPATCHER"
 # namespace = "multivrs-deployments"

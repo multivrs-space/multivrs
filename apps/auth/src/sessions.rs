@@ -3,7 +3,7 @@ use serde::Serialize;
 use sqlx::{FromRow, PgPool};
 
 use crate::apps::App;
-use crate::crypto;
+use crate::{Client, crypto};
 
 #[derive(Clone, Debug, FromRow, Serialize)]
 pub struct Session {
@@ -16,18 +16,28 @@ pub struct Session {
     pub created_at: DateTime<Utc>,
     pub last_active_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    /// Passed a second factor, or a passkey.
+    pub two_factor: bool,
+}
+
+impl Session {
+    /// Signed in within the last ten minutes. Asked for before a change that
+    /// could hand the account to someone else, when there is no password to ask for.
+    pub fn is_recent(&self) -> bool {
+        Utc::now() - self.created_at < Duration::minutes(10)
+    }
 }
 
 const SESSION_COLUMNS: &str =
-    "id, app_id, user_id, user_agent, ip, created_at, last_active_at, expires_at";
+    "id, app_id, user_id, user_agent, ip, created_at, last_active_at, expires_at, two_factor";
 
 /// Start a session; returns it with the cookie token (shown once, stored hashed).
 pub async fn create(
     db: &PgPool,
     app: &App,
     user_id: &str,
-    user_agent: Option<&str>,
-    ip: Option<&str>,
+    client: &Client,
+    two_factor: bool,
 ) -> sqlx::Result<(Session, String)> {
     let token = crypto::random_token(32);
     let now = Utc::now();
@@ -35,24 +45,44 @@ pub async fn create(
     let max = now + Duration::days(i64::from(settings.max_days.max(1)));
     let idle = (now + Duration::days(i64::from(settings.inactivity_days.max(1)))).min(max);
     let session: Session = sqlx::query_as(&format!(
-        "INSERT INTO sessions (id, app_id, user_id, token_hash, user_agent, ip, expires_at, max_expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {SESSION_COLUMNS}"
+        "INSERT INTO sessions (id, app_id, user_id, token_hash, user_agent, ip, expires_at, max_expires_at, two_factor) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {SESSION_COLUMNS}"
     ))
     .bind(crypto::new_id("sess"))
     .bind(&app.id)
     .bind(user_id)
     .bind(crypto::sha256(token.as_bytes()))
-    .bind(user_agent.map(|ua| ua.chars().take(400).collect::<String>()))
-    .bind(ip)
+    .bind(
+        client
+            .user_agent
+            .as_deref()
+            .map(|ua| ua.chars().take(400).collect::<String>()),
+    )
+    .bind(&client.ip)
     .bind(idle)
     .bind(max)
+    .bind(two_factor)
     .fetch_one(db)
     .await?;
-    sqlx::query("UPDATE users SET last_active_at = now() WHERE id = $1")
-        .bind(user_id)
+    sqlx::query(
+        "WITH seen AS (UPDATE users SET last_active_at = now(), last_sign_in_at = now() WHERE id = $1 RETURNING app_id, id) \
+         INSERT INTO user_days (app_id, user_id, day) SELECT app_id, id, (now() AT TIME ZONE 'utc')::date FROM seen \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(user_id)
         .execute(db)
         .await?;
     Ok((session, token))
+}
+
+/// This session's user just proved a second factor.
+pub async fn mark_two_factor(db: &PgPool, app_id: &str, session_id: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE sessions SET two_factor = true WHERE app_id = $1 AND id = $2")
+        .bind(app_id)
+        .bind(session_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// A live session from its cookie token, or None.
@@ -92,8 +122,11 @@ pub async fn touch(db: &PgPool, app: &App, session_id: &str) -> sqlx::Result<()>
     .execute(db)
     .await?;
     sqlx::query(
-        "UPDATE users SET last_active_at = now() WHERE id = (SELECT user_id FROM sessions WHERE app_id = $1 AND id = $2) \
-         AND (last_active_at IS NULL OR last_active_at < now() - interval '1 minute')",
+        "WITH seen AS (UPDATE users SET last_active_at = now() \
+            WHERE id = (SELECT user_id FROM sessions WHERE app_id = $1 AND id = $2) \
+            AND (last_active_at IS NULL OR last_active_at < now() - interval '1 minute') RETURNING app_id, id) \
+         INSERT INTO user_days (app_id, user_id, day) SELECT app_id, id, (now() AT TIME ZONE 'utc')::date FROM seen \
+         ON CONFLICT DO NOTHING",
     )
     .bind(&app.id)
     .bind(session_id)

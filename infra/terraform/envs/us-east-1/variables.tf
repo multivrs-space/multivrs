@@ -4,6 +4,12 @@ variable "postgres_versions" {
   default     = ["17", "18"]
 }
 
+variable "free_postgres_version" {
+  description = "Postgres version of the server for free databases. Null until there should be one."
+  type        = string
+  default     = null
+}
+
 variable "alert_email" {
   description = "Where backup failures and server alarms are emailed. Kept out of the repository in a .tfvars file."
   type        = string

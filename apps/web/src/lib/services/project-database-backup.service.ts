@@ -1,46 +1,41 @@
 import "server-only";
-import { DescribeTasksCommand, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { ConfigurationError, ValidationError } from "@multivrs/error-utils";
-import type { ProjectDatabaseRestore } from "@prisma/client";
 import type {
   DatabaseBackup,
   DatabaseBackups,
   DatabaseRestore,
 } from "@/features/dashboard/types/database.types";
-import { backupStore, databaseJobs } from "@/lib/databases/aws";
-import { dropServerDatabase } from "@/lib/databases/postgres-server";
-import { serverById } from "@/lib/databases/servers";
-import { prisma } from "@/lib/prisma";
-import { assertResourceAvailable } from "@/lib/services/billing-entitlement.service";
+import { backupStore } from "@/lib/databases/aws";
 import {
-  assertDatabaseAddOn,
-  billingSubjectOf,
+  dumpTime,
+  isDumpOf,
+  jobsConfigured,
+  startDatabaseJob,
+} from "@/lib/databases/jobs";
+import { dropServerDatabase } from "@/lib/databases/postgres-server";
+import { isFreeServer, serverById } from "@/lib/databases/servers";
+import { prisma } from "@/lib/prisma";
+import {
   canEditDatabase,
   findDatabase,
   loginOf,
   provisionDatabase,
 } from "@/lib/services/project-database.service";
+import { refreshRestores } from "@/lib/services/project-database-lifecycle.service";
+import {
+  assertDatabaseAddOn,
+  assertDatabaseAllowed,
+  billingSubjectOf,
+} from "@/lib/services/project-database-plan.service";
 
-/** Dumps are written as `<database>/<YYYY-MM-DDTHHMMSSZ>.dump`. */
-const DUMP_KEY =
-  /^(db_[0-9a-f]{12})\/(\d{4})-(\d{2})-(\d{2})T(\d{2})(\d{2})(\d{2})Z\.dump$/;
 const DOWNLOAD_SECONDS = 300;
-/** A restore still running after this long has died without saying so. */
-const RESTORE_GIVE_UP_MS = 6 * 60 * 60 * 1000;
 const MAX_LISTED = 100;
-
-function dumpTime(key: string): Date | null {
-  const match = DUMP_KEY.exec(key);
-  if (!match) return null;
-  const [, , year, month, day, hour, minute, second] = match;
-  return new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
-}
 
 /** The key, if it names a dump of this database. */
 function assertDumpOf(databaseName: string, key: string) {
-  if (DUMP_KEY.exec(key)?.[1] !== databaseName) {
+  if (!isDumpOf(databaseName, key)) {
     throw new ValidationError("That backup doesn't belong to this database");
   }
 }
@@ -77,77 +72,24 @@ async function listDumps(databaseName: string): Promise<DatabaseBackup[]> {
   return backups.sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_LISTED);
 }
 
-/** Bring running restores up to date with their jobs. */
-async function refreshRestores(restores: ProjectDatabaseRestore[]) {
-  const jobs = databaseJobs();
-  const running = restores.filter((restore) => restore.status === "running");
-  if (!jobs || !running.length) return;
-  const arns = running.flatMap((restore) =>
-    restore.taskArn ? [restore.taskArn] : [],
-  );
-  const described = arns.length
-    ? await jobs.client.send(
-        new DescribeTasksCommand({ cluster: jobs.cluster, tasks: arns }),
-      )
-    : { tasks: [] };
-  for (const restore of running) {
-    const task = described.tasks?.find(
-      (candidate) => candidate.taskArn === restore.taskArn,
-    );
-    let outcome: {
-      status: "succeeded" | "failed";
-      error: string | null;
-    } | null = null;
-    if (task?.lastStatus === "STOPPED") {
-      const exitCode = task.containers?.[0]?.exitCode;
-      outcome =
-        exitCode === 0
-          ? { status: "succeeded", error: null }
-          : {
-              status: "failed",
-              error:
-                exitCode === undefined
-                  ? "The restore couldn't start."
-                  : "The backup couldn't be loaded into the new database.",
-            };
-    } else if (
-      !task &&
-      Date.now() - restore.createdAt.getTime() > RESTORE_GIVE_UP_MS
-    ) {
-      outcome = {
-        status: "failed",
-        error: "The restore stopped without finishing.",
-      };
-    }
-    if (!outcome) continue;
-    const finishedAt = task?.stoppedAt ?? new Date();
-    await prisma.$transaction([
-      prisma.projectDatabaseRestore.update({
-        where: { id: restore.id },
-        data: { status: outcome.status, error: outcome.error, finishedAt },
-      }),
-      prisma.projectDatabase.updateMany({
-        where: { id: restore.targetDatabaseId, status: "restoring" },
-        data: { status: outcome.status === "succeeded" ? "ready" : "error" },
-      }),
-    ]);
-    Object.assign(restore, { ...outcome, finishedAt });
-  }
-}
-
 export async function databaseBackupsOf(
   userId: string,
   databaseId: string,
 ): Promise<DatabaseBackups> {
   const row = await findDatabase(userId, databaseId, "read");
   const canEdit = await canEditDatabase(userId, row);
-  if (!backupStore()) {
-    return { configured: false, backups: [], restores: [], canEdit };
+  const plan = isFreeServer(row.serverId) ? "free" : "paid";
+  if (plan === "free" || !backupStore()) {
+    return { configured: false, plan, backups: [], restores: [], canEdit };
   }
   const [backups, restores] = await Promise.all([
     listDumps(row.databaseName),
     prisma.projectDatabaseRestore.findMany({
-      where: { sourceDatabaseId: row.id },
+      where: {
+        sourceDatabaseId: row.id,
+        // Only nightly backups, not tables copied to Development.
+        sourceKey: { startsWith: `${row.databaseName}/` },
+      },
       orderBy: { createdAt: "desc" },
       take: 10,
     }),
@@ -159,6 +101,7 @@ export async function databaseBackupsOf(
   });
   return {
     configured: true,
+    plan,
     backups,
     restores: restores.map(
       (restore): DatabaseRestore => ({
@@ -221,26 +164,19 @@ export async function restoreBackup(
   const row = await findDatabase(userId, databaseId, "update");
   assertDumpOf(row.databaseName, key);
   const at = dumpTime(key);
-  const jobs = databaseJobs();
   // A restore lands on the same server as the database it came from.
   const server = serverById(row.serverId);
-  const taskDefinition = server.backupTaskDefinition;
-  if (!jobs || !at || !taskDefinition) {
+  if (!at || !jobsConfigured(server)) {
     throw new ConfigurationError("Restores aren't set up here");
   }
-  await assertDatabaseAddOn(billingSubjectOf(row));
+  const subject = billingSubjectOf(row);
+  await assertDatabaseAddOn(subject);
+  await assertDatabaseAllowed(subject, "paid");
 
   // The copy lands beside the original: in its project, or on its account.
   const scope = row.projectId
     ? { projectId: row.projectId }
     : { ownerId: row.ownerId, projectId: null };
-  const count = await prisma.projectDatabase.count({ where: scope });
-  await assertResourceAvailable({
-    current: count,
-    projectId: row.projectId,
-    resource: "databases",
-    userId: row.projectId ? userId : row.ownerId,
-  });
   const exists = await prisma.projectDatabase.findFirst({
     where: { ...scope, name: restoredName(row.name, at) },
     select: { id: true },
@@ -269,37 +205,10 @@ export async function restoreBackup(
   });
 
   try {
-    const started = await jobs.client.send(
-      new RunTaskCommand({
-        cluster: jobs.cluster,
-        taskDefinition,
-        launchType: "FARGATE",
-        count: 1,
-        startedBy: `restore-${restore.id}`.slice(0, 36),
-        networkConfiguration: {
-          awsvpcConfiguration: {
-            subnets: jobs.subnets,
-            securityGroups: [jobs.securityGroup],
-            assignPublicIp: "ENABLED",
-          },
-        },
-        overrides: {
-          containerOverrides: [
-            {
-              name: "jobs",
-              command: ["restore"],
-              environment: [
-                { name: "SOURCE_KEY", value: key },
-                { name: "TARGET_DATABASE", value: login.databaseName },
-              ],
-            },
-          ],
-        },
-      }),
-    );
-    const taskArn = started.tasks?.[0]?.taskArn;
-    if (!taskArn)
-      throw new Error(started.failures?.[0]?.reason ?? "No job started");
+    const taskArn = await startDatabaseJob(server, "restore", {
+      SOURCE_KEY: key,
+      TARGET_DATABASE: login.databaseName,
+    });
     await prisma.projectDatabaseRestore.update({
       where: { id: restore.id },
       data: { taskArn },

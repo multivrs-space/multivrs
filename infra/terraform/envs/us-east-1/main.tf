@@ -94,12 +94,25 @@ module "network" {
   name   = local.name
 }
 
-# One shared server per Postgres version customers can pick.
+locals {
+  # One shared server per Postgres version customers can pick.
+  paid_servers = { for version in var.postgres_versions : version => version }
+  # Free databases share one of their own, so they can't slow the others.
+  free_servers = var.free_postgres_version == null ? {} : {
+    "free-${var.free_postgres_version}" = var.free_postgres_version
+  }
+  # By the key in names: "pg17", "free-pg17".
+  server_keys = merge(
+    { for key, version in local.paid_servers : key => "pg${version}" },
+    { for key, version in local.free_servers : key => "free-pg${version}" },
+  )
+}
+
 module "postgres" {
   source          = "../../modules/postgres-server"
-  for_each        = toset(var.postgres_versions)
-  name            = "${local.name}-pg${each.key}"
-  engine_version  = each.key
+  for_each        = merge(local.paid_servers, local.free_servers)
+  name            = "${local.name}-${local.server_keys[each.key]}"
+  engine_version  = each.value
   vpc_id          = module.network.vpc_id
   subnet_ids      = module.network.public_subnet_ids
   kms_key_arn     = aws_kms_key.databases.arn
@@ -121,11 +134,12 @@ module "jobs" {
   kms_key_arn     = aws_kms_key.databases.arn
   alarm_topic_arn = aws_sns_topic.alerts.arn
   servers = {
-    for version, server in module.postgres : "pg${version}" => {
+    for key, server in module.postgres : local.server_keys[key] => {
       host             = server.address
       port             = server.port
       admin_username   = server.admin_username
       admin_secret_arn = server.admin_secret_arn
+      nightly          = !startswith(key, "free-")
     }
   }
   backup_bucket     = module.backups.bucket

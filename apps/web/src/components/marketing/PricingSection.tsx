@@ -8,6 +8,7 @@ import {
   iconForPricingFeature,
 } from "@/components/marketing/pricing-plans";
 import { authClient } from "@/lib/auth-client";
+import { planCardFeatures } from "@/lib/payments/plan-card-features";
 import type { StripePlan } from "@/lib/payments/pricing";
 import {
   calculateProMaxPrice,
@@ -68,10 +69,12 @@ export function PricingSection({
             price={hobbyPlan.priceLabel}
             suffix={hobbyPlan.priceSuffix}
             description={hobbyPlan.description}
-            features={hobbyPlan.features.map((text) => ({
-              text,
-              icon: iconForPricingFeature(text),
-            }))}
+            features={planCardFeatures("hobby", hobbyPlan.features).map(
+              (text) => ({
+                text,
+                icon: iconForPricingFeature(text),
+              }),
+            )}
             action={hobbyPlan.configured ? "Start building" : "Contact us"}
             onAction={() =>
               router.push(hobbyPlan.configured ? "/signup" : "/contact/sales")
@@ -84,7 +87,7 @@ export function PricingSection({
             suffix={proPlan.priceSuffix || "/mo."}
             description={`Modular plan starting at $${PRO_BASE_PRICE_USD}/mo platform base, up to $${proMaxPrice}/mo with all add-on modules.`}
             featureIntro="All Hobby features, plus:"
-            features={proPlan.features.map((text) => ({
+            features={planCardFeatures("pro", proPlan.features).map((text) => ({
               text,
               icon: iconForPricingFeature(text),
             }))}

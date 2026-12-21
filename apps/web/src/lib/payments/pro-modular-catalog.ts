@@ -34,8 +34,7 @@ export const PRO_MODULAR_MODULES: ProModularModule[] = [
     lookupKey: "multivrs_mail_volume_v2",
     metadataKey: "mail_volume",
     iconName: "Mail",
-    description:
-      "3 team mailboxes, 10,000 monthly emails, inbound webhooks & custom DKIM.",
+    description: "10,000 more emails a month, inbound webhooks & custom DKIM.",
     details: "Two-way transactional email delivery and managed inboxes.",
     defaultEnabled: true,
   },
@@ -59,8 +58,9 @@ export const PRO_MODULAR_MODULES: ProModularModule[] = [
     metadataKey: "database",
     iconName: "Database",
     description:
-      "Postgres with 20 databases per project, 10 GB each, metrics, logs & 30-day backups.",
-    details: "Managed Postgres for your projects, billed past its allowance.",
+      "3 Postgres databases with 10 GB each, an automatic API, metrics, logs & nightly backups.",
+    details:
+      "With paid usage on, each further database is $5 a month with its own 10 GB, and extra storage $0.35 per GB.",
     defaultEnabled: false,
   },
 ];

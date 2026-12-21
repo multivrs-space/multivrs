@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+pub mod passkey;
+
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -31,6 +33,7 @@ pub struct Harness {
     pub inbox: Inbox,
     pub fake: FakeProvider,
     pub admin: reqwest::Client,
+    pub db: sqlx::PgPool,
 }
 
 pub struct TestApp {
@@ -60,7 +63,7 @@ impl Harness {
             public_scheme: "http".into(),
             public_port: Some(addr.port()),
             cookie_secure: false,
-            trust_proxy: false,
+            client_ip_header: Some("x-forwarded-for".into()),
             code_secret: vec![7; 32],
             encryption_key: [9; 32],
             admin_token: ADMIN_TOKEN.into(),
@@ -72,11 +75,13 @@ impl Harness {
             leaked_password_url: format!("http://{}/range", fake.addr),
             dev_google: Some(dev.clone()),
             dev_github: Some(dev),
+            shared_origin: format!("http://auth.localhost:{}", addr.port()),
             provider_urls: ProviderUrls::fake(&format!("http://{}", fake.addr)),
         };
         let state = multivrs_auth::build_state(config)
             .await
             .expect("start auth service");
+        let db = state.db.clone();
         tokio::spawn(multivrs_auth::serve(state, listener));
         Self {
             port: addr.port(),
@@ -84,6 +89,7 @@ impl Harness {
             inbox,
             fake,
             admin: reqwest::Client::new(),
+            db,
         }
     }
 
@@ -93,18 +99,37 @@ impl Harness {
             .admin
             .post(format!("http://{}/admin/apps", self.addr))
             .bearer_auth(ADMIN_TOKEN)
-            .json(&json!({ "name": "Demo", "slug": slug, "owner_account": "acct_test", "settings": settings }))
+            .json(&json!({ "name": "Demo", "slug": slug, "owner_account": "acct_test" }))
             .send()
             .await
             .unwrap();
         assert_eq!(response.status(), 201, "create app");
         let body: Value = response.json().await.unwrap();
+        let app = self.test_app(&body);
+        // Google and GitHub need the app's own credentials in production.
+        for provider in ["google", "github"] {
+            let saved = self
+                .call_admin(
+                    reqwest::Method::PUT,
+                    &format!("/apps/{}/providers/{provider}", app.id),
+                    Some(json!({ "client_id": "own-client", "client_secret": DEV_SECRET })),
+                )
+                .await;
+            assert_eq!(saved.0, 204);
+        }
+        self.put_settings(&app, settings).await;
+        app
+    }
+
+    /// One environment, from what creating it returned.
+    pub fn test_app(&self, made: &Value) -> TestApp {
+        let text = |value: &Value| value.as_str().unwrap().to_string();
         TestApp {
-            id: body["app"]["id"].as_str().unwrap().into(),
-            publishable_key: body["publishable_key"].as_str().unwrap().into(),
-            secret_key: body["secret_key"].as_str().unwrap().into(),
-            origin: format!("http://{slug}.auth.localhost:{}", self.port),
-            slug,
+            id: text(&made["client_id"]),
+            slug: text(&made["app"]["slug"]),
+            publishable_key: text(&made["publishable_key"]),
+            secret_key: text(&made["secret_key"]),
+            origin: text(&made["issuer"]),
         }
     }
 
@@ -129,6 +154,7 @@ impl Harness {
             .cookie_store(true)
             .redirect(Policy::none())
             .resolve(&format!("{}.auth.localhost", app.slug), self.addr)
+            .resolve("auth.localhost", self.addr)
             .build()
             .unwrap();
         Browser {
@@ -229,6 +255,19 @@ impl Browser {
             url: response.url().to_string(),
             body: response.text().await.unwrap(),
         }
+    }
+
+    /// What the page script does: JSON there and back.
+    pub async fn post_json(&self, path: &str, body: &Value) -> (u16, Value) {
+        let response = self
+            .client
+            .post(self.absolute(path))
+            .json(body)
+            .send()
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        (status, response.json().await.unwrap_or(Value::Null))
     }
 
     pub async fn sign_up(&self, email: &str, password: &str) -> Page {
@@ -384,6 +423,27 @@ impl Inbox {
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
         panic!("no {kind} email reached {address}");
+    }
+}
+
+impl Inbox {
+    /// The newest emailed link to an address, as a path on the app's domain.
+    pub async fn link(&self, address: &str) -> String {
+        for _ in 0..100 {
+            let newest = self.to(address).into_iter().next_back();
+            if let Some(mail) = newest {
+                // Undo the line wrapping mail adds to long lines.
+                let text = mail.data.replace("=\r\n", "").replace("=3D", "=");
+                if let Some(at) = text.find("/sign-in/link?token=") {
+                    return text[at..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || "/-_?=".contains(*c))
+                        .collect();
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        panic!("no link reached {address}");
     }
 }
 
@@ -560,5 +620,27 @@ async fn fake_range(Path(prefix): Path<String>) -> String {
             .into()
     } else {
         "00000000000000000000000000000000000:0\r\n".into()
+    }
+}
+
+impl Harness {
+    /// Call the admin API as the dashboard does; returns the status and body.
+    pub async fn call_admin(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (u16, Value) {
+        let mut request = self
+            .admin
+            .request(method, format!("http://{}/admin{path}", self.addr))
+            .bearer_auth(ADMIN_TOKEN)
+            .header("x-multivrs-actor", "person_1");
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        (status, response.json().await.unwrap_or(Value::Null))
     }
 }

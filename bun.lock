@@ -200,6 +200,7 @@
         "@multivrs/error-utils": "*",
         "@multivrs/frameworks": "*",
         "@multivrs/fs-detectors": "*",
+        "@multivrs/realtime": "*",
         "@prisma/adapter-neon": "^7.9.1",
         "@prisma/adapter-pg": "^7.9.1",
         "@prisma/client": "^7.9.1",
@@ -435,6 +436,16 @@
         "typescript": "5.9.2",
       },
     },
+    "packages/data": {
+      "name": "@multivrs/data",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@repo/biome-config": "*",
+        "@repo/typescript-config": "*",
+        "@types/bun": "^1.3.5",
+        "typescript": "5.9.2",
+      },
+    },
     "packages/edge": {
       "name": "@multivrs/edge",
       "version": "0.0.0",
@@ -533,6 +544,16 @@
         "typescript": "5.9.2",
       },
     },
+    "packages/realtime": {
+      "name": "@multivrs/realtime",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@repo/biome-config": "*",
+        "@repo/typescript-config": "*",
+        "@types/bun": "^1.3.5",
+        "typescript": "5.9.2",
+      },
+    },
     "packages/routing-utils": {
       "name": "@multivrs/routing-utils",
       "version": "0.0.0",
@@ -566,6 +587,16 @@
         "@repo/biome-config": "*",
         "@repo/typescript-config": "*",
         "@types/node": "^20",
+        "typescript": "5.9.2",
+      },
+    },
+    "packages/storage": {
+      "name": "@multivrs/storage",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@repo/biome-config": "*",
+        "@repo/typescript-config": "*",
+        "@types/bun": "^1.3.5",
         "typescript": "5.9.2",
       },
     },
@@ -1311,6 +1342,8 @@
 
     "@multivrs/config": ["@multivrs/config@workspace:packages/config"],
 
+    "@multivrs/data": ["@multivrs/data@workspace:packages/data"],
+
     "@multivrs/edge": ["@multivrs/edge@workspace:packages/edge"],
 
     "@multivrs/error-utils": ["@multivrs/error-utils@workspace:packages/error-utils"],
@@ -1329,11 +1362,15 @@
 
     "@multivrs/platform-capabilities": ["@multivrs/platform-capabilities@workspace:packages/platform-capabilities"],
 
+    "@multivrs/realtime": ["@multivrs/realtime@workspace:packages/realtime"],
+
     "@multivrs/routing-utils": ["@multivrs/routing-utils@workspace:packages/routing-utils"],
 
     "@multivrs/speed-insights": ["@multivrs/speed-insights@workspace:packages/speed-insights"],
 
     "@multivrs/static-build": ["@multivrs/static-build@workspace:packages/static-build"],
+
+    "@multivrs/storage": ["@multivrs/storage@workspace:packages/storage"],
 
     "@mux/mux-data-google-ima": ["@mux/mux-data-google-ima@0.3.17", "", { "dependencies": { "mux-embed": "5.18.1" } }, "sha512-4wpH6dYybyZhqLn9qGn/+67Z8MZnQRAdqTFEEZw2bx61M9q01uPYYHxd8qwOnYtUGEeafsdTwVHVxKHGD3oc1A=="],
 

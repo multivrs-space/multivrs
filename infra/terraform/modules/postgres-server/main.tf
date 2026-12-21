@@ -1,6 +1,7 @@
-# A shared Postgres server for customer databases. Customer apps connect from
-# networks with no fixed addresses, so the server is public and only accepts
-# TLS; each database has its own login that can open nothing else.
+# A Postgres server. By default it's one that customer databases share: their
+# apps connect from networks with no fixed addresses, so the server is public
+# and only accepts TLS; each database has its own login that can open nothing
+# else. Our own services use a private one.
 
 variable "name" {
   type = string
@@ -47,6 +48,48 @@ variable "allowed_cidrs" {
   description = "Addresses that may open a Postgres connection."
   type        = list(string)
   default     = ["0.0.0.0/0"]
+}
+
+variable "publicly_accessible" {
+  type    = bool
+  default = true
+}
+
+variable "multi_az" {
+  description = "Keep a standby in a second zone, at twice the price."
+  type        = bool
+  default     = false
+}
+
+variable "database_name" {
+  description = "A database to make with the server, if any."
+  type        = string
+  default     = null
+}
+
+variable "managed_password" {
+  description = "Let AWS make and rotate the admin password. A service that holds one connection string needs a password that stays."
+  type        = bool
+  default     = true
+}
+
+variable "admin_password" {
+  description = "Used when the password isn't managed. Never stored in the state."
+  type        = string
+  default     = null
+  ephemeral   = true
+}
+
+variable "admin_password_version" {
+  description = "Raise it to set a new admin_password."
+  type        = number
+  default     = 1
+}
+
+variable "traffic_alarm_gb_per_day" {
+  description = "Traffic out is billed per GB and can't be told apart by database, so one that sends a lot raises an alert."
+  type        = number
+  default     = 50
 }
 
 variable "connection_alarm_threshold" {
@@ -138,14 +181,17 @@ resource "aws_db_instance" "this" {
   storage_encrypted     = true
   kms_key_id            = var.kms_key_arn
 
+  db_name                       = var.database_name
   username                      = "multivrs_admin"
-  manage_master_user_password   = true
-  master_user_secret_kms_key_id = var.kms_key_arn
+  manage_master_user_password   = var.managed_password ? true : null
+  master_user_secret_kms_key_id = var.managed_password ? var.kms_key_arn : null
+  password_wo                   = var.managed_password ? null : var.admin_password
+  password_wo_version           = var.managed_password ? null : var.admin_password_version
 
   db_subnet_group_name   = aws_db_subnet_group.this.name
   vpc_security_group_ids = [aws_security_group.this.id]
-  publicly_accessible    = true
-  multi_az               = false
+  publicly_accessible    = var.publicly_accessible
+  multi_az               = var.multi_az
   ca_cert_identifier     = "rds-ca-rsa2048-g1"
 
   parameter_group_name       = aws_db_parameter_group.this.name
@@ -214,6 +260,23 @@ resource "aws_cloudwatch_metric_alarm" "this" {
   ok_actions          = [var.alarm_topic_arn]
 }
 
+# Averaged over 6 hours, so a nightly dump doesn't set it off.
+resource "aws_cloudwatch_metric_alarm" "traffic" {
+  alarm_name          = "${var.name}-traffic-out"
+  alarm_description   = "Sending data at more than ${var.traffic_alarm_gb_per_day} GB a day"
+  namespace           = "AWS/RDS"
+  metric_name         = "NetworkTransmitThroughput"
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = floor(var.traffic_alarm_gb_per_day * 1024 * 1024 * 1024 / 86400)
+  statistic           = "Average"
+  period              = 21600
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+  dimensions          = { DBInstanceIdentifier = aws_db_instance.this.identifier }
+  alarm_actions       = [var.alarm_topic_arn]
+  ok_actions          = [var.alarm_topic_arn]
+}
+
 output "identifier" {
   value = aws_db_instance.this.identifier
 }
@@ -231,7 +294,7 @@ output "admin_username" {
 }
 
 output "admin_secret_arn" {
-  value = aws_db_instance.this.master_user_secret[0].secret_arn
+  value = one(aws_db_instance.this.master_user_secret[*].secret_arn)
 }
 
 output "log_group_name" {

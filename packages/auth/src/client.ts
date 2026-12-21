@@ -37,6 +37,8 @@ export interface User {
   id: string;
   email: string | null;
   email_verified: boolean;
+  /** Set when the app has usernames on and they've picked one. */
+  username: string | null;
   name: string | null;
   image_url: string | null;
   public_metadata: Record<string, unknown>;
@@ -46,6 +48,7 @@ export interface User {
   created_at: string;
   updated_at: string;
   last_active_at: string | null;
+  last_sign_in_at: string | null;
 }
 
 export interface Session {
@@ -56,6 +59,8 @@ export interface Session {
   created_at: string;
   last_active_at: string;
   expires_at: string;
+  /** They passed a second factor, or used a passkey, to sign in. */
+  two_factor: boolean;
 }
 
 function randomToken(bytes = 32): string {
@@ -99,12 +104,19 @@ export class Auth {
 
   /** A link to the hosted sign-in (or sign-up) page, with PKCE. */
   async signIn(
-    options: { redirectUri?: string; signUp?: boolean; forceLogin?: boolean; scope?: string } = {},
+    options: {
+      redirectUri?: string;
+      signUp?: boolean;
+      forceLogin?: boolean;
+      scope?: string;
+      /** Your own unguessable value to check in the callback; made for you if left out. */
+      state?: string;
+    } = {},
   ): Promise<SignInRequest> {
     const redirectUri = options.redirectUri ?? this.redirectUri;
     if (!redirectUri)
       throw new AuthError("config", "Multivrs Auth: redirectUri is required to sign in.");
-    const state = randomToken(24);
+    const state = options.state ?? randomToken(24);
     const codeVerifier = randomToken(48);
     const url = new URL(`${this.issuer}/oauth/authorize`);
     url.search = new URLSearchParams({
@@ -235,7 +247,12 @@ export class Auth {
       changes: Partial<
         Pick<
           User,
-          "name" | "image_url" | "public_metadata" | "private_metadata" | "unsafe_metadata"
+          | "username"
+          | "name"
+          | "image_url"
+          | "public_metadata"
+          | "private_metadata"
+          | "unsafe_metadata"
         >
       >,
     ) =>

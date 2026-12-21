@@ -24,12 +24,13 @@ variable "alarm_topic_arn" {
 }
 
 variable "servers" {
-  description = "The Postgres servers to back up, by a short key such as pg17."
+  description = "The Postgres servers, by a short key such as pg17. A server that isn't nightly is only used by jobs the dashboard starts."
   type = map(object({
     host             = string
     port             = number
     admin_username   = string
     admin_secret_arn = string
+    nightly          = optional(bool, true)
   }))
 }
 
@@ -160,7 +161,7 @@ data "aws_iam_policy_document" "task" {
     resources = [var.backup_bucket_arn]
   }
   statement {
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:PutObjectTagging", "s3:AbortMultipartUpload"]
     resources = ["${var.backup_bucket_arn}/*"]
   }
   statement {
@@ -277,7 +278,7 @@ resource "aws_iam_role_policy" "scheduler" {
 }
 
 resource "aws_scheduler_schedule" "this" {
-  for_each                     = local.tasks
+  for_each                     = { for key, task in local.tasks : key => task if var.servers[task.server].nightly }
   name                         = "${var.name}-${each.key}"
   schedule_expression          = local.schedules[each.value.job]
   schedule_expression_timezone = "UTC"

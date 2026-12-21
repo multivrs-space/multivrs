@@ -65,12 +65,14 @@ export async function reconcileEntries(entries: UsageRow[]) {
         ownerId,
         entry.projectId,
       );
+      const until = entitlements.currentPeriodEnd;
       await prisma.project.update({
         where: { id: entry.projectId },
-        data: {
-          usageBlockReason: error.message,
-          usageBlockedUntil: entitlements.currentPeriodEnd,
-        },
+        // Running out of realtime messages only turns realtime off.
+        data:
+          entry.metric === "realtime_messages"
+            ? { realtimeBlockedUntil: until }
+            : { usageBlockReason: error.message, usageBlockedUntil: until },
       });
       result.blocked += 1;
     }

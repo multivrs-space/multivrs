@@ -34,6 +34,7 @@ const password = process.env.DATABASES_TEST_PASSWORD ?? "";
 /** A customer-database server as the app describes one. */
 export interface TestServer {
   id: string;
+  plan: "paid";
   location: string;
   version: string;
   host: string;
@@ -51,6 +52,7 @@ function server(version: "17" | "18"): TestServer {
   return {
     // Matches what DATABASES_ADMIN_URL gives the app for the pg18 server.
     id: `local-pg${version}`,
+    plan: "paid",
     location: "local",
     version,
     host: "127.0.0.1",

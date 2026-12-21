@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# Host Multivrs Auth and the database API on AWS, one step at a time.
+# Run from anywhere; each step says what to do next.
+#
+#   scripts/auth-aws.sh init      connect Terraform to its state
+#   scripts/auth-aws.sh first     image stores and HTTPS certificates
+#   scripts/auth-aws.sh images    build and upload both programs
+#   scripts/auth-aws.sh apply     everything else
+#   scripts/auth-aws.sh secrets   email login, shared keys, dashboard token
+#   scripts/auth-aws.sh dns       the DNS records to add in Vercel
+#
+# Nothing secret is printed.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ENV_DIR="$ROOT/infra/terraform/envs/auth"
+VARS="$ENV_DIR/production.tfvars"
+WEB_PROD="$ROOT/apps/web/.env.production"
+REGION=us-east-1
+DOMAIN=multivrs.space
+
+# The AWS sign-in saved on this Mac (aws configure --profile multivrs-databases),
+# unless another one is already set.
+if [ -z "${AWS_ACCESS_KEY_ID:-}" ] && [ -z "${AWS_PROFILE:-}" ]; then
+  export AWS_PROFILE=multivrs-databases
+fi
+export AWS_REGION=$REGION
+
+tf() { terraform -chdir="$ENV_DIR" "$@"; }
+
+# The bucket the database servers' Terraform already keeps its state in.
+state_bucket() {
+  python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['backend']['config']['bucket'])" \
+    "$ROOT/infra/terraform/envs/us-east-1/.terraform/terraform.tfstate"
+}
+
+# A value from the dashboard's env files (production first), quotes removed,
+# without printing it.
+env_value() {
+  local file found
+  for file in "$WEB_PROD" "$ROOT/apps/web/.env.local" "$ROOT/apps/web/.env"; do
+    found=$(sed -nE "s/^$1=[\"']?([^\"']*)[\"']?[[:space:]]*$/\1/p" "$file" 2>/dev/null | tail -n 1)
+    [ -n "$found" ] && { echo "$found"; return 0; }
+  done
+  return 0
+}
+
+set_var() {
+  local name=$1 value=$2
+  if grep -qE "^#? *$name *=" "$VARS"; then
+    sed -i '' -E "s|^#? *$name *=.*|$name = \"$value\"|" "$VARS"
+  else
+    echo "$name = \"$value\"" >>"$VARS"
+  fi
+}
+
+# "_abc.auth.multivrs.space." -> "_abc.auth", for `vercel dns add`.
+relative() {
+  local name=${1%.}
+  echo "${name%".$DOMAIN"}"
+}
+
+case "${1:-}" in
+init)
+  tf init -input=false -backend-config="bucket=$(state_bucket)"
+  echo
+  echo "Next: scripts/auth-aws.sh first"
+  ;;
+
+first)
+  tf apply -var-file="$VARS" \
+    -target=module.service.aws_ecr_repository.this \
+    -target=module.service.aws_acm_certificate.this \
+    -target=module.data_api.aws_ecr_repository.this \
+    -target=module.data_api.aws_acm_certificate.this
+  echo
+  echo "Next: add the certificate records (scripts/auth-aws.sh dns), then scripts/auth-aws.sh images"
+  ;;
+
+images)
+  tag=$(date +%Y-%m-%d).$(date +%H%M)
+  auth_repo=$(tf output -raw repository_url)
+  api_repo=$(tf output -raw data_api_repository_url)
+  aws ecr get-login-password --region "$REGION" |
+    docker login --username AWS --password-stdin "${auth_repo%%/*}"
+  cd "$ROOT"
+  docker build --platform linux/amd64 -f apps/auth/Dockerfile -t "$auth_repo:$tag" .
+  docker build --platform linux/amd64 -f apps/data-api/Dockerfile -t "$api_repo:$tag" .
+  docker push "$auth_repo:$tag"
+  docker push "$api_repo:$tag"
+  set_var image_tag "$tag"
+  set_var data_api_image_tag "$tag"
+  echo
+  echo "Uploaded $tag and saved it in production.tfvars."
+  echo "Next: scripts/auth-aws.sh apply"
+  ;;
+
+apply)
+  # A certificate AWS refused (say, before the CAA record let Amazon issue
+  # for the domain) can't be retried, only made again.
+  replace=()
+  for cert in module.service.aws_acm_certificate.this module.data_api.aws_acm_certificate.this; do
+    arn=$(tf state show -no-color "$cert" 2>/dev/null | sed -nE 's/^ *arn *= *"(.*)"/\1/p' | head -n 1)
+    [ -z "$arn" ] && continue
+    status=$(aws acm describe-certificate --region "$REGION" --certificate-arn "$arn" \
+      --query Certificate.Status --output text)
+    if [ "$status" = "FAILED" ]; then
+      echo "Making the refused certificate again: $cert"
+      replace+=("-replace=$cert")
+    fi
+  done
+  tf apply -var-file="$VARS" ${replace[@]+"${replace[@]}"}
+  echo
+  echo "Next: scripts/auth-aws.sh dns (the address records), then scripts/auth-aws.sh secrets"
+  ;;
+
+secrets)
+  # A login from SES > SMTP settings. Newer accounts get an authenticated
+  # Mail Manager endpoint (username inp-..., its own server, port 587 with
+  # STARTTLS); older ones an AKIA... login for SES's shared server.
+  read -r -p "SES SMTP username (Enter keeps the saved one): " smtp_user
+  case "$smtp_user" in
+  "")
+    transport=$(aws secretsmanager get-secret-value --region "$REGION" \
+      --secret-id multivrs-auth/provided --query SecretString --output text |
+      python3 -c 'import json,sys; print(json.load(sys.stdin).get("AUTH_EMAIL_TRANSPORT", "log"))')
+    ;;
+  inp-*)
+    read -r -p "SMTP endpoint (from the same page): " smtp_host
+    smtp_scheme=smtp smtp_port="587?tls=required"
+    ;;
+  AKIA*)
+    smtp_host=email-smtp.$REGION.amazonaws.com
+    smtp_scheme=smtps smtp_port=465
+    ;;
+  *)
+    echo "That isn't a login from SES > SMTP settings (those start with inp- or AKIA)." >&2
+    exit 1
+    ;;
+  esac
+  if [ -n "$smtp_user" ]; then
+  read -r -s -p "SES SMTP password: " smtp_pass
+  echo
+  transport=$(SMTP_USER="$smtp_user" SMTP_PASS="$smtp_pass" SMTP_HOST="$smtp_host" \
+    SMTP_SCHEME="$smtp_scheme" SMTP_PORT="$smtp_port" python3 -c '
+import os, urllib.parse as u
+e = os.environ
+q = lambda s: u.quote(s, safe="")
+print(f"{e["SMTP_SCHEME"]}://{q(e["SMTP_USER"])}:{q(e["SMTP_PASS"])}@{e["SMTP_HOST"].strip()}:{e["SMTP_PORT"]}")')
+  fi
+  # The dashboard's own Google and GitHub apps, lent to development apps.
+  provided=$(
+    TRANSPORT="$transport" \
+      GOOGLE_ID="$(env_value GOOGLE_CLIENT_ID)" \
+      GOOGLE_SECRET="$(env_value GOOGLE_CLIENT_SECRET)" \
+      GITHUB_ID="$(env_value GITHUB_CLIENT_ID)" \
+      GITHUB_SECRET="$(env_value GITHUB_CLIENT_SECRET)" \
+      python3 -c '
+import json, os
+e = os.environ
+print(json.dumps({
+  "AUTH_EMAIL_TRANSPORT": e["TRANSPORT"],
+  "AUTH_DEV_GOOGLE_CLIENT_ID": e["GOOGLE_ID"],
+  "AUTH_DEV_GOOGLE_CLIENT_SECRET": e["GOOGLE_SECRET"],
+  "AUTH_DEV_GITHUB_CLIENT_ID": e["GITHUB_ID"],
+  "AUTH_DEV_GITHUB_CLIENT_SECRET": e["GITHUB_SECRET"],
+}))'
+  )
+  aws secretsmanager put-secret-value --region "$REGION" \
+    --secret-id multivrs-auth/provided --secret-string "$provided" >/dev/null
+  echo "Saved the email login and the shared Google and GitHub keys."
+
+  serve_token=$(env_value MULTIVRS_SERVE_TOKEN)
+  if [ -z "$serve_token" ]; then
+    echo "MULTIVRS_SERVE_TOKEN is missing from apps/web/.env.production" >&2
+    exit 1
+  fi
+  aws secretsmanager put-secret-value --region "$REGION" \
+    --secret-id multivrs-data-api/dashboard --secret-string "$serve_token" >/dev/null
+  echo "Saved the dashboard token for the database API."
+
+  # The dashboard's key to Auth, into the dashboard's production settings.
+  admin_token=$(aws secretsmanager get-secret-value --region "$REGION" \
+    --secret-id multivrs-auth/service --query SecretString --output text |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["AUTH_ADMIN_TOKEN"])')
+  TOKEN="$admin_token" python3 - "$WEB_PROD" <<'PY'
+import os, re, sys
+path, token = sys.argv[1], os.environ["TOKEN"]
+text = open(path).read()
+line = f'MULTIVRS_AUTH_ADMIN_TOKEN="{token}"'
+if re.search(r"^MULTIVRS_AUTH_ADMIN_TOKEN=.*$", text, re.M):
+    text = re.sub(r"^MULTIVRS_AUTH_ADMIN_TOKEN=.*$", line, text, flags=re.M)
+else:
+    text += ("" if text.endswith("\n") else "\n") + line + "\n"
+open(path, "w").write(text)
+PY
+  echo "Saved MULTIVRS_AUTH_ADMIN_TOKEN in apps/web/.env.production."
+
+  # Restart both, so they read the new values.
+  for service in multivrs-auth multivrs-data-api; do
+    aws ecs update-service --region "$REGION" --cluster multivrs-auth \
+      --service "$service" --force-new-deployment >/dev/null
+  done
+  echo "Restarted Auth and the database API."
+  echo
+  echo "Last: copy the MULTIVRS_* lines from apps/web/.env.production to the dashboard's hosting."
+  ;;
+
+dns)
+  echo "Add these in Vercel > Domains > $DOMAIN > DNS Records (type CNAME for all):"
+  echo
+  printf '  %-45s  %s\n' "Name" "Value"
+  for output in certificate_record data_api_certificate_record; do
+    record=$(tf output -json "$output" 2>/dev/null || true)
+    [ -z "$record" ] || [ "$record" = "null" ] && continue
+    name=$(echo "$record" | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')
+    value=$(echo "$record" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+    printf '  %-45s  %s\n' "$(relative "$name")" "${value%.}"
+  done
+  records=$(tf output -json dns_records 2>/dev/null || true)
+  if [ -n "$records" ] && [ "$records" != "null" ]; then
+    echo "$records" | python3 -c '
+import json, sys
+for name, target in json.load(sys.stdin).items():
+    print(f"  {name.removesuffix(\".multivrs.space\"):<45}  {target}")'
+  else
+    echo
+    echo "(auth, *.auth and data appear here after scripts/auth-aws.sh apply.)"
+  fi
+  ;;
+
+*)
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  exit 1
+  ;;
+esac

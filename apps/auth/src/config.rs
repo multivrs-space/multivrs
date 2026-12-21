@@ -15,8 +15,10 @@ pub struct Config {
     /// Port shown in public URLs when it is not the scheme's default.
     pub public_port: Option<u16>,
     pub cookie_secure: bool,
-    /// Trust the first `X-Forwarded-For` address (behind our own edge only).
-    pub trust_proxy: bool,
+    /// The header our own proxy puts the visitor's address in. Unset, the
+    /// connection's address is used. Only name one the proxy overwrites or
+    /// adds to: whatever else it passes on, the visitor could have written.
+    pub client_ip_header: Option<String>,
     /// Pepper for hashing short codes, so a stolen table cannot be brute-forced offline.
     pub code_secret: Vec<u8>,
     /// AES-256-GCM key for secrets at rest (signing keys, provider secrets).
@@ -27,9 +29,12 @@ pub struct Config {
     /// Check new passwords against known breaches (k-anonymity range lookup).
     pub leaked_password_check: bool,
     pub leaked_password_url: String,
-    /// Shared development credentials, used when an app has not set its own.
+    /// Ours, lent to development environments that have none of their own.
     pub dev_google: Option<ProviderCredentials>,
     pub dev_github: Option<ProviderCredentials>,
+    /// Where providers send people back when they used ours. It serves every
+    /// app, so it isn't one app's address.
+    pub shared_origin: String,
     pub provider_urls: ProviderUrls,
 }
 
@@ -120,17 +125,22 @@ impl Config {
             urls = ProviderUrls::fake(&base);
         }
 
+        let base_domain = required("AUTH_BASE_DOMAIN")?.to_ascii_lowercase();
+
         Ok(Self {
             database_url: required("DATABASE_URL")?,
             listen: var("AUTH_LISTEN")
                 .unwrap_or_else(|| "0.0.0.0:4400".into())
                 .parse()
                 .context("AUTH_LISTEN is not an address")?,
-            base_domain: required("AUTH_BASE_DOMAIN")?.to_ascii_lowercase(),
             cookie_secure: flag("AUTH_COOKIE_SECURE", public_scheme == "https"),
+            // Google refuses *.localhost, so at home this is plain localhost.
+            shared_origin: var("AUTH_SHARED_ORIGIN")
+                .unwrap_or_else(|| format!("{public_scheme}://{base_domain}")),
+            base_domain,
             public_scheme,
             public_port: var("AUTH_PUBLIC_PORT").and_then(|port| port.parse().ok()),
-            trust_proxy: flag("AUTH_TRUST_PROXY", false),
+            client_ip_header: var("AUTH_CLIENT_IP_HEADER").map(|name| name.to_ascii_lowercase()),
             code_secret,
             encryption_key,
             admin_token,

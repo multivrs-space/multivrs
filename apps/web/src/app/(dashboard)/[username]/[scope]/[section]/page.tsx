@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
+import { AuthAppsPage } from "@/features/dashboard/components/auth-apps/AuthAppsPage";
 import { DeploymentsPage } from "@/features/dashboard/components/DeploymentsPage";
 import { DomainsPage } from "@/features/dashboard/components/DomainsPage";
 import { DatabasesPage } from "@/features/dashboard/components/databases/DatabasesPage";
@@ -12,7 +13,9 @@ import { ObserveTabs } from "@/features/dashboard/components/observe/ObserveTabs
 import { PlatformSectionStream } from "@/features/dashboard/components/PlatformSectionStream";
 import { ProjectSettingsPage } from "@/features/dashboard/components/ProjectSettingsPage";
 import { ProjectsSection } from "@/features/dashboard/components/ProjectsSection";
+import { RealtimePage } from "@/features/dashboard/components/realtime/RealtimePage";
 import { SectionPlaceholder } from "@/features/dashboard/components/SectionPlaceholder";
+import { StoragePage } from "@/features/dashboard/components/storage/StoragePage";
 import { TeamSettingsPage } from "@/features/dashboard/components/TeamSettingsPage";
 import { TemplatesDashboard } from "@/features/dashboard/components/TemplatesDashboard";
 import { ALL_PROJECTS_SCOPE } from "@/features/dashboard/constants/navigation";
@@ -23,11 +26,13 @@ import {
 import { isPlatformProjectSection } from "@/features/dashboard/lib/project-platform-sections";
 import type { AnalyticsRange } from "@/features/dashboard/types/analytics.types";
 import { getServerSession } from "@/lib/auth/session";
+import { authServiceConfigured } from "@/lib/auth-apps/admin-client";
 import {
   databaseLocationOptions,
   databaseServerConfigured,
 } from "@/lib/databases/servers";
 import { ensureAccountTeam } from "@/lib/services/account-team.service";
+import { dashboardAuthApps } from "@/lib/services/auth-app.service";
 import { getBillingOverview } from "@/lib/services/billing-overview.service";
 import {
   dashboardDeployments,
@@ -39,10 +44,9 @@ import {
   domainProjectOptions,
 } from "@/lib/services/domain.service";
 import { getProject } from "@/lib/services/project.service";
-import {
-  accountDatabaseAddOnActive,
-  dashboardDatabases,
-} from "@/lib/services/project-database.service";
+import { dashboardDatabases } from "@/lib/services/project-database.service";
+import { accountDatabaseUsage } from "@/lib/services/project-database-plan.service";
+import { realtimeConfigured } from "@/lib/services/realtime.service";
 import {
   getSellerTemplates,
   getTemplateCategories,
@@ -190,17 +194,52 @@ export default async function SectionPage({
     const session = await getServerSession();
     if (!session) notFound();
     const projectSlug = scope === ALL_PROJECTS_SCOPE ? undefined : scope;
-    const [databases, projects, addOnActive] = await Promise.all([
+    const [databases, projects, usage] = await Promise.all([
       dashboardDatabases(session.user.id, username, projectSlug),
       domainProjectOptions(session.user.id, username, projectSlug),
-      accountDatabaseAddOnActive(username),
+      accountDatabaseUsage(username),
     ]);
     return (
       <DatabasesPage
-        addOnActive={addOnActive}
-        configured={databaseServerConfigured()}
-        locations={databaseLocationOptions()}
+        configured={databaseServerConfigured(usage.plan)}
+        locations={databaseLocationOptions(usage.plan)}
         databases={databases}
+        usage={usage}
+        projects={projects}
+        scope={scope}
+        teamSlug={username}
+      />
+    );
+  }
+
+  if (section === "storage" || section === "realtime") {
+    const session = await getServerSession();
+    if (!session) notFound();
+    const projects = await domainProjectOptions(
+      session.user.id,
+      username,
+      scope === ALL_PROJECTS_SCOPE ? undefined : scope,
+    );
+    const page = { projects, scope, teamSlug: username };
+    return section === "storage" ? (
+      <StoragePage {...page} configured={Boolean(process.env.R2_ENDPOINT)} />
+    ) : (
+      <RealtimePage {...page} configured={realtimeConfigured()} />
+    );
+  }
+
+  if (section === "auth") {
+    const session = await getServerSession();
+    if (!session) notFound();
+    const projectSlug = scope === ALL_PROJECTS_SCOPE ? undefined : scope;
+    const [apps, projects] = await Promise.all([
+      dashboardAuthApps(session.user.id, username, projectSlug),
+      domainProjectOptions(session.user.id, username, projectSlug),
+    ]);
+    return (
+      <AuthAppsPage
+        apps={apps}
+        configured={authServiceConfigured()}
         projects={projects}
         scope={scope}
         teamSlug={username}

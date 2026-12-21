@@ -42,6 +42,9 @@ export interface Env {
   RUNTIME_WORKERS_SUBDOMAIN?: string;
   IMAGES?: ImagesBinding;
   RATE_LIMITER?: RateLimit;
+  REALTIME?: DurableObjectNamespace<import("./realtime-hub").RealtimeHub>;
+  /** Signs realtime passes; the dashboard holds the same one. */
+  REALTIME_SECRET?: string;
   REVALIDATION_QUEUE?: Queue<RevalidationMessage>;
   RUNTIME_CONFIG?: KVNamespace;
   USAGE_ANALYTICS?: AnalyticsEngineDataset;

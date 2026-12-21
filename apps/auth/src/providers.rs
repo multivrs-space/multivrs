@@ -1,10 +1,14 @@
-//! Google and GitHub sign-in. Each app can bring its own OAuth credentials;
-//! until it does, our shared development credentials are used.
+//! Google and GitHub sign-in. Each app brings its own OAuth credentials; a
+//! development environment without any borrows ours.
+//!
+//! Providers only send people back to addresses listed with them, and ours
+//! can't list every app's. So sign-ins with our credentials come back to one
+//! shared address, which passes them on to the app that started them.
 
 use anyhow::{Context, anyhow, bail};
 use serde::Deserialize;
 
-use crate::apps::App;
+use crate::apps::{App, Environment};
 use crate::config::ProviderCredentials;
 use crate::{State, crypto};
 
@@ -55,11 +59,17 @@ pub struct Profile {
     pub image_url: Option<String>,
 }
 
-pub async fn credentials(
+/// The credentials a sign-in uses, and where the provider sends people back.
+pub struct Connection {
+    pub credentials: ProviderCredentials,
+    pub redirect_uri: String,
+}
+
+pub async fn connection(
     state: &State,
     app: &App,
     provider: Provider,
-) -> anyhow::Result<Option<ProviderCredentials>> {
+) -> anyhow::Result<Option<Connection>> {
     let row: Option<(String, Vec<u8>)> = sqlx::query_as(
         "SELECT client_id, client_secret_enc FROM app_oauth_providers WHERE app_id = $1 AND provider = $2",
     )
@@ -69,15 +79,38 @@ pub async fn credentials(
     .await?;
     if let Some((client_id, sealed)) = row {
         let secret = crypto::decrypt(&state.config.encryption_key, &sealed)?;
-        return Ok(Some(ProviderCredentials {
-            client_id,
-            client_secret: String::from_utf8(secret)?,
+        return Ok(Some(Connection {
+            credentials: ProviderCredentials {
+                client_id,
+                client_secret: String::from_utf8(secret)?,
+            },
+            redirect_uri: own_callback(state, &app.slug, provider),
         }));
     }
-    Ok(match provider {
-        Provider::Google => state.config.dev_google.clone(),
-        Provider::GitHub => state.config.dev_github.clone(),
-    })
+    Ok(
+        shared(state, app.environment, provider).map(|credentials| Connection {
+            credentials: credentials.clone(),
+            redirect_uri: shared_callback(state, provider),
+        }),
+    )
+}
+
+/// What a developer lists at the provider for their own credentials.
+pub fn own_callback(state: &State, slug: &str, provider: Provider) -> String {
+    format!(
+        "{}/oauth/{}/callback",
+        state.config.app_origin(slug),
+        provider.as_str()
+    )
+}
+
+/// What we list at the provider for ours, once, for every app.
+fn shared_callback(state: &State, provider: Provider) -> String {
+    format!(
+        "{}/shared/{}/callback",
+        state.config.shared_origin,
+        provider.as_str()
+    )
 }
 
 pub fn authorize_url(
@@ -223,6 +256,56 @@ pub async fn profile(
             })
         }
     }
+}
+
+/// Multivrs's own credentials for a provider, which only development
+/// environments may use: people would see our name, not the app's.
+pub fn shared(
+    state: &State,
+    environment: Environment,
+    provider: Provider,
+) -> Option<&ProviderCredentials> {
+    if environment != Environment::Development {
+        return None;
+    }
+    match provider {
+        Provider::Google => state.config.dev_google.as_ref(),
+        Provider::GitHub => state.config.dev_github.as_ref(),
+    }
+}
+
+/// The client id an app set for itself, if it did.
+pub async fn own_client_id(
+    state: &State,
+    app_id: &str,
+    provider: Provider,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT client_id FROM app_oauth_providers WHERE app_id = $1 AND provider = $2",
+    )
+    .bind(app_id)
+    .bind(provider.as_str())
+    .fetch_optional(&state.db)
+    .await
+}
+
+/// Whose credentials a provider would use: "own", "shared" or "none".
+pub async fn source(
+    state: &State,
+    app_id: Option<&str>,
+    environment: Environment,
+    provider: Provider,
+) -> sqlx::Result<&'static str> {
+    if let Some(app_id) = app_id
+        && own_client_id(state, app_id, provider).await?.is_some()
+    {
+        return Ok("own");
+    }
+    Ok(if shared(state, environment, provider).is_some() {
+        "shared"
+    } else {
+        "none"
+    })
 }
 
 pub async fn save_credentials(

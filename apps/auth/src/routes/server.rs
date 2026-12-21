@@ -61,21 +61,15 @@ async fn list_users(
 ) -> ApiResult<Json<Value>> {
     let limit = params.limit.unwrap_or(50).clamp(1, 500);
     let offset = params.offset.unwrap_or(0).max(0);
-    let email = params.email.filter(|email| !email.trim().is_empty());
-    let rows: Vec<User> = sqlx::query_as(&format!(
-        "SELECT {USER_COLUMNS} FROM users WHERE app_id = $1 AND ($2::text IS NULL OR lower(email) LIKE '%' || lower($2) || '%') \
-         ORDER BY created_at DESC LIMIT $3 OFFSET $4"
-    ))
-    .bind(&app.id)
-    .bind(email.as_deref().map(|e| e.replace('%', "\\%").replace('_', "\\_")))
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(&state.db)
+    let (rows, total) = users::search(
+        &state.db,
+        &app.id,
+        params.email.as_deref(),
+        Default::default(),
+        limit,
+        offset,
+    )
     .await?;
-    let (total,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE app_id = $1")
-        .bind(&app.id)
-        .fetch_one(&state.db)
-        .await?;
     Ok(Json(json!({ "data": rows, "total": total })))
 }
 
@@ -95,6 +89,7 @@ async fn get_user(
 
 #[derive(Deserialize)]
 struct UpdateUser {
+    username: Option<String>,
     name: Option<Option<String>>,
     image_url: Option<Option<String>>,
     public_metadata: Option<Value>,
@@ -128,6 +123,16 @@ async fn update_user(
     let public = metadata(body.public_metadata)?;
     let private = metadata(body.private_metadata)?;
     let unsafe_ = metadata(body.unsafe_metadata)?;
+    if let Some(username) = &body.username {
+        let username = users::normalize_username(username)
+            .map_err(|reason| ApiError::BadRequest("invalid_username", reason.into()))?;
+        if !users::set_username(&state.db, &app.id, &id, &username).await? {
+            return Err(ApiError::BadRequest(
+                "username_taken",
+                "That username is taken.".into(),
+            ));
+        }
+    }
     let user: User = sqlx::query_as(&format!(
         "UPDATE users SET name = $3, image_url = $4, public_metadata = $5, private_metadata = $6, unsafe_metadata = $7, \
          updated_at = now() WHERE app_id = $1 AND id = $2 RETURNING {USER_COLUMNS}"

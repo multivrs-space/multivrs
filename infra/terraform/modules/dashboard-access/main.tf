@@ -1,5 +1,5 @@
-# The dashboard's identity in this account: list and download dumps, start
-# restores, and read Postgres logs. Its access key is created by hand and kept
+# The dashboard's identity in this account: list and download dumps, remove
+# the data kept for paused databases, start jobs, and read Postgres logs. Its access key is created by hand and kept
 # only in the dashboard's environment, never in Terraform state.
 
 variable "name" {
@@ -50,6 +50,11 @@ data "aws_iam_policy_document" "dashboard" {
     sid       = "ReadDumps"
     actions   = ["s3:GetObject"]
     resources = ["${var.backup_bucket_arn}/*"]
+  }
+  statement {
+    sid       = "ForgetPausedDatabases"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${var.backup_bucket_arn}/paused/*"]
   }
   statement {
     sid       = "DecryptDumps"

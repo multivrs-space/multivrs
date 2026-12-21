@@ -22,6 +22,7 @@ const nextConfig: NextConfig = {
     "@multivrs/error-utils",
     "@multivrs/frameworks",
     "@multivrs/fs-detectors",
+    "@multivrs/realtime",
   ],
 };
 

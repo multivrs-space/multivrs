@@ -408,39 +408,19 @@ export async function getContentPlatform(
   projectId: string,
 ): Promise<ContentPlatformData> {
   const project = await getProject(userId, projectId);
-  const [
-    settings,
-    redirects,
-    edgeConfig,
-    microfrontends,
-    blobs,
-    targetProjects,
-  ] = await Promise.all([
-    getContentSettings(userId, projectId),
-    listBulkRedirects(userId, projectId),
-    listEdgeConfigEntries(userId, projectId),
-    listMicrofrontends(userId, projectId),
-    prisma.projectBlob.findMany({
-      where: { projectId },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    }),
-    prisma.project.findMany({
-      where: { ownerId: userId, id: { not: project.id } },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
-    }),
-  ]);
+  const [settings, redirects, edgeConfig, microfrontends, targetProjects] =
+    await Promise.all([
+      getContentSettings(userId, projectId),
+      listBulkRedirects(userId, projectId),
+      listEdgeConfigEntries(userId, projectId),
+      listMicrofrontends(userId, projectId),
+      prisma.project.findMany({
+        where: { ownerId: userId, id: { not: project.id } },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      }),
+    ]);
   return {
-    blobs: blobs.map((row) => ({
-      contentType: row.contentType,
-      createdAt: row.createdAt.toISOString(),
-      id: row.id,
-      pathname: row.pathname,
-      size: Number(row.size),
-      status: row.status as "pending" | "ready" | "failed",
-      visibility: row.visibility as "public" | "private",
-    })),
     edgeConfig,
     microfrontends,
     redirects,

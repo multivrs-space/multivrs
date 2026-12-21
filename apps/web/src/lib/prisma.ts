@@ -7,7 +7,7 @@
 
 import "server-only";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
+import { type Prisma, PrismaClient } from "@prisma/client";
 import { Pool } from "pg";
 
 /**
@@ -56,10 +56,13 @@ function createPrismaClient(databaseUrl: string): PrismaClient {
 
   const adapter = new PrismaPg(pool);
 
-  return new PrismaClient({
+  const options: Prisma.PrismaClientOptions = {
     adapter,
     log: ["error"],
-  });
+    // Only Realtime asks for it, by name. No other page should depend on it.
+    omit: { project: { realtimeBlockedUntil: true } },
+  };
+  return new PrismaClient(options);
 }
 
 /**

@@ -1,4 +1,7 @@
-use crate::apps::{AppSettings, SignUpMode};
+use sqlx::PgPool;
+
+use crate::apps::{App, AppSettings, DEVELOPMENT_USERS, SignUpMode};
+use crate::invitations;
 
 /// Short list of throwaway-inbox domains; extended over time.
 const DISPOSABLE_DOMAINS: &[&str] = &[
@@ -54,8 +57,8 @@ fn listed(list: &[String], email: &str) -> bool {
     })
 }
 
-/// Why an address may not sign up, if it may not.
-pub fn sign_up_refusal(settings: &AppSettings, email: &str) -> Option<&'static str> {
+/// Why an address may never sign up, however the app lets people in.
+pub fn blocked(settings: &AppSettings, email: &str) -> Option<&'static str> {
     let rules = &settings.restrictions;
     if listed(&rules.blocklist, email) {
         return Some("This email address can't be used to sign up.");
@@ -63,10 +66,38 @@ pub fn sign_up_refusal(settings: &AppSettings, email: &str) -> Option<&'static s
     if rules.block_disposable_emails && DISPOSABLE_DOMAINS.contains(&domain(email)) {
         return Some("Use a permanent email address, not a temporary one.");
     }
-    if rules.mode == SignUpMode::Restricted && !listed(&rules.allowlist, email) {
-        return Some("Sign-ups are invitation-only for this app.");
-    }
     None
+}
+
+/// Whether the settings alone let an address in, without an invitation.
+fn open_to(settings: &AppSettings, email: &str) -> bool {
+    let rules = &settings.restrictions;
+    rules.mode == SignUpMode::Public || listed(&rules.allowlist, email)
+}
+
+/// Why an address may not sign up now, if it may not.
+pub async fn refusal(db: &PgPool, app: &App, email: &str) -> sqlx::Result<Option<&'static str>> {
+    if let Some(reason) = blocked(&app.settings, email) {
+        return Ok(Some(reason));
+    }
+    if app.is_development() {
+        let people: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE app_id = $1")
+            .bind(&app.id)
+            .fetch_one(db)
+            .await?;
+        if people >= DEVELOPMENT_USERS {
+            return Ok(Some(
+                "This is the app's development version, and it's full. Use the live one instead.",
+            ));
+        }
+    }
+    if open_to(&app.settings, email) || invitations::is_invited(db, &app.id, email).await? {
+        return Ok(None);
+    }
+    Ok(Some(match app.settings.restrictions.mode {
+        SignUpMode::Waitlist => "Sign-ups aren't open yet. Join the waitlist to be let in.",
+        _ => "Sign-ups are invitation-only for this app.",
+    }))
 }
 
 /// Length rules, then an optional breach lookup that sends only the first
@@ -183,8 +214,9 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.restrictions.mode = SignUpMode::Restricted;
         settings.restrictions.allowlist = vec!["@team.dev".into()];
-        assert!(sign_up_refusal(&settings, "a@team.dev").is_none());
-        assert!(sign_up_refusal(&settings, "a@other.dev").is_some());
-        assert!(sign_up_refusal(&AppSettings::default(), "x@mailinator.com").is_some());
+        assert!(open_to(&settings, "a@team.dev"));
+        assert!(!open_to(&settings, "a@other.dev"));
+        assert!(open_to(&AppSettings::default(), "a@other.dev"));
+        assert!(blocked(&AppSettings::default(), "x@mailinator.com").is_some());
     }
 }

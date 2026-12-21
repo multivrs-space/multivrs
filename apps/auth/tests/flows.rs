@@ -795,3 +795,432 @@ async fn account_page_changes_password_and_unlinks_safely() {
         "/sign-in"
     );
 }
+
+#[tokio::test]
+async fn dashboard_manages_users_without_crossing_apps() {
+    use reqwest::Method;
+    let h = Harness::start().await;
+    let app = h.create_app(default_settings()).await;
+    let other = h.create_app(default_settings()).await;
+    let pat = email("pat_x");
+    let browser = h.browser(&app);
+    browser.register(&h.inbox, &pat, PASSWORD).await;
+    browser.sign_in(&pat, "not-the-password").await;
+
+    let users = format!("/apps/{}/users", app.id);
+    // `_` matches itself, not any character.
+    let (_, found) = h
+        .call_admin(Method::GET, &format!("{users}?query=PAT_X"), None)
+        .await;
+    assert_eq!(found["total"], 1);
+    let (_, none) = h
+        .call_admin(Method::GET, &format!("{users}?query=pat%25x"), None)
+        .await;
+    assert_eq!(none["total"], 0);
+    let user_id = found["data"][0]["id"].as_str().unwrap().to_string();
+
+    let user = format!("{users}/{user_id}");
+    let foreign = format!("/apps/{}/users/{user_id}", other.id);
+    assert_eq!(h.call_admin(Method::GET, &foreign, None).await.0, 404);
+    assert_eq!(h.call_admin(Method::DELETE, &foreign, None).await.0, 404);
+    let ban = json!({ "banned": true });
+    let foreign_ban = h
+        .call_admin(Method::PUT, &format!("{foreign}/banned"), Some(ban.clone()))
+        .await;
+    assert_eq!(foreign_ban.0, 404);
+
+    let (_, detail) = h.call_admin(Method::GET, &user, None).await;
+    assert_eq!(detail["sessions"].as_array().unwrap().len(), 1);
+    assert!(!detail.to_string().contains("argon2"), "no hashes leave");
+
+    // A ban signs them out and keeps them out; lifting it lets them back in.
+    assert_eq!(browser.get("/account").await.path(), "/account");
+    let banned = h
+        .call_admin(Method::PUT, &format!("{user}/banned"), Some(ban))
+        .await;
+    assert_eq!(banned.0, 204);
+    assert_eq!(browser.get("/account").await.path(), "/sign-in");
+    assert_ne!(browser.sign_in(&pat, PASSWORD).await.path(), "/account");
+    h.call_admin(
+        Method::PUT,
+        &format!("{user}/banned"),
+        Some(json!({ "banned": false })),
+    )
+    .await;
+    assert_eq!(browser.sign_in(&pat, PASSWORD).await.path(), "/account");
+
+    let (_, out) = h
+        .call_admin(Method::POST, &format!("{user}/sign-out"), None)
+        .await;
+    assert_eq!(out["revoked"], 1);
+    assert_eq!(browser.get("/account").await.path(), "/sign-in");
+
+    let (_, overview) = h
+        .call_admin(Method::GET, &format!("/apps/{}/overview", app.id), None)
+        .await;
+    assert_eq!(overview["users"]["total"], 1);
+    let days = overview["periods"].as_array().unwrap();
+    assert_eq!(days.len(), 30);
+    assert_eq!(days[29]["sign_ups"], 1);
+    assert_eq!(days[29]["sign_ins"], 2);
+    assert!(days[29]["failures"].as_i64().unwrap() >= 1);
+
+    // Dashboard actions are logged with who did them, page by page.
+    let logs = format!("/apps/{}/logs", app.id);
+    let (_, page) = h
+        .call_admin(Method::GET, &format!("{logs}?kind=dashboard&limit=2"), None)
+        .await;
+    assert_eq!(page["data"][0]["action"], "session.revoked_all");
+    assert_eq!(page["data"][0]["data"]["actor"], "person_1");
+    assert_eq!(page["data"][0]["email"], pat);
+    let next = page["next"].as_i64().unwrap();
+    let (_, older) = h
+        .call_admin(
+            Method::GET,
+            &format!("{logs}?kind=dashboard&before={next}"),
+            None,
+        )
+        .await;
+    assert_eq!(older["data"][0]["action"], "user.banned");
+    assert!(older["next"].is_null());
+    let (_, failures) = h
+        .call_admin(Method::GET, &format!("{logs}?kind=failures"), None)
+        .await;
+    assert!(
+        failures["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["action"] == "sign_in.failed")
+    );
+    let (_, theirs) = h
+        .call_admin(Method::GET, &format!("/apps/{}/logs", other.id), None)
+        .await;
+    assert_eq!(
+        theirs["data"].as_array().unwrap().len(),
+        4,
+        "only setting it up: created, two providers, settings"
+    );
+
+    assert_eq!(h.call_admin(Method::DELETE, &user, None).await.0, 204);
+    assert_eq!(h.call_admin(Method::GET, &user, None).await.0, 404);
+}
+
+#[tokio::test]
+async fn dashboard_manages_apps_and_merges_settings() {
+    use reqwest::Method;
+    let h = Harness::start().await;
+    let app = h.create_app(default_settings()).await;
+    let path = format!("/apps/{}", app.id);
+
+    // Two cards saved at once both stick, and the rest is untouched.
+    let settings = format!("{path}/settings");
+    let (a, b) = tokio::join!(
+        h.call_admin(
+            Method::PATCH,
+            &settings,
+            Some(json!({ "branding": { "primary_color": "#0f766e" } })),
+        ),
+        h.call_admin(
+            Method::PATCH,
+            &settings,
+            Some(json!({ "methods": { "github": false } })),
+        )
+    );
+    assert_eq!((a.0, b.0), (200, 200));
+    let (_, got) = h.call_admin(Method::GET, &path, None).await;
+    let saved = &got["app"]["settings"];
+    assert_eq!(saved["branding"]["primary_color"], "#0f766e");
+    assert_eq!(saved["methods"]["github"], false);
+    assert_eq!(saved["methods"]["google"], true);
+    assert_eq!(saved["allowed_redirect_urls"][0], REDIRECT);
+    assert_eq!(got["providers"]["google"]["client_id"], "own-client");
+
+    for (patch, code) in [
+        (
+            json!({ "methods": { "password": false, "email_code": false, "google": false } }),
+            "no_methods",
+        ),
+        (
+            json!({ "allowed_redirect_urls": ["http://evil.test/cb"] }),
+            "invalid_redirect_url",
+        ),
+        (
+            json!({ "session": { "max_days": "ten" } }),
+            "invalid_settings",
+        ),
+    ] {
+        let (status, body) = h.call_admin(Method::PATCH, &settings, Some(patch)).await;
+        assert_eq!(status, 400);
+        assert_eq!(body["error"]["code"], code);
+    }
+
+    // Own credentials are listed by client id only, never the secret.
+    let provider = format!("{path}/providers/google");
+    let saved = h
+        .call_admin(
+            Method::PUT,
+            &provider,
+            Some(json!({ "client_id": "mine", "client_secret": "hush-hush" })),
+        )
+        .await;
+    assert_eq!(saved.0, 204);
+    let (_, got) = h.call_admin(Method::GET, &path, None).await;
+    assert_eq!(got["providers"]["google"]["source"], "own");
+    assert_eq!(got["providers"]["google"]["client_id"], "mine");
+    assert!(!got.to_string().contains("hush-hush"));
+    h.call_admin(Method::DELETE, &provider, None).await;
+
+    // A new key works beside the old one until the old one is revoked.
+    let (_, key) = h
+        .call_admin(Method::POST, &format!("{path}/keys/secret"), None)
+        .await;
+    let (_, keys) = h
+        .call_admin(Method::GET, &format!("{path}/keys"), None)
+        .await;
+    let old = keys["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["kind"] == "secret")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    h.call_admin(Method::POST, &format!("{path}/keys/{old}/revoke"), None)
+        .await;
+    for (key, status) in [
+        (app.secret_key.as_str(), 401),
+        (key["secret_key"].as_str().unwrap(), 200),
+    ] {
+        let response = reqwest::Client::new()
+            .get(format!("http://{}/v1/users", h.addr))
+            .bearer_auth(key)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+
+    // Rename and link leave each other alone; deleting takes the address down.
+    h.call_admin(Method::PATCH, &path, Some(json!({ "project_id": "prj_1" })))
+        .await;
+    h.call_admin(Method::PATCH, &path, Some(json!({ "name": "Renamed" })))
+        .await;
+    let (_, list) = h
+        .call_admin(Method::GET, "/apps?owner=acct_test", None)
+        .await;
+    let row = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == app.id.as_str())
+        .unwrap();
+    assert_eq!(row["name"], "Renamed");
+    assert_eq!(row["project_id"], "prj_1");
+    let (_, strangers) = h.call_admin(Method::GET, "/apps?owner=acct", None).await;
+    assert_eq!(strangers["data"], json!([]));
+    assert_eq!(h.call_admin(Method::GET, "/apps", None).await.0, 400);
+
+    assert_eq!(h.call_admin(Method::DELETE, &path, None).await.0, 204);
+    assert_eq!(h.browser(&app).get("/sign-in").await.status, 404);
+
+    let taken = h
+        .call_admin(
+            Method::POST,
+            "/apps",
+            Some(json!({ "name": "x", "slug": "multivrs", "owner_account": "a" })),
+        )
+        .await;
+    assert_eq!(taken.1["error"]["code"], "invalid_slug");
+}
+
+/// Ask to move the signed-in account to `new`.
+async fn ask_to_change_email(
+    browser: &support::Browser,
+    new: &str,
+    password: Option<&str>,
+) -> support::Page {
+    let page = browser.get("/account").await;
+    let csrf = page.csrf();
+    let mut form = vec![("csrf", csrf.as_str()), ("email", new)];
+    if let Some(password) = password {
+        form.push(("current_password", password));
+    }
+    browser.post("/account/email", &form).await
+}
+
+async fn enter_change_code(browser: &support::Browser, new: &str, code: &str) -> support::Page {
+    let csrf = browser.get("/account").await.csrf();
+    browser
+        .post(
+            "/account/email/verify",
+            &[("csrf", &csrf), ("email", new), ("code", code)],
+        )
+        .await
+}
+
+#[tokio::test]
+async fn changing_email_needs_the_password_and_a_code_from_the_new_address() {
+    let h = Harness::start().await;
+    let app = h.create_app(default_settings()).await;
+    let (old, new) = (email("old"), email("new"));
+    let laptop = h.browser(&app);
+    laptop.register(&h.inbox, &old, PASSWORD).await;
+    let phone = h.browser(&app);
+    assert_eq!(phone.sign_in(&old, PASSWORD).await.path(), "/account");
+
+    let refused = ask_to_change_email(&laptop, &new, Some("nope")).await;
+    assert!(refused.body.contains("current password is incorrect"));
+    let refused = ask_to_change_email(&laptop, &new, None).await;
+    assert!(refused.body.contains("current password is incorrect"));
+    let same = ask_to_change_email(&laptop, &old, Some(PASSWORD)).await;
+    assert!(same.body.contains("already your email address"));
+    let disposable = ask_to_change_email(&laptop, "pat@mailinator.com", Some(PASSWORD)).await;
+    assert!(
+        disposable.body.contains("accept that email address"),
+        "{}",
+        disposable.body
+    );
+    assert!(h.inbox.to(&new).is_empty(), "no code before the password");
+
+    // Asking changes nothing until the code comes back.
+    let asked = ask_to_change_email(&laptop, &new, Some(PASSWORD)).await;
+    assert_eq!(asked.path(), "/account/email");
+    assert!(asked.body.contains(&new));
+    assert!(laptop.get("/account").await.body.contains(&old));
+    let code = h.inbox.code(&new, "email change").await;
+
+    // The code is only good for the person who asked.
+    let stranger = h.browser(&app);
+    stranger
+        .register(&h.inbox, &email("stranger"), PASSWORD)
+        .await;
+    let stolen = enter_change_code(&stranger, &new, &code).await;
+    assert!(stolen.body.contains("expired"), "{}", stolen.body);
+
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    let missed = enter_change_code(&laptop, &new, wrong).await;
+    assert!(missed.body.contains("incorrect"), "{}", missed.body);
+    let done = enter_change_code(&laptop, &new, &code).await;
+    assert_eq!(done.path(), "/account");
+    assert!(done.body.contains("Email changed") && done.body.contains(&new));
+    assert!(!done.body.contains(&old));
+
+    // Other devices are out, the old address is told, and only the new one works.
+    assert_eq!(phone.get("/account").await.path(), "/sign-in");
+    assert!(
+        h.inbox
+            .to(&old)
+            .iter()
+            .any(|m| m.subject().contains("was changed"))
+    );
+    let before = phone.sign_in(&old, PASSWORD).await;
+    assert!(before.body.contains("Email or password is incorrect."));
+    assert_eq!(phone.sign_in(&new, PASSWORD).await.path(), "/account");
+    let again = enter_change_code(&laptop, &new, &code).await;
+    assert!(again.body.contains("expired"), "a code works once");
+}
+
+#[tokio::test]
+async fn changing_to_a_taken_address_looks_the_same_and_tells_its_owner() {
+    let h = Harness::start().await;
+    let app = h.create_app(default_settings()).await;
+    let (pat, sam, free) = (email("pat"), email("sam"), email("free"));
+    h.browser(&app).register(&h.inbox, &sam, PASSWORD).await;
+    let browser = h.browser(&app);
+    browser.register(&h.inbox, &pat, PASSWORD).await;
+
+    let taken = ask_to_change_email(&browser, &sam, Some(PASSWORD)).await;
+    let open = ask_to_change_email(&browser, &free, Some(PASSWORD)).await;
+    let blank = |page: &support::Page, address: &str| {
+        page.body
+            .replace(address, "ADDRESS")
+            .replace(&address.replace('@', "&#64;"), "ADDRESS")
+    };
+    assert_eq!(taken.path(), open.path());
+    assert_eq!(blank(&taken, &sam), blank(&open, &free));
+    let mail = h.inbox.to(&sam);
+    assert!(
+        mail.iter()
+            .any(|m| m.subject().contains("already has a Demo account"))
+    );
+    assert!(!mail.iter().any(|m| m.subject().contains("email change")));
+
+    // A wrong guess reads the same too, and nothing moved.
+    for address in [&sam, &free] {
+        let guess = enter_change_code(&browser, address, "123456").await;
+        assert!(guess.body.contains("incorrect"), "{}", guess.body);
+    }
+    assert!(browser.get("/account").await.body.contains(&pat));
+
+    // Sending another code needs a change that was started properly.
+    let csrf = browser.get("/account").await.csrf();
+    let other = email("other");
+    let cold = browser
+        .post(
+            "/account/email/resend",
+            &[("csrf", &csrf), ("email", &other)],
+        )
+        .await;
+    assert!(cold.body.contains("Start the email change again"));
+    assert!(h.inbox.to(&other).is_empty());
+}
+
+#[tokio::test]
+async fn without_a_password_lasting_changes_need_a_recent_sign_in() {
+    let h = Harness::start().await;
+    let app = h.create_app(default_settings()).await;
+    let (pat, new) = (email("pat"), email("new"));
+    let browser = h.browser(&app);
+    browser.sign_in_with_code(&h.inbox, &pat).await;
+
+    let db = sqlx::PgPool::connect(&std::env::var("AUTH_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE sessions SET created_at = now() - interval '1 hour' WHERE app_id = $1")
+        .bind(&app.id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let page = browser.get("/account").await;
+    assert!(
+        page.body
+            .contains("sign in again before you change your email")
+    );
+    assert!(
+        page.body
+            .contains("sign in again before you set a password")
+    );
+    let refused = ask_to_change_email(&browser, &new, None).await;
+    assert_eq!(refused.path(), "/sign-in");
+    assert!(refused.body.contains("Sign in again to change your email."));
+    let refused = browser
+        .post(
+            "/account/password",
+            &[("csrf", &page.csrf()), ("new_password", PASSWORD)],
+        )
+        .await;
+    assert_eq!(refused.path(), "/sign-in");
+    let refused = browser
+        .get("/oauth/github/start?link=1&return_to=/account")
+        .await;
+    assert_eq!(refused.path(), "/sign-in");
+    assert!(h.inbox.to(&new).is_empty());
+
+    // Sign-in codes have a short cooldown; move past it.
+    sqlx::query(
+        "UPDATE verifications SET created_at = now() - interval '1 minute' WHERE app_id = $1",
+    )
+    .bind(&app.id)
+    .execute(&db)
+    .await
+    .unwrap();
+    browser.sign_in_with_code(&h.inbox, &pat).await;
+    let asked = ask_to_change_email(&browser, &new, None).await;
+    assert_eq!(asked.path(), "/account/email", "{}", asked.body);
+    let code = h.inbox.code(&new, "email change").await;
+    let done = enter_change_code(&browser, &new, &code).await;
+    assert!(done.body.contains("Email changed"), "{}", done.body);
+}

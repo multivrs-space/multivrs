@@ -6,6 +6,153 @@
   const ready = (fn) =>
     document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn) : fn();
 
+  // Passkeys. The server deals in base64url, browsers in bytes.
+  const toBytes = (text) =>
+    Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const toText = (buffer) =>
+    btoa(String.fromCharCode(...new Uint8Array(buffer)))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+
+  const post = async (path, body) => {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(answer.error || "Something went wrong. Try again.");
+    return answer;
+  };
+
+  // People close the browser's own prompt all the time; that isn't an error.
+  const dismissed = (error) => error.name === "NotAllowedError" || error.name === "AbortError";
+
+  const showError = (root, message) => {
+    const banner = root.querySelector(".banner.error");
+    banner.querySelector("span").textContent = message || "";
+    banner.hidden = !message;
+  };
+
+  const busy = (button, on) => {
+    button.classList.toggle("is-loading", on);
+    button.disabled = on;
+  };
+
+  const signInWithPasskey = async (root, how) => {
+    const { csrf, returnTo } = root.dataset;
+    const { token, options } = await post("/passkeys/sign-in/start", { csrf });
+    const publicKey = { ...options.publicKey, challenge: toBytes(options.publicKey.challenge) };
+    publicKey.allowCredentials = (publicKey.allowCredentials || []).map((c) => ({ ...c, id: toBytes(c.id) }));
+    const found = await navigator.credentials.get({ publicKey, ...how });
+    const { response } = found;
+    const { redirect } = await post("/passkeys/sign-in/finish", {
+      csrf,
+      token,
+      return_to: returnTo,
+      credential: {
+        id: found.id,
+        rawId: toText(found.rawId),
+        type: found.type,
+        response: {
+          authenticatorData: toText(response.authenticatorData),
+          clientDataJSON: toText(response.clientDataJSON),
+          signature: toText(response.signature),
+          userHandle: response.userHandle ? toText(response.userHandle) : null,
+        },
+      },
+    });
+    location.assign(redirect);
+  };
+
+  const addPasskey = async (form) => {
+    const csrf = form.elements.csrf.value;
+    const answer = await post("/account/passkeys/start", {
+      csrf,
+      current_password: form.elements.current_password?.value,
+    });
+    // Sent back to sign in, or told the password was wrong.
+    if (answer.redirect) return location.assign(answer.redirect);
+    const options = answer.options.publicKey;
+    const made = await navigator.credentials.create({
+      publicKey: {
+        ...options,
+        challenge: toBytes(options.challenge),
+        user: { ...options.user, id: toBytes(options.user.id) },
+        excludeCredentials: (options.excludeCredentials || []).map((c) => ({ ...c, id: toBytes(c.id) })),
+      },
+    });
+    const { redirect } = await post("/account/passkeys/finish", {
+      csrf,
+      token: answer.token,
+      credential: {
+        id: made.id,
+        rawId: toText(made.rawId),
+        type: made.type,
+        response: {
+          attestationObject: toText(made.response.attestationObject),
+          clientDataJSON: toText(made.response.clientDataJSON),
+        },
+      },
+    });
+    location.assign(redirect);
+  };
+
+  const passkeys = () => {
+    const supported = Boolean(window.PublicKeyCredential && navigator.credentials);
+    for (const form of document.querySelectorAll("form[data-passkey-add]")) {
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = form.querySelector("[type=submit]");
+        showError(form);
+        busy(button, true);
+        try {
+          if (!supported) throw new Error("This browser doesn't support passkeys.");
+          await addPasskey(form);
+        } catch (error) {
+          busy(button, false);
+          delete form.dataset.busy;
+          if (error.name === "InvalidStateError") {
+            showError(form, "This device already has a passkey for your account.");
+          } else if (!dismissed(error)) {
+            showError(form, error.message);
+          }
+        }
+      });
+    }
+
+    const root = document.querySelector("[data-passkey-sign-in]");
+    if (!root || !supported) return;
+    root.hidden = false;
+    const button = root.querySelector("button");
+    let waiting = new AbortController();
+    button.addEventListener("click", async () => {
+      // Only one request may be open: the prompt replaces the suggestion.
+      waiting.abort();
+      waiting = new AbortController();
+      showError(root);
+      busy(button, true);
+      try {
+        await signInWithPasskey(root, { signal: waiting.signal });
+      } catch (error) {
+        busy(button, false);
+        if (!dismissed(error)) showError(root, error.message);
+      }
+    });
+    // Where the browser can, suggest passkeys among the email suggestions.
+    if (document.querySelector("input[autocomplete~=webauthn]")) {
+      PublicKeyCredential.isConditionalMediationAvailable?.().then(async (available) => {
+        if (!available) return;
+        try {
+          await signInWithPasskey(root, { mediation: "conditional", signal: waiting.signal });
+        } catch (error) {
+          if (!dismissed(error)) showError(root, error.message);
+        }
+      });
+    }
+  };
+
   ready(() => {
     // Show or hide a password.
     for (const button of document.querySelectorAll("[data-reveal]")) {
@@ -128,6 +275,28 @@
       input.addEventListener("input", update);
       update();
     }
+
+    // Copy a key or a set of codes.
+    for (const button of document.querySelectorAll("[data-copy]")) {
+      const label = button.querySelector("span");
+      const original = label.textContent;
+      button.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(button.dataset.copy);
+          label.textContent = "Copied";
+        } catch {
+          label.textContent = "Couldn't copy";
+        }
+        setTimeout(() => {
+          label.textContent = original;
+        }, 1600);
+      });
+    }
+
+    // A link opened in the browser that asked for it goes straight through.
+    document.querySelector("form[data-at-once]")?.requestSubmit();
+
+    passkeys();
 
     // Opening a section puts the cursor in its first field.
     for (const fold of document.querySelectorAll("details.fold")) {

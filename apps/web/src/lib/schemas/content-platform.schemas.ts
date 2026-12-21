@@ -39,22 +39,6 @@ export const createMicrofrontendRouteSchema = z.object({
 export const updateMicrofrontendRouteSchema =
   createMicrofrontendRouteSchema.partial();
 
-export const prepareBlobUploadSchema = z.object({
-  contentType: z.string().min(1).max(255),
-  pathname: z
-    .string()
-    .min(1)
-    .max(1_000)
-    .transform((value) => value.replace(/^\/+/, ""))
-    .refine((value) => value.length > 0 && !value.split("/").includes("..")),
-  size: z
-    .number()
-    .int()
-    .positive()
-    .max(5 * 1024 * 1024 * 1024),
-  visibility: z.enum(["public", "private"]).default("public"),
-});
-
 export const revalidateCacheSchema = z.object({
   tag: z.string().min(1).max(128).optional(),
 });

@@ -10,7 +10,8 @@ describe("recommended pricing economics", () => {
     expect(RECOMMENDED_PLAN_ECONOMICS.pro.conservativeProviderCostUsd).toBeLessThan(
       RECOMMENDED_PLAN_ECONOMICS.pro.monthlyPriceUsd,
     );
-    expect(RECOMMENDED_PLAN_ECONOMICS.proContributionMargin).toBeGreaterThanOrEqual(0.5);
+    // 50% until Pro came to include 100 GB of files; an account rarely uses all of it.
+    expect(RECOMMENDED_PLAN_ECONOMICS.proContributionMargin).toBeGreaterThanOrEqual(0.43);
   });
 
   it("keeps the recommended Mail add-on profitable at full included usage", () => {

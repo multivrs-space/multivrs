@@ -1,9 +1,5 @@
 import "server-only";
-import {
-  ConflictError,
-  ForbiddenError,
-  NotFoundError,
-} from "@multivrs/error-utils";
+import { ConflictError, NotFoundError } from "@multivrs/error-utils";
 import type { ProjectDatabase } from "@prisma/client";
 import { after } from "next/server";
 import type { z } from "zod";
@@ -11,8 +7,8 @@ import { databaseLocationLabel } from "@/features/dashboard/constants/database-o
 import type {
   DashboardDatabase,
   DatabaseDetail,
-  DatabaseStorage,
 } from "@/features/dashboard/types/database.types";
+import { deleteArchives, jobsConfigured } from "@/lib/databases/jobs";
 import {
   connectionParts,
   connectionString,
@@ -26,16 +22,13 @@ import {
 } from "@/lib/databases/postgres-server";
 import {
   type DatabaseServer,
+  isFreeServer,
   serverById,
   serverFor,
+  serverPlace,
 } from "@/lib/databases/servers";
-import { hasAddOn, resourceLimit } from "@/lib/payments/billing-calculation";
 import { prisma } from "@/lib/prisma";
 import type { createDatabaseSchema } from "@/lib/schemas/database.schemas";
-import {
-  assertResourceAvailable,
-  resolveBillingEntitlements,
-} from "@/lib/services/billing-entitlement.service";
 import { accountOwnerIdForSlug } from "@/lib/services/dashboard-scope.service";
 import {
   decryptEnvironmentValue,
@@ -48,24 +41,28 @@ import {
   type ProjectAction,
 } from "@/lib/services/project.service";
 import { projectAccessWhere } from "@/lib/services/project-access";
+import { advanceOpened } from "@/lib/services/project-database-lifecycle.service";
+import {
+  assertDatabaseAllowed,
+  billingSubjectOf,
+  databaseEntitlements,
+  databasePlan,
+  planOf,
+  storageOf,
+} from "@/lib/services/project-database-plan.service";
 import { recordQueryRun } from "@/lib/services/project-database-queries.service";
 
 type CreateInput = z.infer<typeof createDatabaseSchema>;
 
-const PROJECT_SELECT = {
-  select: { id: true, name: true, slug: true, ownerId: true },
-};
+/** What the dashboard shows of a database besides its own columns. */
+export const DATABASE_INCLUDE = {
+  project: { select: { id: true, name: true, slug: true, ownerId: true } },
+  development: { select: { id: true } },
+} as const;
 export type DatabaseRow = ProjectDatabase & {
   project: { id: string; name: string; slug: string; ownerId: string } | null;
+  development: { id: string } | null;
 };
-
-/** What a database is billed under: its project, or its account. */
-export function billingSubjectOf(row: {
-  ownerId: string;
-  projectId: string | null;
-}) {
-  return { id: row.projectId, ownerId: row.ownerId };
-}
 
 /** Whether the viewer may do `action` in an account: its owner, or its team. */
 export async function canUseAccount(
@@ -83,11 +80,20 @@ export async function canUseAccount(
 type Row = DatabaseRow;
 
 function statusOf(row: ProjectDatabase): DashboardDatabase["status"] {
-  if (row.status === "error" || row.status === "restoring") return row.status;
+  if (row.moveToServerId) return "moving";
+  if (row.status === "archived") return "paused";
+  if (
+    row.status === "error" ||
+    row.status === "restoring" ||
+    row.status === "paused"
+  ) {
+    return row.status;
+  }
   return "ready";
 }
 
-function toDashboard(row: Row): DashboardDatabase {
+export function toDashboard(row: Row): DashboardDatabase {
+  const { location, version } = serverPlace(row.serverId);
   return {
     id: row.id,
     name: row.name,
@@ -97,14 +103,9 @@ function toDashboard(row: Row): DashboardDatabase {
     project: row.project
       ? { id: row.project.id, name: row.project.name, slug: row.project.slug }
       : null,
-    ...placeOf(row.serverId),
-  };
-}
-
-/** Location and version from a server id such as "iad1-pg17". */
-function placeOf(serverId: string) {
-  const [location = "", version = ""] = serverId.split("-pg");
-  return {
+    environment: row.productionId ? "development" : "production",
+    siblingId: row.productionId ?? row.development?.id ?? null,
+    plan: isFreeServer(row.serverId) ? "free" : "paid",
     location: databaseLocationLabel(location),
     postgresVersion: version,
   };
@@ -143,7 +144,7 @@ export async function findDatabase(
 ): Promise<Row> {
   const row = await prisma.projectDatabase.findUnique({
     where: { id: databaseId },
-    include: { project: PROJECT_SELECT },
+    include: DATABASE_INCLUDE,
   });
   // The same not-found for one the viewer can't reach.
   if (!row || !(await mayUseDatabase(userId, row, action))) {
@@ -154,80 +155,6 @@ export async function findDatabase(
 
 export async function canEditDatabase(userId: string, row: ProjectDatabase) {
   return mayUseDatabase(userId, row, "update");
-}
-
-/**
- * Databases come with the Database add-on, on Pro. Enterprise and
- * whitelisted accounts have it without buying it; Hobby can't have it.
- */
-export async function databaseAddOnActive(subject: {
-  id: string | null;
-  ownerId: string;
-}): Promise<boolean> {
-  const { context } = await resolveBillingEntitlements(
-    subject.ownerId,
-    subject.id,
-  );
-  return hasAddOn(context, "database");
-}
-
-export const DATABASE_ADD_ON_REQUIRED =
-  "Turn on the Multivrs Database add-on in Billing to create databases.";
-
-export async function assertDatabaseAddOn(subject: {
-  id: string | null;
-  ownerId: string;
-}) {
-  if (!(await databaseAddOnActive(subject))) {
-    throw new ForbiddenError(DATABASE_ADD_ON_REQUIRED);
-  }
-}
-
-/** Whether an account (by its URL slug) has the Database add-on. */
-export async function accountDatabaseAddOnActive(
-  username: string,
-): Promise<boolean> {
-  const ownerId = await accountOwnerIdForSlug(username);
-  if (!ownerId) return false;
-  // A project resolves to whoever pays for it, a person or a team.
-  const project = await prisma.project.findFirst({
-    where: { ownerId },
-    select: { id: true, ownerId: true },
-  });
-  if (project) return databaseAddOnActive(project);
-  const { context } = await resolveBillingEntitlements(ownerId);
-  return hasAddOn(context, "database");
-}
-
-/** The most one database may hold on its plan, or null for no limit. */
-export async function databaseStorageLimitBytes(subject: {
-  id: string | null;
-  ownerId: string;
-}): Promise<number | null> {
-  const entitlements = await resolveBillingEntitlements(
-    subject.ownerId,
-    subject.id,
-  );
-  const megabytes = resourceLimit(entitlements.context, "database_storage_mb");
-  return megabytes === null ? null : megabytes * 1024 * 1024;
-}
-
-export async function storageOf(
-  row: Row,
-  liveBytes?: number | null,
-): Promise<DatabaseStorage> {
-  const measured = row.sizeBytes === null ? null : Number(row.sizeBytes);
-  return {
-    usedBytes: liveBytes ?? measured,
-    limitBytes: await databaseStorageLimitBytes(billingSubjectOf(row)),
-    readOnly: row.readOnlyReason !== null,
-    readOnlyReason:
-      row.readOnlyReason === null
-        ? null
-        : row.readOnlyReason === "add_on_off"
-          ? "add_on"
-          : "storage",
-  };
 }
 
 /**
@@ -251,10 +178,14 @@ export async function dashboardDatabases(
   const ownAccount =
     !projectSlug && (await canUseAccount(userId, ownerId, "read"));
   const rows = await prisma.projectDatabase.findMany({
-    where: ownAccount
-      ? { OR: [inProjects, { ownerId, projectId: null }] }
-      : inProjects,
-    include: { project: PROJECT_SELECT },
+    where: {
+      // Development is reached from its Production one.
+      productionId: null,
+      ...(ownAccount
+        ? { OR: [inProjects, { ownerId, projectId: null }] }
+        : inProjects),
+    },
+    include: DATABASE_INCLUDE,
     orderBy: { createdAt: "desc" },
   });
   return rows.map(toDashboard);
@@ -282,17 +213,16 @@ export async function createProjectDatabase(
     throw new NotFoundError("Account not found");
   }
   const subject = { id: project?.id ?? null, ownerId };
-  await assertDatabaseAddOn(subject);
+  const plan = await databasePlan(subject);
   const environmentKey = project ? (input.environmentKey ?? null) : null;
   const scope = project
     ? { projectId: project.id }
     : { ownerId, projectId: null };
-  const [taken, count, keyTaken] = await Promise.all([
+  const [taken, keyTaken] = await Promise.all([
     prisma.projectDatabase.findFirst({
       where: { ...scope, name: input.name },
       select: { id: true },
     }),
-    prisma.projectDatabase.count({ where: scope }),
     project && environmentKey
       ? prisma.environmentVariable.findUnique({
           where: {
@@ -309,12 +239,7 @@ export async function createProjectDatabase(
         : `You already have a database called ${input.name}`,
     );
   }
-  await assertResourceAvailable({
-    current: count,
-    projectId: project?.id ?? null,
-    resource: "databases",
-    userId: project ? userId : ownerId,
-  });
+  await assertDatabaseAllowed(subject, plan);
   if (project && keyTaken) {
     throw new ConflictError(
       `${project.name} already has a ${environmentKey} variable. Pick another name for it.`,
@@ -326,15 +251,32 @@ export async function createProjectDatabase(
     projectId: project?.id ?? null,
     name: input.name,
     environmentKey,
-    server: serverFor(input.location, input.postgresVersion),
+    server: serverFor(plan, input.location, input.postgresVersion),
   });
   const { login } = created;
   let row = created.row;
+  const development = input.development
+    ? await provisionDatabase({
+        ownerId,
+        projectId: row.projectId,
+        name: row.name,
+        environmentKey: null,
+        server: login.server,
+        productionId: row.id,
+      })
+        // The database works without it, and it can be added later.
+        .catch(() => null)
+    : null;
+  if (development) row = { ...row, development: { id: development.row.id } };
 
   if (project && environmentKey) {
     await saveEnvironmentVariable(userId, project.id, {
       key: environmentKey,
-      targets: ["development", "preview", "production"],
+      // Production's data stays off people's computers once there's a
+      // Development database to use there.
+      targets: development
+        ? ["preview", "production"]
+        : ["development", "preview", "production"],
       value: connectionString(login),
     }).catch(async () => {
       // The database works; only the variable is missing, so say so.
@@ -359,6 +301,8 @@ export async function provisionDatabase(input: {
   environmentKey: string | null;
   server: DatabaseServer;
   status?: "ready" | "restoring";
+  /** Set for the Development side of an existing database. */
+  productionId?: string;
 }): Promise<{ row: Row; login: DatabaseLogin }> {
   const login = newDatabaseLogin(input.server);
   await createServerDatabase(login);
@@ -377,8 +321,11 @@ export async function provisionDatabase(input: {
         authTag: password.authTag,
         environmentKey: input.environmentKey,
         status: input.status ?? "ready",
+        environment: input.productionId ? "development" : "production",
+        productionId: input.productionId ?? null,
+        lastActiveAt: new Date(),
       },
-      include: { project: PROJECT_SELECT },
+      include: DATABASE_INCLUDE,
     });
     return { row, login };
   } catch (error) {
@@ -392,10 +339,19 @@ export async function getDatabaseDetail(
   userId: string,
   databaseId: string,
 ): Promise<DatabaseDetail> {
-  const row = await findDatabase(userId, databaseId, "read");
-  const canEdit = await canEditDatabase(userId, row);
+  let row = await findDatabase(userId, databaseId, "read");
+  if (await advanceOpened(row)) {
+    row = await findDatabase(userId, databaseId, "read");
+  }
+  const [canEdit, entitlements] = await Promise.all([
+    canEditDatabase(userId, row),
+    databaseEntitlements(billingSubjectOf(row)),
+  ]);
   const login = loginOf(row);
-  const stats = await databaseStats(login).catch(() => null);
+  const stats =
+    statusOf(row) === "ready"
+      ? await databaseStats(login).catch(() => null)
+      : null;
   return {
     ...toDashboard(row),
     connection: {
@@ -403,8 +359,13 @@ export async function getDatabaseDetail(
       url: canEdit ? connectionString(login) : null,
     },
     stats,
-    storage: await storageOf(row, stats?.bytes),
+    storage: await storageOf(row, entitlements, stats?.bytes),
     canEdit,
+    canMove:
+      isFreeServer(row.serverId) &&
+      planOf(entitlements.context) === "paid" &&
+      jobsConfigured(login.server),
+    canCopyTables: jobsConfigured(login.server),
   };
 }
 
@@ -436,26 +397,38 @@ export async function queryDatabase(
 }
 
 /**
- * Remove the database from the server for good, and its environment variable
- * if that still holds this database's connection string.
+ * Remove the database from the server for good, with its Development side,
+ * and its environment variable if that still holds its connection string.
  */
 export async function deleteProjectDatabase(
   userId: string,
   databaseId: string,
 ) {
   const row = await findDatabase(userId, databaseId, "update");
-  const login = loginOf(row);
-  await dropServerDatabase(login);
-  await prisma.projectDatabase.delete({ where: { id: row.id } });
-  if (!row.environmentKey || !row.projectId) return;
+  const development = await prisma.projectDatabase.findUnique({
+    where: { productionId: row.id },
+  });
+  // Development first: if its server fails, nothing has been lost.
+  for (const side of development ? [development, row] : [row]) {
+    await dropServerDatabase(loginOf(side));
+    await deleteArchives(side.databaseName).catch(() => undefined);
+    await prisma.projectDatabase.delete({ where: { id: side.id } });
+  }
+  const variable = await savedVariable(row);
+  if (variable) {
+    await prisma.environmentVariable.delete({ where: { id: variable.id } });
+  }
+}
+
+/** The project variable that still connects as this database's login. */
+export async function savedVariable(row: ProjectDatabase) {
+  if (!row.environmentKey || !row.projectId) return null;
   const variable = await prisma.environmentVariable.findUnique({
     where: {
       projectId_key: { projectId: row.projectId, key: row.environmentKey },
     },
   });
-  if (!variable) return;
+  if (!variable) return null;
   const value = decryptEnvironmentValue(variable);
-  if (value === connectionString(login)) {
-    await prisma.environmentVariable.delete({ where: { id: variable.id } });
-  }
+  return value.startsWith(`postgresql://${row.roleName}:`) ? variable : null;
 }

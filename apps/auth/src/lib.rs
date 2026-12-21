@@ -4,6 +4,7 @@
 //! pages there; its servers get short-lived ES256 tokens through the OAuth
 //! 2.1 code flow with PKCE, and check them against the app's public keys.
 
+pub mod activity;
 pub mod apps;
 pub mod audit;
 pub mod config;
@@ -11,11 +12,14 @@ pub mod crypto;
 pub mod email;
 pub mod error;
 pub mod html;
+pub mod invitations;
 pub mod keys;
+pub mod passkeys;
 pub mod providers;
 pub mod ratelimit;
 pub mod restrictions;
 pub mod routes;
+pub mod second_factor;
 pub mod sessions;
 pub mod users;
 pub mod verify;
@@ -75,9 +79,15 @@ pub fn router(state: State) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .merge(routes::hosted::router())
+        .merge(routes::email_links::router())
+        .merge(routes::passkeys::router())
+        .merge(routes::waitlist::router())
+        .merge(routes::two_factor::router())
         .merge(routes::oidc::router())
         .merge(routes::server::router())
         .merge(routes::admin::router())
+        .merge(routes::admin_activity::router())
+        .merge(routes::admin_invitations::router())
         .merge(routes::assets::router())
         .layer(axum::middleware::map_response(security_headers))
         .layer(TraceLayer::new_for_http())
@@ -120,6 +130,41 @@ async fn security_headers(mut response: Response) -> Response {
     response
 }
 
+/// Clear out what has expired, so short-lived rows never pile up.
+pub async fn sweep(db: &PgPool) -> sqlx::Result<()> {
+    for table in [
+        "oauth_states",
+        "pending_sign_ins",
+        "passkey_challenges",
+        "verifications",
+    ] {
+        sqlx::query(&format!(
+            "DELETE FROM {table} WHERE expires_at < now() - interval '1 day'"
+        ))
+        .execute(db)
+        .await?;
+    }
+    // Long enough for a year of monthly charts and the month before. Sign-ups
+    // stay: the all-time totals count them.
+    sqlx::query(&format!(
+        "DELETE FROM audit_log WHERE at < now() - interval '{KEEP_ACTIVITY_DAYS} days' \
+         AND action <> 'user.created'"
+    ))
+    .execute(db)
+    .await?;
+    for table in ["user_days", "email_counts"] {
+        sqlx::query(&format!(
+            "DELETE FROM {table} WHERE day < current_date - {KEEP_ACTIVITY_DAYS}"
+        ))
+        .execute(db)
+        .await?;
+    }
+    Ok(())
+}
+
+/// How long the activity log and daily activity are kept.
+pub const KEEP_ACTIVITY_DAYS: i32 = 400;
+
 pub async fn serve(state: State, listener: tokio::net::TcpListener) -> std::io::Result<()> {
     axum::serve(
         listener,
@@ -139,20 +184,17 @@ impl FromRequestParts<State> for Client {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut Parts, state: &State) -> Result<Self, Self::Rejection> {
+        // A proxy adds to the end of a list, so the last entry is the one it
+        // saw itself; anything before that came from the visitor.
         let forwarded = state
             .config
-            .trust_proxy
-            .then(|| {
-                parts
-                    .headers
-                    .get("x-forwarded-for")?
-                    .to_str()
-                    .ok()?
-                    .split(',')
-                    .next()
-                    .map(|ip| ip.trim().to_string())
-            })
-            .flatten();
+            .client_ip_header
+            .as_deref()
+            .and_then(|name| parts.headers.get_all(name).iter().next_back())
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.rsplit(',').next())
+            .and_then(|ip| ip.trim().parse::<std::net::IpAddr>().ok())
+            .map(|ip| ip.to_string());
         let peer = parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
@@ -197,7 +239,7 @@ impl FromRequestParts<State> for HostApp {
             return Err(not_found());
         };
         match apps::by_slug(&state.db, &slug).await {
-            Ok(Some(app)) => Ok(Self(app)),
+            Ok(Some(app)) => Ok(Self(app.with_limits())),
             Ok(None) => Err(not_found()),
             Err(error) => {
                 tracing::error!(?error, "load app");

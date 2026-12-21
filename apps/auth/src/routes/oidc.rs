@@ -16,7 +16,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::apps::{self, App};
+use crate::apps::{self, App, TwoFactor};
 use crate::error::{ApiError, ApiResult};
 use crate::html::{self, q};
 use crate::ratelimit::MINUTE;
@@ -54,7 +54,7 @@ async fn discovery(AxState(state): AxState<State>, HostApp(app): HostApp) -> Jso
         "id_token_signing_alg_values_supported": ["ES256"],
         "scopes_supported": ["openid", "email", "profile"],
         "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
-        "claims_supported": ["sub", "sid", "email", "email_verified", "name", "picture"],
+        "claims_supported": ["sub", "sid", "email", "email_verified", "name", "picture", "preferred_username"],
     }))
 }
 
@@ -146,16 +146,15 @@ async fn authorize(
             return fail("server_error");
         }
     };
+    // Back here after signing in, without the prompt that forced it.
+    let resume = uri
+        .path_and_query()
+        .map(|value| value.as_str())
+        .unwrap_or("/oauth/authorize")
+        .replace("&prompt=login", "")
+        .replace("prompt=login&", "")
+        .replace("?prompt=login", "?");
     let Some((session, _user)) = session else {
-        // Back here after signing in, without the prompt that forced it.
-        let path_and_query = uri
-            .path_and_query()
-            .map(|value| value.as_str())
-            .unwrap_or("/oauth/authorize");
-        let resume = path_and_query
-            .replace("&prompt=login", "")
-            .replace("prompt=login&", "")
-            .replace("?prompt=login", "?");
         let screen = if params.screen_hint.as_deref() == Some("sign_up") {
             "/sign-up"
         } else {
@@ -163,6 +162,11 @@ async fn authorize(
         };
         return Redirect::to(&format!("{screen}?return_to={}", q(&resume))).into_response();
     };
+
+    if app.settings.two_factor == TwoFactor::Required && !session.two_factor {
+        return Redirect::to(&format!("/account/two-factor?return_to={}", q(&resume)))
+            .into_response();
+    }
 
     let scope = params.scope.as_deref().unwrap_or("openid email profile");
     match sessions::create_code(
@@ -395,6 +399,7 @@ async fn id_token(
         "email_verified": user.email_verified,
         "name": user.name,
         "picture": user.image_url,
+        "preferred_username": user.username,
     });
     if let Some(nonce) = nonce {
         claims["nonce"] = json!(nonce);
@@ -489,5 +494,6 @@ async fn userinfo(
         "email_verified": user.email_verified,
         "name": user.name,
         "picture": user.image_url,
+        "preferred_username": user.username,
     })))
 }

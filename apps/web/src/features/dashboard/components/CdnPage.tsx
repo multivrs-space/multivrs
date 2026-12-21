@@ -86,7 +86,7 @@ export function CdnPage({
             </Button>
           </>
         }
-        description="How the edge caches and measures this project, and the storage and routing it serves."
+        description="How the edge caches and measures this project, and the routing it serves."
         eyebrow={`${projectName} · Deliver`}
         title="CDN"
       />

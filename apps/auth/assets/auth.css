@@ -256,6 +256,11 @@ h1 {
 .panel form > * + * {
   margin-top: 16px;
 }
+/* What follows the hidden fields is the form's first visible part. */
+.panel form > input[type="hidden"] + *,
+.fold-body form > input[type="hidden"] + * {
+  margin-top: 0;
+}
 
 .after {
   margin: 20px 0 0;
@@ -267,7 +272,23 @@ h1 {
 .foot {
   margin-top: 40px;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
+  gap: 4px;
+}
+.development {
+  font-size: 12px;
+  font-weight: 550;
+  color: #b45309;
+  background: rgb(245 158 11 / 0.14);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+@media (prefers-color-scheme: dark) {
+  .development {
+    color: #fbbf24;
+  }
 }
 .secured {
   display: inline-flex;
@@ -725,6 +746,108 @@ html:not(.js) .meter {
   }
 }
 
+/* ------------------------------------------------------------ passkeys, two-factor */
+
+[hidden] {
+  display: none !important;
+}
+.passkey .banner {
+  margin-bottom: 10px;
+}
+.panel > form + .passkey {
+  margin-top: 4px;
+}
+a.text-button:hover {
+  text-decoration: none;
+}
+.stacked {
+  display: grid;
+  gap: 4px;
+}
+.panel > * + .stacked {
+  margin-top: 8px;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  letter-spacing: 0.04em;
+}
+/* White in both themes, so a phone can always read it. */
+.qr {
+  width: 220px;
+  margin: 0 auto;
+  padding: 10px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.qr svg {
+  display: block;
+  width: 200px;
+  height: 200px;
+}
+.by-hand {
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.by-hand summary {
+  cursor: pointer;
+  font-weight: 500;
+  list-style: none;
+  color: var(--brand-text);
+}
+.by-hand summary::-webkit-details-marker {
+  display: none;
+}
+.by-hand p {
+  margin: 10px 0 8px;
+}
+.by-hand code {
+  display: block;
+  margin-bottom: 12px;
+  font: 500 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+}
+.codes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 20px;
+  margin: 0;
+  padding: 16px 12px;
+  list-style: none;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--line);
+  font: 500 14.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-align: center;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.saved {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.saved li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.saved .grow {
+  flex: 1;
+  min-width: 0;
+}
+.saved .sub {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
 /* ------------------------------------------------------------ banners */
 
 .banner {
@@ -949,6 +1072,10 @@ details.fold[open] > summary .button {
 }
 .fold-body {
   padding: 2px 22px 22px 74px;
+}
+.fold-note {
+  margin: 0 0 14px;
+  color: var(--text-2);
 }
 .fold-body form > * + * {
   margin-top: 14px;

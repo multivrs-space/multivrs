@@ -1,0 +1,4 @@
+alert_email = "alerts@example.com"
+image_tag   = "2026-12-20.1"
+# Set by scripts/auth-aws.sh images once the database API's image is pushed.
+# data_api_image_tag = "2026-12-20.1"

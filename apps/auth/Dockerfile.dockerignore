@@ -1,0 +1,10 @@
+# The build context is the repo root. Send only what the Dockerfile copies.
+*
+!Cargo.toml
+!Cargo.lock
+!apps/auth/Cargo.toml
+!apps/auth/src
+!apps/auth/assets
+!apps/auth/migrations
+**/target
+**/.env*

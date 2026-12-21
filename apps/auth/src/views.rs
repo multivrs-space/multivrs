@@ -4,10 +4,12 @@
 use axum::response::Html;
 use chrono::{DateTime, Utc};
 
-use crate::apps::App;
+use crate::apps::{App, SignUpMode, TwoFactor};
 use crate::html::{esc, hidden, q};
+use crate::passkeys::SavedPasskey;
 use crate::providers::Provider;
 use crate::routes::assets;
+use crate::second_factor::Status;
 use crate::sessions::Session;
 use crate::users::{Identity, User};
 
@@ -51,6 +53,16 @@ pub mod icon {
     }
     pub fn key() -> String {
         stroke(r#"<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3M14 9l2 2"/>"#)
+    }
+    pub fn fingerprint() -> String {
+        stroke(
+            r#"<path d="M6.5 4.8A9 9 0 0 1 21 12v1.5M3 12a9 9 0 0 1 1-4.1M12 7.5A4.5 4.5 0 0 1 16.5 12c0 3-.3 5.6-1 8M7.5 12A4.5 4.5 0 0 1 9 8.6M12 12c0 3.8-.8 6.7-2 9M7.5 15.5c-.2 1.5-.6 2.9-1.2 4.2"/>"#,
+        )
+    }
+    pub fn at() -> String {
+        stroke(
+            r#"<circle cx="12" cy="12" r="3.8"/><path d="M15.8 8.5V13a2.6 2.6 0 0 0 5.2 0v-1a9 9 0 1 0-3.6 7.2"/>"#,
+        )
     }
     pub fn lock() -> String {
         stroke(
@@ -163,11 +175,20 @@ fn mark(app: &App) -> String {
 }
 
 fn secured(app: &App) -> String {
+    // Development pages always say so, so nobody mistakes them for the live ones.
+    let development = if app.is_development() {
+        "<span class=\"development\">Development</span>"
+    } else {
+        ""
+    };
     if app.settings.branding.hide_badge {
-        return String::new();
+        return match development {
+            "" => String::new(),
+            label => format!("<footer class=\"foot rise\" style=\"--i:4\">{label}</footer>"),
+        };
     }
     format!(
-        "<footer class=\"foot rise\" style=\"--i:4\"><a class=\"secured\" href=\"https://multivrs.space\" target=\"_blank\" rel=\"noopener\">\
+        "<footer class=\"foot rise\" style=\"--i:4\">{development}<a class=\"secured\" href=\"https://multivrs.space\" target=\"_blank\" rel=\"noopener\">\
          Secured by {} <strong>Multivrs</strong></a></footer>",
         icon::MULTIVRS
     )
@@ -251,6 +272,33 @@ fn email_field(value: &str, autofocus: bool) -> String {
     )
 }
 
+/// What people type first when signing in.
+fn identifier_field(app: &App, value: &str, autofocus: bool) -> String {
+    let methods = &app.settings.methods;
+    let passkeys = if methods.passkey { " webauthn" } else { "" };
+    let (label, kind, complete, example) = if methods.username {
+        ("Email or username", "text", "username", "")
+    } else {
+        ("Email address", "email", "email", "you@example.com")
+    };
+    format!(
+        "<div class=\"field\"><label for=\"email\">{label}</label>\
+         <input id=\"email\" name=\"email\" type=\"{kind}\" autocomplete=\"{complete}{passkeys}\" spellcheck=\"false\" \
+         autocapitalize=\"none\" placeholder=\"{example}\" required value=\"{}\"{}></div>",
+        esc(value),
+        if autofocus { " autofocus" } else { "" }
+    )
+}
+
+fn username_field(value: &str) -> String {
+    format!(
+        "<div class=\"field\"><label for=\"username\">Username</label>\
+         <input id=\"username\" name=\"username\" type=\"text\" autocomplete=\"username\" spellcheck=\"false\" autocapitalize=\"none\" \
+         minlength=\"3\" maxlength=\"30\" required value=\"{}\"></div>",
+        esc(value)
+    )
+}
+
 fn password_input(id: &str, name: &str, autocomplete: &str, extra: &str) -> String {
     format!(
         "<div class=\"secret\"><input id=\"{id}\" name=\"{name}\" type=\"password\" autocomplete=\"{autocomplete}\" {extra}>\
@@ -316,8 +364,15 @@ pub fn sign_in(
     let app = ctx.app;
     let methods = &app.settings.methods;
     let social = providers(ctx, last_used, false);
+    let paused = app.paused_notice();
+    let notice = notice.or(paused.as_deref());
     let mut panel = format!("{}{}{social}", error_banner(error), notice_banner(notice));
-    if methods.password || methods.email_code {
+    let email_label = if methods.email_link {
+        "Email me a sign-in link"
+    } else {
+        "Email me a sign-in code"
+    };
+    if methods.password || methods.emails() {
         if !social.is_empty() {
             panel.push_str("<div class=\"divider\">or</div>");
         }
@@ -336,8 +391,10 @@ pub fn sign_in(
                 "/sign-in/code"
             },
             ctx.hidden(),
-            email_field(email, social.is_empty() && email.is_empty())
+            identifier_field(app, email, social.is_empty() && email.is_empty())
         );
+        // One "Last used" tag covers codes and links: they share a button.
+        let email_tag = format!("{}{}", last_tag("email_code"), last_tag("email_link"));
         if methods.password {
             form.push_str(&format!(
                 "<div class=\"field\"><div class=\"label-row\"><label for=\"password\">Password</label>\
@@ -353,22 +410,23 @@ pub fn sign_in(
                 primary("Continue"),
                 last_tag("password"),
             ));
-            if methods.email_code {
+            if methods.emails() {
                 form.push_str(&format!(
-                    "<button class=\"text-button\" type=\"submit\" formaction=\"/sign-in/code\" style=\"position:relative\">{}<span>Email me a sign-in code instead</span>{}<span class=\"spinner\" aria-hidden=\"true\"></span></button>",
+                    "<button class=\"text-button\" type=\"submit\" formaction=\"/sign-in/code\" style=\"position:relative\">{}<span>{email_label} instead</span>{email_tag}<span class=\"spinner\" aria-hidden=\"true\"></span></button>",
                     icon::mail(),
-                    last_tag("email_code"),
                 ));
             }
         } else {
             form.push_str(&format!(
-                "<div style=\"position:relative\">{}{}</div>",
-                primary("Email me a sign-in code"),
-                last_tag("email_code")
+                "<div style=\"position:relative\">{}{email_tag}</div>",
+                primary(email_label),
             ));
         }
         form.push_str("</form>");
         panel.push_str(&form);
+    }
+    if methods.passkey {
+        panel.push_str(&passkey_button(ctx, last_used == Some("passkey")));
     }
     auth_page(
         app,
@@ -379,22 +437,82 @@ pub fn sign_in(
             "Welcome back. Choose how you'd like to continue.",
         ),
         &panel,
-        &format!(
-            "New to {}? <a href=\"/sign-up?return_to={}\">Create an account</a>",
-            esc(app.display_name()),
-            ctx.back()
-        ),
+        &match app.settings.restrictions.mode {
+            SignUpMode::Restricted => {
+                format!(
+                    "New accounts on {} are by invitation.",
+                    esc(app.display_name())
+                )
+            }
+            mode => format!(
+                "New to {}? <a href=\"/{}?return_to={}\">{}</a>",
+                esc(app.display_name()),
+                if mode == SignUpMode::Waitlist {
+                    "waitlist"
+                } else {
+                    "sign-up"
+                },
+                ctx.back(),
+                if mode == SignUpMode::Waitlist {
+                    "Join the waitlist"
+                } else {
+                    "Create an account"
+                }
+            ),
+        },
+    )
+}
+
+/// Needs the page script, which shows it where the browser has passkeys.
+fn passkey_button(ctx: &Ctx, last_used: bool) -> String {
+    format!(
+        "<div class=\"passkey\" data-passkey-sign-in data-csrf=\"{}\" data-return-to=\"{}\" hidden>\
+         <div class=\"banner error\" role=\"alert\" hidden>{}<span></span></div>\
+         <button class=\"text-button\" type=\"button\" style=\"position:relative\">{}<span>Use a passkey</span>{}<span class=\"spinner\" aria-hidden=\"true\"></span></button></div>",
+        esc(ctx.csrf),
+        esc(ctx.return_to),
+        icon::alert(),
+        icon::fingerprint(),
+        if last_used {
+            "<span class=\"tag\">Last used</span>"
+        } else {
+            ""
+        },
     )
 }
 
 // ------------------------------------------------------------------ sign up
 
-pub fn sign_up(ctx: &Ctx, email: &str, name: &str, error: Option<&str>) -> Html<String> {
+/// What someone typed, to put back when the form returns with an error.
+#[derive(Clone, Copy, Default)]
+pub struct SignUpFields<'a> {
+    pub email: &'a str,
+    pub name: &'a str,
+    pub username: &'a str,
+    /// They came from an invitation.
+    pub invited: bool,
+}
+
+pub fn sign_up(
+    ctx: &Ctx,
+    SignUpFields {
+        email,
+        name,
+        username,
+        invited,
+    }: SignUpFields,
+    error: Option<&str>,
+) -> Html<String> {
     let app = ctx.app;
     let methods = &app.settings.methods;
     let social = providers(ctx, None, false);
-    let mut panel = format!("{}{social}", error_banner(error));
-    if (methods.password || methods.email_code) && !social.is_empty() {
+    let paused = app.paused_notice();
+    let mut panel = format!(
+        "{}{}{social}",
+        error_banner(error),
+        notice_banner(paused.as_deref())
+    );
+    if (methods.password || methods.emails()) && !social.is_empty() {
         panel.push_str("<div class=\"divider\">or</div>");
     }
     if methods.password {
@@ -403,19 +521,28 @@ pub fn sign_up(ctx: &Ctx, email: &str, name: &str, error: Option<&str>) -> Html<
             "<form method=\"post\" action=\"/sign-up\">{}\
              <div class=\"field\"><label for=\"name\">Name <span class=\"optional\">(optional)</span></label>\
              <input id=\"name\" name=\"name\" type=\"text\" autocomplete=\"name\" maxlength=\"100\" value=\"{}\"></div>\
-             {}{}{}</form>",
+             {}{}{}{}</form>",
             ctx.hidden(),
             esc(name),
+            if methods.username {
+                username_field(username)
+            } else {
+                String::new()
+            },
             email_field(email, false),
             new_password_field("password", "password", "Password", min),
             primary("Create account"),
         ));
-    } else if methods.email_code {
+    } else if methods.emails() {
         panel.push_str(&format!(
             "<form method=\"post\" action=\"/sign-in/code\">{}{}{}</form>",
             ctx.hidden(),
             email_field(email, social.is_empty()),
-            primary("Email me a code")
+            primary(if methods.email_link {
+                "Email me a link"
+            } else {
+                "Email me a code"
+            })
         ));
     }
     auth_page(
@@ -424,10 +551,17 @@ pub fn sign_up(ctx: &Ctx, email: &str, name: &str, error: Option<&str>) -> Html<
         &heading(
             app,
             "Create your account",
-            &format!(
-                "Get started with {} in under a minute.",
-                esc(app.display_name())
-            ),
+            &if invited {
+                format!(
+                    "You're invited to {}. Use the address the invitation came to.",
+                    esc(app.display_name())
+                )
+            } else {
+                format!(
+                    "Get started with {} in under a minute.",
+                    esc(app.display_name())
+                )
+            },
         ),
         &panel,
         &format!(
@@ -437,12 +571,64 @@ pub fn sign_up(ctx: &Ctx, email: &str, name: &str, error: Option<&str>) -> Html<
     )
 }
 
+// --------------------------------------------------------------- waitlist
+
+pub fn waitlist(ctx: &Ctx, error: Option<&str>) -> Html<String> {
+    let app = ctx.app;
+    let name = esc(app.display_name());
+    auth_page(
+        app,
+        "Join the waitlist",
+        &heading(
+            app,
+            "Join the waitlist",
+            &format!(
+                "{name} is letting people in a few at a time. We'll email you when it's your turn."
+            ),
+        ),
+        &format!(
+            "{}<form method=\"post\" action=\"/waitlist\">{}{}{}</form>",
+            error_banner(error),
+            ctx.hidden(),
+            email_field("", true),
+            primary("Join the waitlist")
+        ),
+        &format!(
+            "Already have an account? <a href=\"/sign-in?return_to={}\">Sign in</a>",
+            ctx.back()
+        ),
+    )
+}
+
+pub fn waitlist_joined(ctx: &Ctx) -> Html<String> {
+    let app = ctx.app;
+    auth_page(
+        app,
+        "You're on the list",
+        &badge_heading(
+            &icon::check(),
+            "You're on the list",
+            &format!(
+                "We'll email you when you can create your {} account. Already have one, or an invitation? Check your inbox now.",
+                esc(app.display_name())
+            ),
+        ),
+        &format!(
+            "<a class=\"button primary\" href=\"/sign-in?return_to={}\"><span>Back to sign in</span>{}</a>",
+            ctx.back(),
+            icon::arrow()
+        ),
+        "",
+    )
+}
+
 // ------------------------------------------------------------------ codes
 
 #[derive(Clone, Copy)]
 pub enum CodeFor {
     SignIn,
     VerifyEmail,
+    ChangeEmail,
 }
 
 fn otp_field(autosubmit: bool, invalid: bool) -> String {
@@ -463,7 +649,38 @@ pub fn code(
     error: Option<&str>,
     notice: Option<&str>,
 ) -> Html<String> {
+    let methods = &ctx.app.settings.methods;
+    let by_link = methods.email_link && !matches!(kind, CodeFor::ChangeEmail);
+    // With codes off, the email holds only a link and there's nothing to type.
+    let by_code = methods.email_code || !matches!(kind, CodeFor::SignIn);
     let (title, action, resend, lede) = match kind {
+        CodeFor::SignIn if !by_code => (
+            "Check your email",
+            "",
+            "/sign-in/code",
+            format!(
+                "Open the link we sent to <strong>{}</strong> to sign in. It works once, for 10 minutes.",
+                esc(email)
+            ),
+        ),
+        CodeFor::SignIn if by_link => (
+            "Check your email",
+            "/sign-in/code/verify",
+            "/sign-in/code",
+            format!(
+                "Open the link we sent to <strong>{}</strong>, or enter the six-digit code here.",
+                esc(email)
+            ),
+        ),
+        CodeFor::VerifyEmail if by_link => (
+            "Verify your email",
+            "/verify-email",
+            "/verify-email/resend",
+            format!(
+                "Open the link we sent to <strong>{}</strong> in this browser, or enter the six-digit code here.",
+                esc(email)
+            ),
+        ),
         CodeFor::SignIn => (
             "Check your email",
             "/sign-in/code/verify",
@@ -482,6 +699,15 @@ pub fn code(
                 esc(email)
             ),
         ),
+        CodeFor::ChangeEmail => (
+            "Check your new email",
+            "/account/email/verify",
+            "/account/email/resend",
+            format!(
+                "Enter the six-digit code we sent to <strong>{}</strong>. Your email changes as soon as you do.",
+                esc(email)
+            ),
+        ),
     };
     // A fresh page means a code just went out; wait out the resend cooldown.
     let countdown = if notice.is_none() && error.is_none() {
@@ -489,28 +715,283 @@ pub fn code(
     } else {
         "0"
     };
+    let entry = if by_code {
+        format!(
+            "<form method=\"post\" action=\"{action}\">{}{}{}{}</form>",
+            ctx.hidden(),
+            hidden("email", email),
+            otp_field(true, error.is_some()),
+            primary("Continue"),
+        )
+    } else {
+        String::new()
+    };
     let panel = format!(
-        "{}{}<form method=\"post\" action=\"{action}\">{}{}{}{}</form>\
-         <form method=\"post\" action=\"{resend}\" style=\"margin-top:10px\">{}{}\
-         <button class=\"text-button\" type=\"submit\" data-countdown=\"{countdown}\"><span data-label>Send a new code</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></form>",
+        "{}{}{entry}\
+         <form method=\"post\" action=\"{resend}\"{}>{}{}\
+         <button class=\"text-button\" type=\"submit\" data-countdown=\"{countdown}\"><span data-label>Send a new {}</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></form>",
         error_banner(error),
         notice_banner(notice),
+        if by_code {
+            " style=\"margin-top:10px\""
+        } else {
+            ""
+        },
         ctx.hidden(),
         hidden("email", email),
-        otp_field(true, error.is_some()),
-        primary("Continue"),
-        ctx.hidden(),
-        hidden("email", email),
+        if by_link { "email" } else { "code" },
     );
+    let footer = match kind {
+        CodeFor::ChangeEmail => {
+            "Changed your mind? <a href=\"/account\">Back to your account</a>".to_string()
+        }
+        _ => format!(
+            "Wrong address? <a href=\"/sign-in?fresh=1&amp;return_to={}\">Use a different email</a>",
+            ctx.back()
+        ),
+    };
     auth_page(
         ctx.app,
         title,
         &badge_heading(&icon::mail(), title, &lede),
         &panel,
+        &footer,
+    )
+}
+
+// ------------------------------------------------------------------ emailed links
+
+pub enum LinkPage<'a> {
+    /// Expired, used, or never ours.
+    Gone,
+    /// Fine, but only in the browser that asked for it.
+    WrongBrowser { has_code: bool },
+    Ready {
+        token: &'a str,
+        email: &'a str,
+        verifies: bool,
+        /// Opened where it was asked for, so continue without a press.
+        at_once: bool,
+    },
+}
+
+pub fn link(ctx: &Ctx, page: LinkPage) -> Html<String> {
+    let app = ctx.app;
+    let start_again = format!(
+        "<a class=\"button primary\" href=\"/sign-in\"><span>Back to sign in</span>{}</a>",
+        icon::arrow()
+    );
+    match page {
+        LinkPage::Gone => auth_page(
+            app,
+            "Link expired",
+            &badge_heading(
+                &icon::link_broken(),
+                "This link has expired",
+                "Links work once, for 10 minutes. Ask for a new one and open the latest email.",
+            ),
+            &start_again,
+            "",
+        ),
+        LinkPage::WrongBrowser { has_code } => auth_page(
+            app,
+            "Open it where you started",
+            &badge_heading(
+                &icon::laptop(),
+                "Open this where you started",
+                if has_code {
+                    "This link only works in the browser that asked for it. Open it there, or type the code from the same email into that page."
+                } else {
+                    "This link only works in the browser that asked for it. Open the email there instead."
+                },
+            ),
+            &start_again,
+            "",
+        ),
+        LinkPage::Ready {
+            token,
+            email,
+            verifies,
+            at_once,
+        } => {
+            let (title, lede, button) = if verifies {
+                (
+                    "Verify your email".to_string(),
+                    format!("Confirm <strong>{}</strong> is yours.", esc(email)),
+                    "Verify email",
+                )
+            } else {
+                (
+                    format!("Sign in to {}", app.display_name()),
+                    format!("You'll be signed in as <strong>{}</strong>.", esc(email)),
+                    "Sign in",
+                )
+            };
+            auth_page(
+                app,
+                &title,
+                &badge_heading(&icon::mail(), &title, &lede),
+                &format!(
+                    "<form method=\"post\" action=\"/sign-in/link\"{}>{}{}{}</form>",
+                    if at_once { " data-at-once" } else { "" },
+                    hidden("csrf", ctx.csrf),
+                    hidden("token", token),
+                    primary(button)
+                ),
+                "Didn't ask for this? You can close this page.",
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------ two-factor
+
+pub fn second_step(ctx: &Ctx, backup: bool, error: Option<&str>) -> Html<String> {
+    let (lede, field, other) = if backup {
+        (
+            "Enter one of the backup codes you saved. Each works once.",
+            "<div class=\"field\"><label for=\"code\">Backup code</label>\
+             <input id=\"code\" name=\"code\" type=\"text\" class=\"mono\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" \
+             placeholder=\"abcde-fghjk\" maxlength=\"20\" required autofocus></div>"
+                .to_string(),
+            "<a class=\"text-button\" href=\"/sign-in/two-factor\">Use your authenticator app</a>",
+        )
+    } else {
+        (
+            "Enter the six-digit code from your authenticator app.",
+            otp_field(true, error.is_some()),
+            "<a class=\"text-button\" href=\"/sign-in/two-factor?backup=1\">Use a backup code</a>",
+        )
+    };
+    let panel = format!(
+        "{}<form method=\"post\" action=\"/sign-in/two-factor\">{}{}{field}{}</form><div class=\"stacked\">{other}{}</div>",
+        error_banner(error),
+        hidden("csrf", ctx.csrf),
+        if backup {
+            hidden("backup", "1")
+        } else {
+            String::new()
+        },
+        primary("Continue"),
+        if ctx.app.settings.methods.passkey {
+            passkey_button(ctx, false)
+        } else {
+            String::new()
+        },
+    );
+    auth_page(
+        ctx.app,
+        "One more step",
+        &badge_heading(&icon::shield(), "One more step", lede),
+        &panel,
         &format!(
-            "Wrong address? <a href=\"/sign-in?fresh=1&amp;return_to={}\">Use a different email</a>",
+            "Not you? <a href=\"/sign-in?fresh=1&amp;return_to={}\">Use a different account</a>",
             ctx.back()
         ),
+    )
+}
+
+fn qr_code(content: &str) -> String {
+    let Ok(code) = qrcode::QrCode::with_error_correction_level(content, qrcode::EcLevel::L) else {
+        return String::new();
+    };
+    let svg = code
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(200, 200)
+        .dark_color(qrcode::render::svg::Color("#0a0a0c"))
+        .light_color(qrcode::render::svg::Color("#ffffff"))
+        .build();
+    // Drop the XML header, which has no place inside a page.
+    let start = svg.find("<svg").unwrap_or(0);
+    format!(
+        "<div class=\"qr\" role=\"img\" aria-label=\"QR code for your authenticator app\">{}</div>",
+        &svg[start..]
+    )
+}
+
+pub fn two_factor_set_up(ctx: &Ctx, url: &str, secret: &str, error: Option<&str>) -> Html<String> {
+    let spaced = secret
+        .as_bytes()
+        .chunks(4)
+        .map(|part| String::from_utf8_lossy(part).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let panel = format!(
+        "{}{}<details class=\"by-hand\"><summary>Can't scan it?</summary><p>Add an account by hand with this key:</p>\
+         <code>{spaced}</code><button class=\"button small quiet\" type=\"button\" data-copy=\"{secret}\"><span>Copy key</span></button></details>\
+         <form method=\"post\" action=\"/account/two-factor/confirm\">{}\
+         <div class=\"field\"><span class=\"label\">Then enter the code it shows</span>{}</div>{}</form>",
+        error_banner(error),
+        qr_code(url),
+        ctx.hidden(),
+        otp_field(true, error.is_some()),
+        primary("Turn on two-factor"),
+    );
+    let required = ctx.app.settings.two_factor == TwoFactor::Required;
+    auth_page(
+        ctx.app,
+        "Set up two-factor",
+        &badge_heading(
+            &icon::shield(),
+            "Set up two-factor",
+            &if required {
+                format!(
+                    "{} asks everyone for a second step. Scan this with an authenticator app, such as the one in your phone's password manager.",
+                    esc(ctx.app.display_name())
+                )
+            } else {
+                "Scan this with an authenticator app, such as the one in your phone's password manager."
+                    .to_string()
+            },
+        ),
+        &panel,
+        if required {
+            ""
+        } else {
+            "Changed your mind? <a href=\"/account\">Back to your account</a>"
+        },
+    )
+}
+
+/// Shown once, straight after they're made.
+pub fn backup_codes(ctx: &Ctx, codes: &[String], first: bool) -> Html<String> {
+    let app = ctx.app.display_name();
+    let file = format!(
+        "{app} backup codes\n\nEach one signs you in once, if you lose your authenticator app.\n\n{}\n",
+        codes.join("\n")
+    );
+    let encoded = q(&file).replace('+', "%20");
+    let panel = format!(
+        "<ul class=\"codes\">{}</ul>\
+         <div class=\"pair\"><button class=\"button quiet\" type=\"button\" data-copy=\"{}\"><span>Copy</span></button>\
+         <a class=\"button quiet\" download=\"backup-codes.txt\" href=\"data:text/plain;charset=utf-8,{encoded}\">Download</a></div>\
+         <a class=\"button primary\" href=\"{}\"><span>I've saved them</span>{}</a>",
+        codes
+            .iter()
+            .map(|code| format!("<li>{}</li>", esc(code)))
+            .collect::<String>(),
+        esc(&codes.join("\n")),
+        esc(ctx.return_to),
+        icon::arrow(),
+    );
+    auth_page(
+        ctx.app,
+        "Save your backup codes",
+        &badge_heading(
+            &icon::key(),
+            if first {
+                "Two-factor is on. Save these codes"
+            } else {
+                "Your new backup codes"
+            },
+            if first {
+                "If you lose your phone, each one signs you in once. We can't show them again."
+            } else {
+                "The old ones no longer work. Each of these signs you in once, and we can't show them again."
+            },
+        ),
+        &panel,
+        "",
     )
 }
 
@@ -577,7 +1058,12 @@ pub struct AccountView<'a> {
     pub user: &'a User,
     pub identities: &'a [Identity],
     pub sessions: &'a [Session],
+    pub passkeys: &'a [SavedPasskey],
+    /// Set when two-factor is on.
+    pub two_factor: Option<&'a Status>,
     pub current_session: &'a str,
+    /// Signed in moments ago, so changes that need that can go ahead.
+    pub recent: bool,
     pub error: Option<&'a str>,
     pub notice: Option<&'a str>,
 }
@@ -661,6 +1147,130 @@ fn small_post(action: &str, csrf: &str, label: &str, class: &str) -> String {
     )
 }
 
+fn passkey_row(csrf: &str, passkeys: &[SavedPasskey], add: String) -> String {
+    let saved: String = passkeys
+        .iter()
+        .map(|passkey| {
+            format!(
+                "<li><div class=\"grow\"><div>{}</div><div class=\"sub\">Added {}{}</div></div>{}</li>",
+                esc(&passkey.name),
+                passkey.created_at.format("%-d %b %Y"),
+                passkey
+                    .last_used_at
+                    .map(|when| format!(" · used {}", ago(when).to_lowercase()))
+                    .unwrap_or_default(),
+                small_post(
+                    &format!("/account/passkeys/{}/remove", esc(&passkey.id)),
+                    csrf,
+                    "Remove",
+                    "quiet"
+                ),
+            )
+        })
+        .collect();
+    format!(
+        "<details class=\"fold\"><summary class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">Passkeys</div>\
+         <div class=\"sub\">{}</div></div><span class=\"button small quiet\">{}</span></summary>\
+         <div class=\"fold-body\">{}{add}</div></details>",
+        icon::fingerprint(),
+        match passkeys.len() {
+            0 => "Sign in with your fingerprint, face or device PIN.".to_string(),
+            1 => "1 passkey".to_string(),
+            count => format!("{count} passkeys"),
+        },
+        if passkeys.is_empty() { "Add" } else { "Manage" },
+        if saved.is_empty() {
+            String::new()
+        } else {
+            format!("<ul class=\"saved\">{saved}</ul>")
+        },
+    )
+}
+
+/// On its own, since it guards every way in. Hidden when the app doesn't use
+/// it, unless this person already has it on.
+fn two_factor_card(
+    app: &App,
+    csrf: &str,
+    status: Option<&Status>,
+    proof: impl Fn(&str) -> Option<String>,
+    again: impl Fn(&str) -> String,
+) -> String {
+    let setting = app.settings.two_factor;
+    let form = |action: &str, label: &str, class: &str, id: &str, what: &str| {
+        proof(id).map_or_else(
+            || again(what),
+            |proof| {
+                format!(
+                    "<form method=\"post\" action=\"{action}\">{}{proof}<div class=\"actions\">\
+                     <button class=\"button small {class}\" type=\"submit\"><span>{label}</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></div></form>",
+                    hidden("csrf", csrf)
+                )
+            },
+        )
+    };
+    let rows = match status {
+        None if setting == TwoFactor::Off => return String::new(),
+        None => format!(
+            "<details class=\"fold\"><summary class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">Authenticator app</div>\
+             <div class=\"sub\">Off. Asks for a code from your phone as well.</div></div><span class=\"button small quiet\">Turn on</span></summary>\
+             <div class=\"fold-body\"><p class=\"fold-note\">You'll scan a QR code, then save ten backup codes. Your other devices are signed out.</p>{}</div></details>",
+            icon::shield(),
+            form(
+                "/account/two-factor",
+                "Set up",
+                "primary",
+                "two_factor_password",
+                "turn on two-factor"
+            ),
+        ),
+        Some(status) => {
+            let off = if setting == TwoFactor::Required {
+                format!(
+                    "<p class=\"fold-note\">{} asks everyone for a second step, so this stays on.</p>",
+                    esc(app.display_name())
+                )
+            } else {
+                form(
+                    "/account/two-factor/off",
+                    "Turn off two-factor",
+                    "danger-button",
+                    "two_factor_off_password",
+                    "turn off two-factor",
+                )
+            };
+            format!(
+                "<details class=\"fold\"><summary class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">Authenticator app<span class=\"pill good\">{}On</span></div>\
+                 <div class=\"sub\">Since {}</div></div><span class=\"button small quiet\">Manage</span></summary><div class=\"fold-body\">{off}</div></details>\
+                 <details class=\"fold\"><summary class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">Backup codes{}</div>\
+                 <div class=\"sub\">{} of 10 left, for when you don't have your phone.</div></div><span class=\"button small quiet\">New codes</span></summary>\
+                 <div class=\"fold-body\"><p class=\"fold-note\">New codes replace the ones you saved before.</p>{}</div></details>",
+                icon::shield(),
+                icon::tick(),
+                status.on_since.format("%-d %b %Y"),
+                icon::key(),
+                if status.codes_left < 4 {
+                    "<span class=\"pill warn\">Running low</span>"
+                } else {
+                    ""
+                },
+                status.codes_left,
+                form(
+                    "/account/two-factor/codes",
+                    "Make new codes",
+                    "primary",
+                    "codes_password",
+                    "make new backup codes"
+                ),
+            )
+        }
+    };
+    format!(
+        "<section class=\"card rise\" style=\"--i:3\"><div class=\"card-head\"><h2>Two-factor</h2><p>A second step, so a stolen password isn't enough.</p></div>\
+         <div class=\"rows\" style=\"padding-top:8px\">{rows}</div></section>"
+    )
+}
+
 pub fn account(app: &App, csrf: &str, view: AccountView) -> Html<String> {
     let user = view.user;
     let display = user
@@ -706,12 +1316,62 @@ pub fn account(app: &App, csrf: &str, view: AccountView) -> Html<String> {
     // Sign-in methods
     let has_password = view.identities.iter().any(|i| i.kind == "password");
     let mut rows = String::new();
+    let asks_password = has_password && app.settings.methods.password;
+    let again = |what: &str| {
+        format!(
+            "<p class=\"fold-note\">For your safety, sign in again before you {what}.</p>\
+             <div class=\"actions\"><a class=\"button small primary\" href=\"/sign-in?fresh=1&amp;return_to=%2Faccount\">Sign in again</a></div>"
+        )
+    };
+    let change_email = if asks_password || view.recent {
+        format!(
+            "<form method=\"post\" action=\"/account/email\">{}\
+             <div class=\"field\"><label for=\"new_email\">New email address</label><input id=\"new_email\" name=\"email\" type=\"email\" autocomplete=\"email\" maxlength=\"254\" required></div>{}\
+             <div class=\"actions\"><button class=\"button small primary\" type=\"submit\"><span>Send a code</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></div></form>",
+            hidden("csrf", csrf),
+            if asks_password {
+                format!(
+                    "<div class=\"field\"><label for=\"email_password\">Current password</label>{}</div>",
+                    password_input(
+                        "email_password",
+                        "current_password",
+                        "current-password",
+                        "required"
+                    )
+                )
+            } else {
+                String::new()
+            }
+        )
+    } else {
+        again("change your email")
+    };
     rows.push_str(&format!(
-        "<div class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">Email</div><div class=\"sub\">{}</div></div>{}</div>",
+        "<details class=\"fold\"><summary class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">Email{}</div>\
+         <div class=\"sub\">{}</div></div><span class=\"button small quiet\">Change</span></summary>\
+         <div class=\"fold-body\">{change_email}</div></details>",
         icon::mail(),
+        match (app.settings.methods.email_code, app.settings.methods.email_link) {
+            (_, true) => "<span class=\"pill plain\">Sign-in links on</span>",
+            (true, false) => "<span class=\"pill plain\">Sign-in codes on</span>",
+            _ => "",
+        },
         esc(email),
-        if app.settings.methods.email_code { "<span class=\"pill plain\">Sign-in codes on</span>" } else { "" }
     ));
+    if app.settings.methods.username {
+        let current = user.username.as_deref();
+        rows.push_str(&format!(
+            "<details class=\"fold\"><summary class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">Username</div>\
+             <div class=\"sub\">{}</div></div><span class=\"button small quiet\">{}</span></summary>\
+             <div class=\"fold-body\"><form method=\"post\" action=\"/account/username\">{}{}\
+             <div class=\"actions\"><button class=\"button small primary\" type=\"submit\"><span>Save username</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></div></form></div></details>",
+            icon::at(),
+            current.map_or_else(|| "Not set. Pick one to sign in with.".to_string(), esc),
+            if current.is_some() { "Change" } else { "Set" },
+            hidden("csrf", csrf),
+            username_field(current.unwrap_or("")),
+        ));
+    }
     if app.settings.methods.password {
         let form = if has_password {
             format!(
@@ -737,15 +1397,53 @@ pub fn account(app: &App, csrf: &str, view: AccountView) -> Html<String> {
                 app.settings.password.min_length.max(8),
             )
         };
+        let form = if has_password || view.recent {
+            format!(
+                "<form method=\"post\" action=\"/account/password\">{}{form}\
+                 <div class=\"actions\"><button class=\"button small primary\" type=\"submit\"><span>Save password</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></div></form>",
+                hidden("csrf", csrf)
+            )
+        } else {
+            again("set a password")
+        };
         rows.push_str(&format!(
             "<details class=\"fold\"><summary class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">Password</div>\
              <div class=\"sub\">{}</div></div><span class=\"button small quiet\">{}</span></summary>\
-             <div class=\"fold-body\"><form method=\"post\" action=\"/account/password\">{}{form}\
-             <div class=\"actions\"><button class=\"button small primary\" type=\"submit\"><span>Save password</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></div></form></div></details>",
+             <div class=\"fold-body\">{form}</div></details>",
             icon::lock(),
             if has_password { "Set. Changing it signs out your other devices." } else { "Not set. Add one to sign in without a code." },
             if has_password { "Change" } else { "Set" },
-            hidden("csrf", csrf),
+        ));
+    }
+    // Asked for by changes that could lock the owner out. Nothing more is
+    // needed from someone who signed in moments ago.
+    let proof = |id: &str| {
+        if view.recent {
+            Some(String::new())
+        } else if asks_password {
+            Some(format!(
+                "<div class=\"field\"><label for=\"{id}\">Current password</label>{}</div>",
+                password_input(id, "current_password", "current-password", "required")
+            ))
+        } else {
+            None
+        }
+    };
+    if app.settings.methods.passkey {
+        rows.push_str(&passkey_row(
+            csrf,
+            view.passkeys,
+            proof("passkey_password").map_or_else(
+                || again("add a passkey"),
+                |proof| {
+                    format!(
+                        "<form data-passkey-add>{}<div class=\"banner error\" role=\"alert\" hidden>{}<span></span></div>{proof}\
+                         <div class=\"actions\"><button class=\"button small primary\" type=\"submit\"><span>Add a passkey</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></div></form>",
+                        hidden("csrf", csrf),
+                        icon::alert(),
+                    )
+                },
+            ),
         ));
     }
     for identity in view.identities.iter().filter(|i| i.kind != "password") {
@@ -775,6 +1473,8 @@ pub fn account(app: &App, csrf: &str, view: AccountView) -> Html<String> {
         "<section class=\"card rise\" style=\"--i:2\"><div class=\"card-head\"><h2>Sign-in methods</h2><p>The ways you can get into your account.</p></div>\
          <div class=\"rows\" style=\"padding-top:8px\">{rows}</div></section>"
     );
+
+    let two_factor = two_factor_card(app, csrf, view.two_factor, proof, again);
 
     // Devices
     let mut devices = String::new();
@@ -830,7 +1530,7 @@ pub fn account(app: &App, csrf: &str, view: AccountView) -> Html<String> {
          <form method=\"post\" action=\"/sign-out\">{}<button class=\"button small quiet\" type=\"submit\">{}<span>Sign out</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></form></header>\
          <main class=\"account\">{}{}\
          <div class=\"profile rise\" style=\"--i:0\">{avatar}<div><h1>{}</h1><div class=\"meta\"><span>{}</span>{verified}</div></div></div>\
-         {profile}{security}{devices}{danger}</main>{}</div>",
+         {profile}{security}{two_factor}{devices}{danger}</main>{}</div>",
         mark(app),
         esc(app.display_name()),
         hidden("csrf", csrf),

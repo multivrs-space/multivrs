@@ -1,0 +1,105 @@
+"use client";
+
+import { useState } from "react";
+import { DashCard, DashCardHeader } from "@/components/dashboard/DashCard";
+import { SegmentedControl } from "@/components/dashboard/SegmentedControl";
+import { LiveSquareTerminal } from "@/components/icons/animated";
+import { CodeBlock } from "@/features/dashboard/components/CodeBlock";
+import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
+import { AUTH_KEY_PREFIX } from "./auth-keys";
+
+type Step = "env" | "route" | "proxy" | "page";
+
+const STEPS: Record<Step, { file: string; code: string }> = {
+  env: {
+    file: ".env.local",
+    // Filled in with this app's values.
+    code: "",
+  },
+  route: {
+    file: "app/api/auth/[...auth]/route.ts",
+    code: `import { multivrsAuth } from "@multivrs/auth/next";
+
+export const { GET, POST } = multivrsAuth().handlers;`,
+  },
+  proxy: {
+    file: "proxy.ts",
+    code: `import { multivrsAuth } from "@multivrs/auth/next";
+import type { NextRequest } from "next/server";
+
+const auth = multivrsAuth({ protect: ["/dashboard"] });
+
+// Sends signed-out people to sign in, and keeps sessions fresh.
+export default function proxy(request: NextRequest) {
+  return auth.proxy(request);
+}
+
+export const config = { matcher: ["/((?!_next|favicon.ico).*)"] };`,
+  },
+  page: {
+    file: "app/dashboard/page.tsx",
+    code: `import { multivrsAuth } from "@multivrs/auth/next";
+
+const { currentUser } = multivrsAuth();
+
+export default async function Dashboard() {
+  const user = await currentUser();
+  return <p>Signed in as {user?.email}</p>;
+}`,
+  },
+};
+
+/** The four files that connect a Next.js app. */
+export function AuthQuickStart({
+  app,
+  href,
+}: {
+  app: AuthAppDetail;
+  href: string;
+}) {
+  const [step, setStep] = useState<Step>("env");
+  const { file } = STEPS[step];
+  const code =
+    step === "env"
+      ? `MULTIVRS_AUTH_ISSUER=${app.issuer}\nMULTIVRS_AUTH_CLIENT_ID=${app.id}\nMULTIVRS_AUTH_SECRET_KEY=${AUTH_KEY_PREFIX[app.environment]}…`
+      : STEPS[step].code;
+  return (
+    <DashCard>
+      <DashCardHeader
+        action={
+          <SegmentedControl
+            aria-label="Step"
+            className="max-w-full overflow-x-auto"
+            onChange={setStep}
+            options={[
+              { label: "1. Variables", value: "env" },
+              { label: "2. Route", value: "route" },
+              { label: "3. Proxy", value: "proxy" },
+              { label: "4. Page", value: "page" },
+            ]}
+            value={step}
+          />
+        }
+        className="flex-wrap"
+        description="Four small files, then people can sign in."
+        icon={LiveSquareTerminal}
+        title="Connect a Next.js app"
+      />
+      <CodeBlock className="m-5 mt-4" code={code} file={file} />
+      <p className="px-5 pb-5 text-[12.5px] leading-relaxed text-muted-foreground">
+        Install it with{" "}
+        <code className="font-geist-mono text-foreground">
+          bun add @multivrs/auth
+        </code>
+        . The secret key was shown when the app was created; make another under{" "}
+        <a
+          className="text-foreground underline underline-offset-4"
+          href={`${href}?view=connect`}
+        >
+          Keys and URLs
+        </a>
+        , where you also list the addresses people may return to.
+      </p>
+    </DashCard>
+  );
+}

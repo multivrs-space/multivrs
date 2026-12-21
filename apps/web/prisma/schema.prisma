@@ -174,6 +174,8 @@ model Project {
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
   usageBlockedUntil      DateTime?
+  // Set while realtime is off because its monthly messages ran out.
+  realtimeBlockedUntil   DateTime?
   usageBlockReason       String?
 
   owner                User                    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
@@ -195,6 +197,7 @@ model Project {
   mailCredentials      MailCredential[]
   mailWebhooks         MailWebhookEndpoint[]
   contentSettings      ProjectContentSettings?
+  keys                 ProjectKey[]
   blobs                ProjectBlob[]
   bulkRedirects        BulkRedirect[]
   edgeConfigEntries    EdgeConfigEntry[]
@@ -472,6 +475,23 @@ model ProjectContentSettings {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@map("project_content_settings")
+}
+
+/// A secret a project's own server code uses to reach its files, realtime
+/// and whatever else it has here. Only its hash is kept.
+model ProjectKey {
+  id         String    @id @default(uuid())
+  projectId  String
+  name       String
+  keyHash    String    @unique
+  keyHint    String
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("project_keys")
 }
 
 model ProjectBlob {
@@ -841,8 +861,29 @@ model ProjectDatabase {
   authTag           String
   // The environment variable the connection string was saved as, if any.
   environmentKey    String?
-  // "ready" | "restoring" | "error"
+  // "production" | "development". A Development database is its own database
+  // and login, and names the Production one it belongs to.
+  environment       String    @default("production")
+  productionId      String?   @unique
+  // "ready" | "restoring" | "error" | "paused" (its login is off) |
+  // "archived" (its data is in backup storage, off the server)
   status            String    @default("ready")
+  // When it was last used, and the server's counters at that reading: a free
+  // database that goes unused is paused.
+  lastActiveAt      DateTime?
+  activityCount     BigInt?
+  pausedAt          DateTime?
+  // The dump a paused database's data is in, or is being written to.
+  archiveKey        String?
+  // The server it's being moved to, until it has arrived.
+  moveToServerId    String?
+  // The automatic API: its public key while it's on, the hash of the secret
+  // one, and whose sign-ins it trusts (an OpenID Connect issuer and audience).
+  apiKey            String?   @unique
+  apiSecretHash     String?   @unique
+  apiSecretHint     String?
+  apiIssuer         String?
+  apiAudience       String?
   // Size on disk at the last hourly measurement.
   sizeBytes         BigInt?
   measuredAt        DateTime?
@@ -851,13 +892,15 @@ model ProjectDatabase {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  owner    User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  project  Project?                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  samples  ProjectDatabaseSample[]
-  restores ProjectDatabaseRestore[] @relation("RestoreTarget")
-  queries  ProjectDatabaseQuery[]
+  owner       User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  project     Project?                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  samples     ProjectDatabaseSample[]
+  restores    ProjectDatabaseRestore[] @relation("RestoreTarget")
+  queries     ProjectDatabaseQuery[]
+  production  ProjectDatabase?         @relation("DatabaseEnvironments", fields: [productionId], references: [id], onDelete: Cascade)
+  development ProjectDatabase?         @relation("DatabaseEnvironments")
 
-  @@unique([projectId, name])
+  @@unique([projectId, name, environment])
   @@index([projectId, createdAt])
   @@index([ownerId, createdAt])
   @@map("project_databases")
@@ -910,10 +953,11 @@ model ProjectDatabaseQuery {
   @@map("project_database_queries")
 }
 
-/// A nightly dump loaded into a new database, run as a one-off job.
+/// Data loaded into a database by a one-off job: a nightly dump, a paused
+/// database's own data, or Production's tables copied to Development.
 model ProjectDatabaseRestore {
   id               String    @id @default(uuid())
-  // The database the dump came from; it may have been deleted since.
+  // The database the data came from; it may have been deleted since.
   sourceDatabaseId String
   sourceKey        String
   targetDatabaseId String

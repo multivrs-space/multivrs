@@ -36,7 +36,7 @@ export default async function Home({
           <div className="eyebrow">Multivrs Auth demo</div>
           <h1>Ship sign-in without building it.</h1>
           <p>
-            This app has no auth code of its own. Sign-in, sign-up, email codes, Google and GitHub
+            This app has no auth code of its own. Sign-in, sign-up, passkeys, two-factor, Google and GitHub
             all run on Multivrs Auth; this app just checks a 60-second token on each request.
           </p>
           <div className="row">

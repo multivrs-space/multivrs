@@ -5,6 +5,7 @@
 resolver = "2"
 members = [
   "apps/auth",
+  "apps/data-api",
   "packages/builder-core",
   "packages/cli",
   "packages/cli-auth",

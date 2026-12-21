@@ -1,5 +1,6 @@
 import "server-only";
 import { ConflictError } from "@multivrs/error-utils";
+import type { Prisma } from "@prisma/client";
 import type {
   AddOnKey,
   DisplayPlan,
@@ -86,6 +87,14 @@ export async function resolveBillingEntitlements(
     spendAlertCents: subscription?.spendAlertCents ?? null,
     subscriptionId: subscription?.id ?? null,
   };
+}
+
+/** The projects one subscription, or one account without one, pays for. */
+export function projectsInScope(scopeKey: string): Prisma.ProjectWhereInput {
+  const [kind, id = ""] = scopeKey.split(":");
+  return kind === "organization"
+    ? { organizationId: id }
+    : { ownerId: id, organizationId: null };
 }
 
 /**
