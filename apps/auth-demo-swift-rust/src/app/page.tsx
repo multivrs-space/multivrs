@@ -1,6 +1,6 @@
 "use bun";
 
-import { auth, paths } from "@/lib/auth";
+import { auth } from "@multivrs/swift-rust";
 
 export default async function Home() {
   const session = await auth();
@@ -17,7 +17,7 @@ export default async function Home() {
             <a className="button" href="/dashboard">
               Open your dashboard
             </a>
-            <form method="post" action={paths.signOut}>
+            <form method="post" action="/api/auth/sign-out">
               <button className="button" type="submit">
                 Sign out
               </button>
@@ -28,10 +28,10 @@ export default async function Home() {
         <>
           <p>Sign in or create an account on pages hosted by Multivrs Auth.</p>
           <div className="actions">
-            <a className="button" href={`${paths.signIn}?return_to=/dashboard`}>
+            <a className="button" href="/api/auth/sign-in?return_to=/dashboard">
               Sign in
             </a>
-            <a className="button" href={paths.signUp}>
+            <a className="button" href="/api/auth/sign-up">
               Sign up
             </a>
           </div>

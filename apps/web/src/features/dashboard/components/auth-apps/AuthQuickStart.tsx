@@ -25,26 +25,20 @@ const GUIDES: Record<Framework, Guide> = {
     steps: {
       route: {
         file: "src/app/api/auth/[action]/route.ts",
-        code: `import { multivrsAuth } from "@multivrs/swift-rust";
-
-export const { GET, POST } = multivrsAuth().handlers;`,
+        code: `export { GET, POST } from "@multivrs/swift-rust/handlers";`,
       },
       proxy: {
         file: "src/proxy.ts",
-        code: `import { multivrsAuth } from "@multivrs/swift-rust";
-
-const auth = multivrsAuth({ protect: ["/dashboard"] });
+        code: `import { multivrsProxy } from "@multivrs/swift-rust";
 
 // Sends signed-out people to sign in, and keeps sessions fresh.
-export default auth.proxy;`,
+export default multivrsProxy({ protect: ["/dashboard"] });`,
       },
       page: {
         file: "src/app/dashboard/page.tsx",
         code: `'use bun';
 
-import { multivrsAuth } from "@multivrs/swift-rust";
-
-const { currentUser } = multivrsAuth();
+import { currentUser } from "@multivrs/swift-rust";
 
 export default async function Dashboard() {
   const user = await currentUser();

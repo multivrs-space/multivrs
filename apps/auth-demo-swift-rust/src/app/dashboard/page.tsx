@@ -1,8 +1,7 @@
 "use bun";
 
-import { initialSession } from "@multivrs/swift-rust";
+import { auth, initialSession } from "@multivrs/swift-rust";
 import { redirect } from "swift-rust/router";
-import { auth, paths } from "@/lib/auth";
 import LiveSession from "./live-session";
 
 export const metadata = { title: "Dashboard" };
@@ -10,7 +9,7 @@ export const metadata = { title: "Dashboard" };
 // proxy.ts already sends signed-out people to sign in; this page checks too.
 export default async function Dashboard() {
   const session = await auth();
-  if (!session) redirect(`${paths.signIn}?return_to=/dashboard`);
+  if (!session) redirect("/api/auth/sign-in?return_to=/dashboard");
 
   return (
     <>
@@ -28,7 +27,7 @@ export default async function Dashboard() {
       </dl>
       <h2>In the browser</h2>
       <LiveSession session={initialSession(session)} />
-      <form method="post" action={paths.signOut}>
+      <form method="post" action="/api/auth/sign-out">
         <button className="button" type="submit">
           Sign out
         </button>

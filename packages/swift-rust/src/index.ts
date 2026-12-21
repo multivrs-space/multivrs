@@ -1,22 +1,19 @@
 // Multivrs Auth for swift-rust.
 //
-//   // src/lib/auth.ts
-//   import { multivrsAuth } from "@multivrs/swift-rust";
-//   export const { handlers, proxy, auth, currentUser, paths } = multivrsAuth({
-//     protect: ["/dashboard"],
-//   });
-//
-//   // src/app/api/auth/[action]/route.ts
-//   import { handlers } from "@/lib/auth";
-//   export const { GET, POST } = handlers;
-//
 //   // src/proxy.ts: keeps sign-ins fresh and guards the protected paths.
-//   export { proxy as default } from "@/lib/auth";
+//   import { multivrsProxy } from "@multivrs/swift-rust";
+//   export default multivrsProxy({ protect: ["/dashboard"] });
+//
+//   // src/app/api/auth/[action]/route.ts: sign-in, sign-up, callback, sign-out.
+//   export { GET, POST } from "@multivrs/swift-rust/handlers";
 //
 //   // In any page or layout:
+//   import { auth } from "@multivrs/swift-rust";
 //   const session = await auth(); // { userId, sessionId, claims, token } or null
 //
 // Reads MULTIVRS_AUTH_ISSUER, MULTIVRS_AUTH_CLIENT_ID and MULTIVRS_AUTH_SECRET_KEY.
+// For settings beyond those (another sign-in path, a custom fetch), make one
+// instance with multivrsAuth({ ... }) and use its handlers, proxy and auth.
 // Your database, files, realtime and email are at @multivrs/swift-rust/data,
 // /storage, /realtime and /mail.
 
@@ -152,6 +149,39 @@ export function multivrsAuth(options: SwiftRustAuthOptions = {}) {
     },
     paths: web.paths,
   };
+}
+
+// ------------------------------------------------------------ from the environment
+
+let shared: ReturnType<typeof multivrsAuth> | undefined;
+/** The instance auth(), currentUser() and the route handlers share, set up from env. */
+export function defaultAuth(): ReturnType<typeof multivrsAuth> {
+  shared ??= multivrsAuth();
+  return shared;
+}
+
+/**
+ * For src/proxy.ts: `export default multivrsProxy({ protect: ["/dashboard"] })`.
+ * Keeps sign-ins fresh on every page and sends signed-out people on protected
+ * paths to sign in.
+ */
+export function multivrsProxy(
+  options: Pick<SwiftRustAuthOptions, "protect" | "basePath"> = {},
+): (ctx: RouteRequest) => Promise<RouteControl | undefined> {
+  return multivrsAuth(options).proxy;
+}
+
+/**
+ * The signed-in user's ids and claims, or null. In pages and layouts it reads
+ * the request being rendered; in route handlers pass the request.
+ */
+export function auth(request?: Request): Promise<AuthState | null> {
+  return defaultAuth().auth(request);
+}
+
+/** The signed-in user's full profile (needs MULTIVRS_AUTH_SECRET_KEY), or null. */
+export function currentUser(request?: Request): Promise<User | null> {
+  return defaultAuth().currentUser(request);
 }
 
 /**

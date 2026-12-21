@@ -381,6 +381,15 @@ export const docPageType = defineType({
         "Optional parent page if this is a sub-page in the sidebar (e.g. under Functions or Sandbox).",
     }),
     defineField({
+      name: "sdks",
+      title: "Only for some SDKs",
+      type: "array",
+      of: [{ type: "string" }],
+      options: { list: SDK_OPTIONS },
+      description:
+        "Show this page in the sidebar only when one of these SDKs is picked. Leave empty to show it for every SDK.",
+    }),
+    defineField({
       name: "section",
       title: "Sidebar Section",
       type: "string",

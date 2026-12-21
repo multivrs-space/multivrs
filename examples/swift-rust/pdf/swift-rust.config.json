@@ -1,0 +1,6 @@
+{
+  "rendering": "ssr",
+  "experimental": {
+    "pdf": true
+  }
+}

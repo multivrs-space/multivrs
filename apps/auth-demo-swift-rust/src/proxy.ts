@@ -1,4 +1,5 @@
-// Runs before every page: keeps sign-ins fresh and guards /dashboard.
-// Pages that read the signed-in user start with 'use bun', so they render
-// for each request instead of once at build time.
-export { proxy as default } from "@/lib/auth";
+import { multivrsProxy } from "@multivrs/swift-rust";
+
+// Keeps sign-ins fresh on every page and sends signed-out people on
+// /dashboard to sign in.
+export default multivrsProxy({ protect: ["/dashboard"] });

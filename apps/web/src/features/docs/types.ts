@@ -17,6 +17,8 @@ export interface DocSubItem {
   badge?: DocsBadge;
   /** Has a version for each SDK, at /docs/<sdk>/<slug>. */
   perSdk: boolean;
+  /** Listed in the sidebar only for these SDKs; every SDK when missing. */
+  sdks?: string[];
 }
 
 export interface DocItem {
@@ -34,6 +36,8 @@ export interface DocItem {
   section: DocsSection;
   /** Has a version for each SDK, at /docs/<sdk>/<slug>. */
   perSdk: boolean;
+  /** Listed in the sidebar only for these SDKs; every SDK when missing. */
+  sdks?: string[];
   children?: DocSubItem[];
 }
 

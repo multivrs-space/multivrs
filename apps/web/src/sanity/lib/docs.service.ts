@@ -21,6 +21,7 @@ interface RawNavChild {
   icon?: string;
   summary?: string;
   perSdk?: boolean;
+  sdks?: string[] | null;
 }
 
 interface RawNavItem {
@@ -33,6 +34,7 @@ interface RawNavItem {
   section?: string;
   summary?: string;
   perSdk?: boolean;
+  sdks?: string[] | null;
   children?: RawNavChild[];
 }
 
@@ -45,6 +47,12 @@ interface RawNavCategory {
   section?: string;
   description?: string;
   items?: RawNavItem[];
+}
+
+/** A page's SDK list, with draft-preview markers removed; none means every SDK. */
+function sdkList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  return value.map((sdk) => stegaClean(String(sdk)));
 }
 
 export async function getDocsNavigation(
@@ -74,6 +82,7 @@ export async function getDocsNavigation(
           summary: child.summary,
           badge: child.badge as any,
           perSdk: child.perSdk === true,
+          sdks: sdkList(child.sdks),
         }));
 
         const hasChildren = children.length > 0;
@@ -93,6 +102,7 @@ export async function getDocsNavigation(
               ? "reference"
               : "guides",
           perSdk: item.perSdk === true,
+          sdks: sdkList(item.sdks),
           hasChevron: hasChildren,
           children: hasChildren ? children : undefined,
         };

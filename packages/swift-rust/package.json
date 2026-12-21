@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/swift-rust",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Multivrs for swift-rust apps: sign-in, users, your database, files, realtime and email in one install.",
   "type": "module",
   "license": "MIT",
@@ -9,6 +9,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./handlers": "./src/handlers.ts",
     "./data": "./src/data.ts",
     "./storage": "./src/storage.ts",
     "./storage/client": "./src/storage-client.ts",

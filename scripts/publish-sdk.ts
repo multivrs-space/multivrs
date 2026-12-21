@@ -165,6 +165,9 @@ async function build(name: string) {
       ...entries.map((entry) => entry.file),
       "--outdir",
       "dist",
+      // Entries can import each other; keep dist/ laid out like src/.
+      "--root",
+      "src",
       "--target",
       "node",
       "--format",

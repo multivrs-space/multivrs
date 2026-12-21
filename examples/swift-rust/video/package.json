@@ -1,0 +1,21 @@
+{
+  "name": "swift-rust-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "swift-rust dev",
+    "build": "swift-rust build",
+    "start": "cd dist && bun server.mjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "swift-rust": "^1.13.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.9.0"
+  }
+}
