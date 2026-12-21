@@ -45,6 +45,17 @@
         "dev"
       ],
       "port": 3100
+    },
+    {
+      "name": "auth-demo-swift-rust",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/auth-demo-swift-rust",
+        "dev"
+      ],
+      "port": 3200
     }
   ]
 }

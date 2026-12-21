@@ -1,0 +1,24 @@
+{
+  "name": "auth-demo-swift-rust",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "swift-rust dev --port 3200",
+    "build": "NODE_ENV=production swift-rust build",
+    "start": "swift-rust start",
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@multivrs/swift-rust": "*",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "swift-rust": "^1.13.0"
+  },
+  "devDependencies": {
+    "@repo/biome-config": "*",
+    "@types/react": "^19.0.0",
+    "typescript": "5.9.2"
+  }
+}

@@ -83,3 +83,28 @@ export const DEFAULT_DOCS_SDK = "swift-rust";
 export function docsSdk(id?: string | null): DocsSdk | undefined {
   return DOCS_SDKS.find((sdk) => sdk.id === id);
 }
+
+/**
+ * Pages written for each SDK live under /docs/<sdk>/..., like
+ * /docs/nextjs/auth/quickstart; pages that are the same for every SDK keep
+ * their plain address. A page slug must not start with an SDK id followed by
+ * more segments, or its address would read as that SDK's version of a page.
+ */
+export function splitDocsSdk(pathname: string): {
+  sdk: string | null;
+  path: string;
+} {
+  const [, id, rest] = pathname.match(/^\/docs\/([^/]+)(\/.+)$/) ?? [];
+  if (id && rest && docsSdk(id)) {
+    return { sdk: id, path: `/docs${rest}` };
+  }
+  return { sdk: null, path: pathname };
+}
+
+/** The address of a page's version for one SDK: /docs/x → /docs/<sdk>/x. */
+export function docsSdkPath(path: string, sdk: string): string {
+  const plain = splitDocsSdk(path).path;
+  return plain.startsWith("/docs/")
+    ? `/docs/${sdk}${plain.slice("/docs".length)}`
+    : plain;
+}

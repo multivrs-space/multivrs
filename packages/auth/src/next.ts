@@ -16,7 +16,20 @@ import { cookies, headers } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { Auth, type AuthConfig, type Tokens, type User } from "./client";
 import { AuthError } from "./errors";
-import { type Claims, decodeJwt } from "./jwt";
+import type { Claims } from "./jwt";
+import {
+  AGAIN,
+  type CookieScope,
+  cookieOptions,
+  first,
+  hostOf,
+  PENDING,
+  safePath,
+  scopeFor,
+  sharedDomain,
+  stale,
+  THIRTY_DAYS,
+} from "./shared";
 
 export interface NextAuthOptions extends Partial<AuthConfig> {
   /** Where the route handler lives. Default `/api/auth`. */
@@ -43,79 +56,6 @@ export interface AuthState {
   token: string;
 }
 
-const ACCESS = "mv_at";
-const REFRESH = "mv_rt";
-const PENDING = "mv_pkce";
-/** Marks a sign-in started over from the callback. */
-const AGAIN = "again.";
-/**
- * Shared cookies get their own names. A browser can hold a host-only and a
- * domain cookie with the same name, and sends both with no way to tell them apart.
- */
-const SHARED_ACCESS = "mv_at_shared";
-const SHARED_REFRESH = "mv_rt_shared";
-/** Where every subdomain is a different customer's app. */
-const PUBLIC_DOMAINS = ["multivrs.app"];
-const THIRTY_DAYS = 60 * 60 * 24 * 30;
-
-/** Only paths on this site, so a link can never bounce someone elsewhere. */
-function safePath(value: string | null | undefined): string {
-  if (!value?.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
-  return value;
-}
-
-/** Refresh a little early, so a token never expires mid-request. */
-function stale(token: string | undefined): boolean {
-  if (!token) return true;
-  try {
-    const exp = decodeJwt(token).claims.exp;
-    return typeof exp !== "number" || exp - 10 <= Date.now() / 1000;
-  } catch {
-    return true;
-  }
-}
-
-function cookieOptions(secure: boolean, maxAge: number, path = "/") {
-  return { httpOnly: true, secure, sameSite: "lax" as const, path, maxAge };
-}
-
-/** The shared domain, tidied, or undefined when logins stay on one host. */
-function sharedDomain(value: string | undefined): string | undefined {
-  const domain = value?.trim().toLowerCase().replace(/^\./, "");
-  if (!domain) return undefined;
-  if (!/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(domain)) {
-    throw new AuthError(
-      "config",
-      `cookieDomain must be a domain such as example.com, not "${value}"`,
-    );
-  }
-  if (PUBLIC_DOMAINS.includes(domain)) {
-    throw new AuthError(
-      "config",
-      `cookieDomain can't be ${domain}: other people's apps live there too. Use your own domain.`,
-    );
-  }
-  return domain;
-}
-
-interface CookieScope {
-  access: string;
-  refresh: string;
-  domain?: string;
-}
-
-const HOST_ONLY: CookieScope = { access: ACCESS, refresh: REFRESH };
-
-/** The first entry of a forwarded header: the one nearest the browser. */
-function first(value: string | null): string {
-  return (value?.split(",")[0] ?? "").trim().toLowerCase();
-}
-
-/** The host (with its port) that the browser asked for. */
-function hostOf(requestHeaders: Headers): string {
-  return first(requestHeaders.get("x-forwarded-host")) || first(requestHeaders.get("host"));
-}
-
 /**
  * The address in the browser's address bar. `nextUrl` holds the server's own
  * idea of it, which is wrong behind a proxy and when one app serves several hosts.
@@ -130,15 +70,6 @@ function originOf(request: NextRequest): string {
   } catch {
     return request.nextUrl.origin;
   }
-}
-
-/** Which cookies a host uses. Browsers refuse a domain the host isn't part of. */
-function scopeFor(requestHeaders: Headers, domain: string | undefined): CookieScope {
-  if (!domain) return HOST_ONLY;
-  const host = hostOf(requestHeaders).replace(/:\d+$/, "");
-  return host === domain || host.endsWith(`.${domain}`)
-    ? { access: SHARED_ACCESS, refresh: SHARED_REFRESH, domain }
-    : HOST_ONLY;
 }
 
 export function multivrsAuth(options: NextAuthOptions = {}) {

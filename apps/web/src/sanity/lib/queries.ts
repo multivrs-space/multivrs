@@ -147,6 +147,12 @@ export const sellerTemplatesQuery = defineQuery(`
   }
 `);
 
+/**
+ * A page has a version for each SDK when its code or cards change with the
+ * reader's SDK.
+ */
+const PER_SDK = `"perSdk": count(body[_type == "sdkCode"]) > 0 || count(body[_type == "cardGrid" && count(items[count(showFor) > 0]) > 0]) > 0`;
+
 export const docsNavigationQuery = defineQuery(`
   *[_type == "docCategory"] | order(order asc) {
     _id,
@@ -169,6 +175,7 @@ export const docsNavigationQuery = defineQuery(`
       icon,
       section,
       summary,
+      ${PER_SDK},
       "children": *[_type == "docPage" && parent._ref == ^._id] | order(order asc) {
         _id,
         _type,
@@ -178,7 +185,8 @@ export const docsNavigationQuery = defineQuery(`
         badge,
         order,
         icon,
-        summary
+        summary,
+        ${PER_SDK}
       }
     }
   }
@@ -195,6 +203,7 @@ export const docPageBySlugQuery = defineQuery(`
     badge,
     icon,
     body,
+    ${PER_SDK},
     category->{ _id, _type, title, "slug": slug.current },
     parent->{ _id, _type, title, "slug": slug.current }
   }
@@ -202,7 +211,8 @@ export const docPageBySlugQuery = defineQuery(`
 
 export const allDocPageSlugsQuery = defineQuery(`
   *[_type == "docPage" && defined(slug.current)]{
-    "slug": slug.current
+    "slug": slug.current,
+    ${PER_SDK}
   }
 `);
 

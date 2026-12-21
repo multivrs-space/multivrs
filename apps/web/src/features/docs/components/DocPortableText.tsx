@@ -19,6 +19,7 @@ import { useState } from "react";
 import type { SanityLanguage } from "@/sanity/lib/languages.service";
 import { DocsCardGrid } from "./DocsCardGrid";
 import { DocsSdkCode } from "./DocsSdkCode";
+import { useDocsHref } from "./DocsSdkContext";
 import { SupportedLanguagesGrid } from "./SupportedLanguagesGrid";
 
 export function CodeBlockRenderer({
@@ -189,14 +190,15 @@ export const docPortableTextComponents: PortableTextComponents = {
         {children}
       </code>
     ),
-    link: ({ children, value }) => {
+    link: function DocLink({ children, value }) {
+      const docsHref = useDocsHref();
       const href = value?.href || "#";
       const isInternal = href.startsWith("/") || href.startsWith("#");
 
       if (isInternal) {
         return (
           <Link
-            href={href}
+            href={docsHref(href)}
             className="underline underline-offset-4 decoration-border hover:decoration-foreground text-foreground font-medium transition-colors"
           >
             {children}

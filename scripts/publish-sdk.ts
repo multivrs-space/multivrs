@@ -5,7 +5,7 @@
  * which the dashboard builds from; only the copy in each package's dist/ is
  * published, with compiled JavaScript and type definitions.
  *
- *   bun scripts/publish-sdk.ts                 build and check all four
+ *   bun scripts/publish-sdk.ts                 build and check all of them
  *   bun scripts/publish-sdk.ts auth data       only these
  *   bun scripts/publish-sdk.ts --publish       build, then npm publish
  *   bun scripts/publish-sdk.ts --publish --otp=123456
@@ -19,7 +19,7 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const say = (line: string) => process.stdout.write(`${line}\n`);
-const ALL = ["auth", "data", "storage", "realtime"];
+const ALL = ["auth", "data", "storage", "realtime", "swift-rust"];
 const args = process.argv.slice(2);
 const publish = args.includes("--publish");
 const otp = args.find((arg) => arg.startsWith("--otp="));
@@ -58,7 +58,26 @@ import { connect } from "@multivrs/realtime/client";
 \`\`\`
 
 Your project's Realtime page in the Multivrs dashboard has your keys and examples.`,
+  "swift-rust": `Multivrs for swift-rust apps: sign-in and users, your database, files, realtime and email in one install.
+
+\`\`\`ts
+import { multivrsAuth } from "@multivrs/swift-rust";
+import { dataAs } from "@multivrs/swift-rust/data";
+\`\`\`
+
+Create an Auth app in the Multivrs dashboard; its Connect page has the setup for swift-rust and your keys.`,
 };
+
+/** Our own packages a package depends on, at the versions in this repo. */
+function ownDependencies(source: { dependencies?: Record<string, string> }) {
+  const entries = Object.keys(source.dependencies ?? {}).map((dep) => {
+    if (!dep.startsWith("@multivrs/")) throw new Error(`Unexpected dependency ${dep}`);
+    const dir = join(ROOT, "packages", dep.slice("@multivrs/".length));
+    const { version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    return [dep, `^${version}`];
+  });
+  return entries.length ? { dependencies: Object.fromEntries(entries) } : {};
+}
 
 async function run(cmd: string[], cwd: string) {
   const proc = Bun.spawn(cmd, { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
@@ -151,12 +170,10 @@ async function build(name: string) {
     sideEffects: false,
     homepage: "https://multivrs.space",
     keywords: ["multivrs", name],
-    ...(source.peerDependencies && {
-      peerDependencies: source.peerDependencies,
-      peerDependenciesMeta: Object.fromEntries(
-        Object.keys(source.peerDependencies).map((dep) => [dep, { optional: true }]),
-      ),
-    }),
+    ...ownDependencies(source),
+    // Optional only where the package says so, as @multivrs/auth does for Next.js.
+    ...(source.peerDependencies && { peerDependencies: source.peerDependencies }),
+    ...(source.peerDependenciesMeta && { peerDependenciesMeta: source.peerDependenciesMeta }),
     publishConfig: { access: "public" },
   };
   writeFileSync(join(out, "package.json"), `${JSON.stringify(published, null, 2)}\n`);
