@@ -1,0 +1,128 @@
+//! Links in sign-in and verification emails. Opening one only shows a page:
+//! mail scanners open links too, so signing in takes a press (which the page
+//! makes by itself in the browser that asked).
+
+use axum::extract::{Query, State as AxState};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::get;
+use axum::{Form, Router};
+use axum_extra::extract::CookieJar;
+use serde::Deserialize;
+
+use super::hosted::{
+    ASK_COOKIE, csrf, csrf_failed, csrf_ok, finish_sign_in, limited, safe_return, server_error,
+    user_for_email, verified_user, with_jar,
+};
+use crate::apps::App;
+use crate::html::q;
+use crate::ratelimit::MINUTE;
+use crate::verify::{self, Link};
+use crate::views::{self, Ctx, LinkPage};
+use crate::{Client, HostApp, State};
+
+pub fn router() -> Router<State> {
+    Router::new().route("/sign-in/link", get(page).post(open))
+}
+
+#[derive(Deserialize)]
+struct LinkParams {
+    #[serde(default)]
+    token: String,
+}
+
+async fn find(
+    state: &State,
+    app: &App,
+    jar: &CookieJar,
+    token: &str,
+) -> sqlx::Result<Option<Link>> {
+    let browser = jar.get(ASK_COOKIE).map(|cookie| cookie.value());
+    Ok(verify::peek_link(&state.db, &app.id, token, browser)
+        .await?
+        .filter(|link| link.verifies_email || app.settings.methods.email_link))
+}
+
+/// Whether this browser may use the link. One that verifies an address must
+/// come back to the browser that signed up: opened elsewhere, it could
+/// confirm an account a stranger made, password and all, with your address.
+fn usable(app: &App, link: &Link) -> bool {
+    link.same_browser || !(link.verifies_email || app.settings.email_link_same_browser)
+}
+
+async fn page(
+    AxState(state): AxState<State>,
+    HostApp(app): HostApp,
+    jar: CookieJar,
+    Query(params): Query<LinkParams>,
+) -> Response {
+    let link = match find(&state, &app, &jar, &params.token).await {
+        Ok(link) => link,
+        Err(error) => return server_error(error.into()),
+    };
+    let view = match &link {
+        None => LinkPage::Gone,
+        Some(link) if !usable(&app, link) => LinkPage::WrongBrowser {
+            has_code: link.verifies_email || app.settings.methods.email_code,
+        },
+        Some(link) => LinkPage::Ready {
+            token: &params.token,
+            email: &link.email,
+            verifies: link.verifies_email,
+            at_once: link.same_browser,
+        },
+    };
+    let (jar, csrf) = csrf(&state, jar);
+    let ctx = Ctx {
+        app: &app,
+        csrf: &csrf,
+        return_to: "/account",
+    };
+    with_jar(jar, views::link(&ctx, view))
+}
+
+#[derive(Deserialize)]
+struct LinkForm {
+    csrf: String,
+    token: String,
+}
+
+async fn open(
+    AxState(state): AxState<State>,
+    HostApp(app): HostApp,
+    client: Client,
+    jar: CookieJar,
+    Form(form): Form<LinkForm>,
+) -> Response {
+    if !csrf_ok(&jar, &form.csrf) {
+        return csrf_failed();
+    }
+    let fail =
+        |message: &str| Redirect::to(&format!("/sign-in?error={}", q(message))).into_response();
+    if limited(&state, format!("verify:ip:{}", client.key()), 30, MINUTE) {
+        return fail("Too many attempts. Wait a minute and try again.");
+    }
+    let link = match find(&state, &app, &jar, &form.token).await {
+        Ok(Some(link)) if usable(&app, &link) => link,
+        Ok(_) => return fail("That link has expired or was already used. Ask for a new one."),
+        Err(error) => return server_error(error.into()),
+    };
+    match verify::use_link(&state.db, &app.id, &form.token).await {
+        Ok(true) => {}
+        Ok(false) => return fail("That link has expired or was already used. Ask for a new one."),
+        Err(error) => return server_error(error.into()),
+    }
+    let (found, method) = if link.verifies_email {
+        let found = verified_user(&state, &app, &client, &link.email).await;
+        (found, "email_verification")
+    } else {
+        let method = "email_link";
+        let found = user_for_email(&state, &app, &client, &link.email, method).await;
+        (found, method)
+    };
+    let return_to = safe_return(link.data["return_to"].as_str());
+    match found {
+        Ok(Ok(user)) => finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await,
+        Ok(Err(reason)) => fail(reason),
+        Err(error) => server_error(error),
+    }
+}

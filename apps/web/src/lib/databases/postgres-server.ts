@@ -33,7 +33,7 @@ const MAX_ROWS = 500;
 /** How long one statement may run, so a slow query can't hold a connection. */
 const STATEMENT_TIMEOUT_MS = 15_000;
 /** Connections one database's login may hold open at once. */
-const CONNECTION_LIMIT = 20;
+const CONNECTION_LIMIT = { free: 10, paid: 20 };
 
 const IDENTIFIER = /^[a-z][a-z0-9_]{2,62}$/;
 const PASSWORD = /^[A-Za-z0-9]{32,}$/;
@@ -170,7 +170,7 @@ export async function createServerDatabase(login: DatabaseLogin) {
   await withAdmin(login.server, async (client) => {
     await closeBuiltInDatabases(client);
     await client.query(
-      `CREATE ROLE ${role} WITH LOGIN PASSWORD '${login.password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT ${CONNECTION_LIMIT}`,
+      `CREATE ROLE ${role} WITH LOGIN PASSWORD '${login.password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT ${CONNECTION_LIMIT[login.server.plan]}`,
     );
     try {
       // Managed servers (RDS) need the admin to be a member of a role before
@@ -196,7 +196,37 @@ export async function dropServerDatabase(login: DatabaseLogin) {
     await client.query(
       `DROP DATABASE IF EXISTS "${login.databaseName}" WITH (FORCE)`,
     );
-    await client.query(`DROP ROLE IF EXISTS "${login.roleName}"`);
+    await client.query(
+      `DROP ROLE IF EXISTS "${login.roleName}", "${apiRoleOf(login)}"`,
+    );
+  });
+}
+
+/** What the automatic API's requests run as; nobody signs in as it. */
+export function apiRoleOf(login: Pick<DatabaseLogin, "roleName">): string {
+  return `${login.roleName}_api`;
+}
+
+/**
+ * Make the API's role, which owns nothing, and let the database's own login
+ * turn into it (but not have its rights all along). Safe to repeat.
+ */
+export async function createApiRole(login: DatabaseLogin) {
+  assertSafe(login);
+  const role = apiRoleOf(login);
+  await withAdmin(login.server, async (client) => {
+    const { rowCount } = await client.query(
+      "SELECT FROM pg_roles WHERE rolname = $1",
+      [role],
+    );
+    if (!rowCount) {
+      await client.query(
+        `CREATE ROLE "${role}" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`,
+      );
+    }
+    await client.query(
+      `GRANT "${role}" TO "${login.roleName}" WITH INHERIT FALSE, SET TRUE`,
+    );
   });
 }
 
@@ -409,6 +439,11 @@ export interface ServerDatabaseUsage {
   blocksHit: bigint;
   blocksRead: bigint;
   deadlocks: bigint;
+  /**
+   * Grows with every client that connects and every query it runs. Postgres's
+   * own upkeep doesn't move it, and neither does measuring.
+   */
+  activity: bigint;
 }
 
 /** Every customer database on a server, measured in one query. */
@@ -428,7 +463,8 @@ export async function measureServerDatabases(
               s.tup_deleted::text AS deleted,
               s.blks_hit::text AS hit,
               s.blks_read::text AS blocks_read,
-              s.deadlocks::text AS deadlocks
+              s.deadlocks::text AS deadlocks,
+              (s.sessions + ceil(s.active_time)::bigint)::text AS activity
          FROM pg_database d
          JOIN pg_stat_database s ON s.datid = d.oid
         WHERE d.datname ~ '^db_[0-9a-f]{12}$'`,
@@ -447,6 +483,7 @@ export async function measureServerDatabases(
     blocksHit: BigInt(row.hit ?? 0),
     blocksRead: BigInt(row.blocks_read ?? 0),
     deadlocks: BigInt(row.deadlocks ?? 0),
+    activity: BigInt(row.activity ?? 0),
   }));
 }
 
@@ -467,6 +504,29 @@ export async function setServerDatabaseReadOnly(
         ? `ALTER DATABASE ${database} SET default_transaction_read_only = on`
         : `ALTER DATABASE ${database} RESET default_transaction_read_only`,
     );
+    await client.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        WHERE datname = $1 AND pid <> pg_backend_pid()`,
+      [databaseName],
+    );
+  });
+}
+
+/**
+ * Turn a database's login off, closing what it has open, or on again. The
+ * data stays where it is, and only the admin can reach it meanwhile.
+ */
+export async function setServerDatabaseLogin(
+  server: DatabaseServer,
+  databaseName: string,
+  enabled: boolean,
+) {
+  assertDatabaseName(databaseName);
+  await withAdmin(server, async (client) => {
+    await client.query(
+      `ALTER ROLE "${databaseName}" ${enabled ? "LOGIN" : "NOLOGIN"}`,
+    );
+    if (enabled) return;
     await client.query(
       `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
         WHERE datname = $1 AND pid <> pg_backend_pid()`,
@@ -497,7 +557,7 @@ export async function databaseConnections(
     idleInTransaction:
       count("idle in transaction") + count("idle in transaction (aborted)"),
     total: rows.reduce((sum, row) => sum + Number(row.count), 0),
-    limit: CONNECTION_LIMIT,
+    limit: CONNECTION_LIMIT[server.plan],
   };
 }
 

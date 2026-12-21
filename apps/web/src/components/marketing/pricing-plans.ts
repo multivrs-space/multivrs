@@ -9,6 +9,7 @@ import {
   Cpu,
   Database,
   Earth,
+  Fingerprint,
   Gauge,
   GitBranch,
   Globe,
@@ -16,6 +17,7 @@ import {
   LifeBuoy,
   type LucideIcon,
   Mailbox,
+  Radio,
   RadioTower,
   Shield,
   ShieldCheck,
@@ -30,6 +32,10 @@ import {
 } from "lucide-react";
 
 const FEATURE_ICON_RULES: Array<{ icon: LucideIcon; words: string[] }> = [
+  // Data products
+  { icon: Fingerprint, words: ["auth", "sign-in"] },
+  { icon: Radio, words: ["realtime"] },
+
   // Mail & messaging
   {
     icon: Mailbox,
@@ -39,7 +45,13 @@ const FEATURE_ICON_RULES: Array<{ icon: LucideIcon; words: string[] }> = [
   // Containers & Sandboxes
   {
     icon: Boxes,
-    words: ["sandbox container", "sandbox", "container", "containers", "isolated"],
+    words: [
+      "sandbox container",
+      "sandbox",
+      "container",
+      "containers",
+      "isolated",
+    ],
   },
 
   // Serverless & Invocations & Compute
@@ -62,13 +74,7 @@ const FEATURE_ICON_RULES: Array<{ icon: LucideIcon; words: string[] }> = [
   // Seats & Users
   {
     icon: User,
-    words: [
-      "developer seat",
-      "user seat",
-      "personal",
-      "1 user",
-      "1 developer",
-    ],
+    words: ["developer seat", "user seat", "personal", "1 user", "1 developer"],
   },
   {
     icon: UsersRound,
@@ -89,7 +95,7 @@ const FEATURE_ICON_RULES: Array<{ icon: LucideIcon; words: string[] }> = [
   // Storage & Databases
   {
     icon: Database,
-    words: ["storage", "fast data transfer & storage"],
+    words: ["database", "databases", "postgres"],
   },
 
   // Bandwidth & Data Transfer & CDN

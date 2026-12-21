@@ -1,7 +1,6 @@
 import {
   dollars,
   RECOMMENDED_METER_RATES,
-  RECOMMENDED_PLAN_ECONOMICS,
 } from "../../lib/payments/pricing-economics";
 import type {
   PricingComparison,
@@ -106,7 +105,7 @@ const rate = RECOMMENDED_METER_RATES;
 const comparison = {
   title: "Compare every Multivrs plan",
   description:
-    "Plan entitlements and monthly usage limits for the complete Multivrs platform, including two-way email.",
+    "Plan entitlements and monthly usage limits for the complete Multivrs platform, including databases, sign-in and two-way email.",
   searchPlaceholder: "Search features…",
   plans: [
     {
@@ -128,7 +127,8 @@ const comparison = {
       _type: "pricingPlan" as const,
       key: "enterprise" as const,
       name: "Enterprise",
-      description: "For scaling organizations — Custom contracted limits and support",
+      description:
+        "For scaling organizations — Custom contracted limits and support",
     },
   ],
   sections: [
@@ -225,7 +225,7 @@ const comparison = {
           values(
             text("5 GB / month included", "hard limit"),
             text(
-              "50 GB / month included",
+              "250 GB / month included",
               `then ${dollars(rate.containerEgress.retailPriceUsd)} per GB`,
             ),
             CUSTOM,
@@ -386,7 +386,7 @@ const comparison = {
             values(
               text("1 GB included", "hard limit"),
               text(
-                "5 GB included",
+                "100 GB included",
                 `then ${dollars(rate.r2Storage.retailPriceUsd)} per GB-month`,
               ),
               CUSTOM,
@@ -425,7 +425,7 @@ const comparison = {
             values(
               text("5 GB / month included", "hard limit"),
               text(
-                "50 GB / month included",
+                "250 GB / month included",
                 `then ${dollars(rate.containerEgress.retailPriceUsd)} per GB`,
               ),
               CUSTOM,
@@ -911,6 +911,211 @@ const comparison = {
       ],
     ),
     section(
+      "database",
+      "Multivrs Database",
+      "Managed Postgres with a Production and a Development side, and an automatic API. On Pro it's a $20/month add-on.",
+      [
+        group("databases", "Databases", [
+          feature(
+            "databases-included",
+            "Databases",
+            "available",
+            values(
+              text("2 included"),
+              text("3 with the add-on", "then $5 per database-month"),
+              CUSTOM,
+            ),
+            "Each comes with a separate Development side that isn't counted.",
+          ),
+          feature(
+            "database-storage",
+            "Storage for each database",
+            "available",
+            values(
+              text("1 GB", "read-only past it"),
+              text("10 GB", "then $0.35 per GB-month"),
+              CUSTOM,
+            ),
+            "Shared by Production and Development.",
+          ),
+          feature(
+            "database-backups",
+            "Automatic backups",
+            "available",
+            values(EXCLUDED, text("7 daily & 4 weekly"), CUSTOM),
+          ),
+          feature(
+            "database-always-on",
+            "Always on",
+            "available",
+            values(
+              text("Paused after 7 days unused", "nothing is lost"),
+              INCLUDED,
+              INCLUDED,
+            ),
+          ),
+          feature(
+            "database-editors",
+            "Table & SQL editors",
+            "available",
+            all(INCLUDED),
+          ),
+        ]),
+        group("database-api", "Automatic API", [
+          feature(
+            "database-api-requests",
+            "Read & change tables from your pages",
+            "preview",
+            all(INCLUDED),
+            "Every table gets an address for reading, adding, changing and deleting rows, with filters and sorting. No server of your own in between.",
+          ),
+          feature(
+            "database-api-traffic",
+            "API requests",
+            "preview",
+            all(text("No monthly limit", "up to 100 a second per database")),
+            "Requests aren't counted or charged. Each answer returns up to 1,000 rows.",
+          ),
+          feature(
+            "database-row-rules",
+            "Access rules for each row",
+            "preview",
+            all(INCLUDED),
+            "Choose who may read, add, change and delete which rows: everyone, signed-in people, or only a row's owner. Postgres itself enforces them.",
+          ),
+          feature(
+            "database-api-sign-in",
+            "Works with Multivrs Auth or your own sign-in",
+            "preview",
+            all(INCLUDED),
+          ),
+          feature(
+            "database-api-keys",
+            "Public & secret keys",
+            "preview",
+            all(INCLUDED),
+            "The public key is safe in a page and follows your rules. The secret key stays on your server.",
+          ),
+        ]),
+      ],
+    ),
+    section(
+      "auth",
+      "Multivrs Auth",
+      "Sign-in pages, users and sessions for the apps you build.",
+      [
+        group("auth-users", "Users & apps", [
+          feature(
+            "auth-monthly-users",
+            "Monthly active users",
+            "preview",
+            values(
+              text("50,000 included"),
+              text("100,000 included", "then $0.005 per user"),
+              CUSTOM,
+            ),
+            "Someone who uses any of your Production apps in the month. Development users are never counted, and nobody is ever kept from signing in.",
+          ),
+          feature(
+            "auth-emails",
+            "Emails from Auth",
+            "preview",
+            values(
+              text("10,000 / month", "then sign-in codes pause"),
+              text("50,000 / month", "then $1 per 1K"),
+              CUSTOM,
+            ),
+            "Sign-in codes and links, address checks and account notices. Past the limit on Hobby, sign-in codes and links pause until next month; passwords, passkeys, Google and GitHub keep working.",
+          ),
+          feature("auth-apps", "Auth apps", "preview", all(text("Unlimited"))),
+          feature(
+            "auth-environments",
+            "Separate Development & Production",
+            "preview",
+            all(INCLUDED),
+          ),
+        ]),
+        group("auth-sign-in", "Signing in", [
+          feature(
+            "auth-passwords",
+            "Passwords, email codes & email links",
+            "preview",
+            all(INCLUDED),
+          ),
+          feature("auth-passkeys", "Passkeys", "preview", all(INCLUDED)),
+          feature(
+            "auth-social",
+            "Google & GitHub sign-in",
+            "preview",
+            all(INCLUDED),
+          ),
+          feature(
+            "auth-two-factor",
+            "Two-factor & backup codes",
+            "preview",
+            all(INCLUDED),
+          ),
+          feature(
+            "auth-session-length",
+            "Your own session length",
+            "preview",
+            all(INCLUDED),
+          ),
+          feature(
+            "auth-invitations",
+            "Invitations, waitlist & blocklist",
+            "preview",
+            all(INCLUDED),
+          ),
+        ]),
+        group("auth-pages", "Your pages", [
+          feature(
+            "auth-branding",
+            "Your name, logo & colour",
+            "preview",
+            all(INCLUDED),
+          ),
+          feature(
+            "auth-hide-badge",
+            "Remove “Secured by Multivrs”",
+            "preview",
+            values(EXCLUDED, INCLUDED, INCLUDED),
+          ),
+          feature(
+            "auth-activity-log",
+            "Activity log",
+            "preview",
+            all(text("13 months")),
+            "Sign-ins, sign-ups and changes, for each app.",
+          ),
+        ]),
+      ],
+    ),
+    section(
+      "realtime",
+      "Realtime",
+      "Live messages and presence for open pages.",
+      [
+        feature(
+          "realtime-messages",
+          "Messages",
+          "preview",
+          values(
+            text("2M / month included", "hard limit"),
+            text("5M / month included", "then $2.50 per 1M"),
+            CUSTOM,
+          ),
+          "One for each message sent, and one for everyone it reaches.",
+        ),
+        feature(
+          "realtime-connections",
+          "Connections at once, for each project",
+          "preview",
+          values(text("200"), text("500"), CUSTOM),
+        ),
+      ],
+    ),
+    section(
       "mail",
       "Multivrs Mail",
       "Two-way transactional mailboxes, sending domains, inbound delivery, and message operations.",
@@ -957,8 +1162,8 @@ const comparison = {
             values(
               text("1,000 / month", "hard limit"),
               text(
-                "500 / month base",
-                `10,000 / mo with Mail module, then ${dollars(rate.sesMessages.retailPriceUsd)} per 1K`,
+                "1,000 / month base",
+                `11,000 / mo with Mail module, then ${dollars(rate.sesMessages.retailPriceUsd)} per 1K`,
               ),
               CUSTOM,
             ),
@@ -970,7 +1175,10 @@ const comparison = {
             "available",
             values(
               EXCLUDED,
-              text("+$15 / month", "10,000 emails / month included, then $2 per 1K"),
+              text(
+                "+$15 / month",
+                "10,000 more emails a month, then $2 per 1K",
+              ),
               CUSTOM,
             ),
           ),

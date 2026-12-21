@@ -2,7 +2,11 @@ import { cacheTag } from "next/cache";
 import { logWarning } from "@/lib/services/logger.service";
 import { recommendedPricingComparison } from "../seed/recommended-pricing-comparison";
 import { type DynamicFetchOptions, sanityFetch } from "./live";
-import type { PricingComparison } from "./pricing-comparison.types";
+import type {
+  PricingComparison,
+  PricingPlanValue,
+  PricingSection,
+} from "./pricing-comparison.types";
 import { pricingComparisonQuery } from "./queries";
 
 function isUsableComparison(
@@ -14,6 +18,47 @@ function isUsableComparison(
       candidate?.sections?.length &&
       candidate?.title?.trim(),
   );
+}
+
+/**
+ * Rows whose amounts the platform enforces. They're always ours, so the
+ * published text can't promise something else after a limit changes.
+ */
+const ENFORCED_ROWS = new Set([
+  "blob-transfer",
+  "fast-data-transfer",
+  "mail-domains",
+  "mail-volume",
+  "mail-volume-add-on",
+  "mailboxes",
+  "storage-size",
+]);
+
+function featuresOf(section: PricingSection) {
+  return section.items.flatMap((item) =>
+    item._type === "pricingFeatureGroup" ? item.features : [item],
+  );
+}
+
+const ENFORCED_VALUES = new Map<string, PricingPlanValue[]>(
+  recommendedPricingComparison.sections
+    .flatMap(featuresOf)
+    .filter(({ _key }) => ENFORCED_ROWS.has(_key))
+    .map(({ _key, values }) => [_key, values]),
+);
+
+function withEnforcedAmounts(section: PricingSection): PricingSection {
+  const current = <T extends { _key: string; values: PricingPlanValue[] }>(
+    row: T,
+  ): T => ({ ...row, values: ENFORCED_VALUES.get(row._key) ?? row.values });
+  return {
+    ...section,
+    items: section.items.map((item) =>
+      item._type === "pricingFeatureGroup"
+        ? { ...item, features: item.features.map(current) }
+        : current(item),
+    ),
+  };
 }
 
 function withRequiredPricingSections(
@@ -41,7 +86,7 @@ function withRequiredPricingSections(
     description: comparison.description.includes("Mail is priced separately")
       ? recommendedPricingComparison.description
       : comparison.description,
-    sections,
+    sections: sections.map(withEnforcedAmounts),
   };
 }
 

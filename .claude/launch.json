@@ -4,21 +4,47 @@
     {
       "name": "web",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "--cwd", "apps/web", "dev"],
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/web",
+        "dev"
+      ],
       "port": 3000,
       "autoPort": true
     },
     {
       "name": "vrs-pay",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "--cwd", "apps/vrs-pay", "dev"],
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/vrs-pay",
+        "dev"
+      ],
       "port": 3210
     },
     {
       "name": "vrs-pay-api",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "--cwd", "apps/vrs-pay-api", "dev"],
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/vrs-pay-api",
+        "dev"
+      ],
       "port": 4300
+    },
+    {
+      "name": "auth-demo",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/auth-demo",
+        "dev"
+      ],
+      "port": 3100
     }
   ]
 }

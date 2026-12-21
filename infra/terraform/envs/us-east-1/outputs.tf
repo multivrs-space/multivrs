@@ -1,16 +1,16 @@
 locals {
   servers = [
-    for version, server in module.postgres : {
-      id                   = "${local.location}-pg${version}"
+    for key, server in module.postgres : {
+      id                   = "${local.location}-${local.server_keys[key]}"
       location             = local.location
-      version              = version
-      host                 = "${local.location}-pg${version}.${var.public_domain}"
+      version              = trimprefix(key, "free-")
+      host                 = "${local.location}-${local.server_keys[key]}.${var.public_domain}"
       adminHost            = server.address
       port                 = server.port
       adminUser            = server.admin_username
       adminSecretArn       = server.admin_secret_arn
       logGroup             = server.log_group_name
-      backupTaskDefinition = module.jobs.backup_task_families["pg${version}"]
+      backupTaskDefinition = module.jobs.backup_task_families[local.server_keys[key]]
     }
   ]
 }

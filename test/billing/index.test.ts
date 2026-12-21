@@ -79,7 +79,7 @@ describe("billing entitlement decisions", () => {
       addOns: { developer_seat: 2, mail_volume: 3 },
       plan: "pro",
     });
-    expect(metricAllowance(pro, "mail_email_units")).toBe(15_500n);
+    expect(metricAllowance(pro, "mail_email_units")).toBe(31_000n);
     expect(resourceLimit(pro, "developer_seats")).toBe(3);
   });
 

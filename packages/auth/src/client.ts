@@ -1,0 +1,279 @@
+import { AuthError } from "./errors";
+import { base64UrlEncode, type Claims, KeyStore, verifyJwt } from "./jwt";
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface AuthConfig {
+  /** Your app's Auth address, e.g. `https://acme.auth.multivrs.space`. */
+  issuer: string;
+  /** The app's client id (`app_…`). */
+  clientId: string;
+  /** The secret key (`sk_live_…`). Server only; needed for the users API. */
+  secretKey?: string;
+  /** Where Auth sends people back after they sign in, e.g. `https://acme.com/api/auth/callback`. */
+  redirectUri?: string;
+  /** Swap in your own fetch (tests, proxies, local development). */
+  fetch?: FetchLike;
+}
+
+export interface Tokens {
+  accessToken: string;
+  /** Seconds until the access token expires (60). */
+  expiresIn: number;
+  refreshToken?: string;
+  idToken?: string;
+  scope?: string;
+}
+
+export interface SignInRequest {
+  /** Send to Auth's hosted page. */
+  url: string;
+  /** Keep these two until the callback (an HttpOnly cookie is ideal). */
+  state: string;
+  codeVerifier: string;
+}
+
+export interface User {
+  id: string;
+  email: string | null;
+  email_verified: boolean;
+  /** Set when the app has usernames on and they've picked one. */
+  username: string | null;
+  name: string | null;
+  image_url: string | null;
+  public_metadata: Record<string, unknown>;
+  private_metadata: Record<string, unknown>;
+  unsafe_metadata: Record<string, unknown>;
+  banned: boolean;
+  created_at: string;
+  updated_at: string;
+  last_active_at: string | null;
+  last_sign_in_at: string | null;
+}
+
+export interface Session {
+  id: string;
+  user_id: string;
+  user_agent: string | null;
+  ip: string | null;
+  created_at: string;
+  last_active_at: string;
+  expires_at: string;
+  /** They passed a second factor, or used a passkey, to sign in. */
+  two_factor: boolean;
+}
+
+function randomToken(bytes = 32): string {
+  return base64UrlEncode(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+
+async function pkceChallenge(verifier: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return base64UrlEncode(new Uint8Array(digest));
+}
+
+/** One shared key cache per process, so every request reuses fetched keys. */
+const sharedKeys = new WeakMap<FetchLike, KeyStore>();
+
+export class Auth {
+  readonly issuer: string;
+  readonly clientId: string;
+  private readonly secretKey?: string;
+  private readonly redirectUri?: string;
+  private readonly fetcher: FetchLike;
+  private readonly keys: KeyStore;
+
+  constructor(config: AuthConfig) {
+    if (!config.issuer) throw new AuthError("config", "Multivrs Auth: issuer is required.");
+    if (!config.clientId) throw new AuthError("config", "Multivrs Auth: clientId is required.");
+    this.issuer = config.issuer.replace(/\/+$/, "");
+    this.clientId = config.clientId;
+    this.secretKey = config.secretKey;
+    this.redirectUri = config.redirectUri;
+    this.fetcher = config.fetch ?? ((input, init) => fetch(input, init));
+    const fetchKey = config.fetch ?? fetch;
+    let keys = sharedKeys.get(fetchKey);
+    if (!keys) {
+      keys = new KeyStore(this.fetcher);
+      sharedKeys.set(fetchKey, keys);
+    }
+    this.keys = keys;
+  }
+
+  // ---------------------------------------------------------------- sign in
+
+  /** A link to the hosted sign-in (or sign-up) page, with PKCE. */
+  async signIn(
+    options: {
+      redirectUri?: string;
+      signUp?: boolean;
+      forceLogin?: boolean;
+      scope?: string;
+      /** Your own unguessable value to check in the callback; made for you if left out. */
+      state?: string;
+    } = {},
+  ): Promise<SignInRequest> {
+    const redirectUri = options.redirectUri ?? this.redirectUri;
+    if (!redirectUri)
+      throw new AuthError("config", "Multivrs Auth: redirectUri is required to sign in.");
+    const state = options.state ?? randomToken(24);
+    const codeVerifier = randomToken(48);
+    const url = new URL(`${this.issuer}/oauth/authorize`);
+    url.search = new URLSearchParams({
+      response_type: "code",
+      client_id: this.clientId,
+      redirect_uri: redirectUri,
+      scope: options.scope ?? "openid email profile",
+      state,
+      code_challenge: await pkceChallenge(codeVerifier),
+      code_challenge_method: "S256",
+      ...(options.signUp ? { screen_hint: "sign_up" } : {}),
+      ...(options.forceLogin ? { prompt: "login" } : {}),
+    }).toString();
+    return { url: url.toString(), state, codeVerifier };
+  }
+
+  /** Swap the code from the callback for tokens. */
+  async exchangeCode(
+    code: string,
+    codeVerifier: string,
+    redirectUri = this.redirectUri,
+  ): Promise<Tokens> {
+    if (!redirectUri) throw new AuthError("config", "Multivrs Auth: redirectUri is required.");
+    return this.token({
+      grant_type: "authorization_code",
+      code,
+      code_verifier: codeVerifier,
+      redirect_uri: redirectUri,
+    });
+  }
+
+  /** A fresh access token for a live session. */
+  async refresh(refreshToken: string): Promise<Tokens> {
+    return this.token({ grant_type: "refresh_token", refresh_token: refreshToken });
+  }
+
+  /** End the session behind a refresh token everywhere, including Auth's own pages. */
+  async revoke(refreshToken: string): Promise<void> {
+    const response = await this.fetcher(`${this.issuer}/oauth/revoke`, {
+      method: "POST",
+      headers: this.clientHeaders(),
+      body: new URLSearchParams({ token: refreshToken, client_id: this.clientId }),
+    });
+    if (!response.ok) throw await this.failure(response);
+  }
+
+  /** Check an access token and return its claims. Throws `AuthError` if it isn't valid. */
+  async verify(accessToken: string): Promise<Claims> {
+    return verifyJwt(accessToken, {
+      keys: this.keys,
+      issuer: this.issuer,
+      audience: this.clientId,
+    });
+  }
+
+  private clientHeaders(): HeadersInit {
+    const headers: Record<string, string> = {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "application/json",
+    };
+    if (this.secretKey)
+      headers.authorization = `Basic ${btoa(`${this.clientId}:${this.secretKey}`)}`;
+    return headers;
+  }
+
+  private async token(params: Record<string, string>): Promise<Tokens> {
+    const response = await this.fetcher(`${this.issuer}/oauth/token`, {
+      method: "POST",
+      headers: this.clientHeaders(),
+      body: new URLSearchParams({ ...params, client_id: this.clientId }),
+    });
+    if (!response.ok) throw await this.failure(response);
+    const body = (await response.json()) as Record<string, unknown>;
+    return {
+      accessToken: String(body.access_token),
+      expiresIn: Number(body.expires_in ?? 60),
+      refreshToken: typeof body.refresh_token === "string" ? body.refresh_token : undefined,
+      idToken: typeof body.id_token === "string" ? body.id_token : undefined,
+      scope: typeof body.scope === "string" ? body.scope : undefined,
+    };
+  }
+
+  private async failure(response: Response): Promise<AuthError> {
+    const body = (await response.json().catch(() => ({}))) as {
+      error?: string | { code?: string; message?: string };
+      error_description?: string;
+    };
+    if (typeof body.error === "string") {
+      return new AuthError(body.error, body.error_description ?? body.error, response.status);
+    }
+    return new AuthError(
+      body.error?.code ?? (response.status === 404 ? "not_found" : "request_failed"),
+      body.error?.message ?? `Request failed (${response.status}).`,
+      response.status,
+    );
+  }
+
+  // ---------------------------------------------------------------- server API
+
+  private async api<T>(path: string, init: RequestInit = {}): Promise<T> {
+    if (!this.secretKey)
+      throw new AuthError("config", "Multivrs Auth: secretKey is required for the users API.");
+    const response = await this.fetcher(`${this.issuer}${path}`, {
+      ...init,
+      headers: {
+        authorization: `Bearer ${this.secretKey}`,
+        accept: "application/json",
+        ...(init.body ? { "content-type": "application/json" } : {}),
+      },
+    });
+    if (!response.ok) throw await this.failure(response);
+    return (response.status === 204 ? undefined : await response.json()) as T;
+  }
+
+  readonly users = {
+    list: (options: { limit?: number; offset?: number; email?: string } = {}) => {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(options))
+        if (value !== undefined) query.set(key, String(value));
+      return this.api<{ data: User[]; total: number }>(`/v1/users?${query}`);
+    },
+    get: (id: string) =>
+      this.api<User & { identities: { id: string; kind: string; email: string | null }[] }>(
+        `/v1/users/${encodeURIComponent(id)}`,
+      ),
+    update: (
+      id: string,
+      changes: Partial<
+        Pick<
+          User,
+          | "username"
+          | "name"
+          | "image_url"
+          | "public_metadata"
+          | "private_metadata"
+          | "unsafe_metadata"
+        >
+      >,
+    ) =>
+      this.api<User>(`/v1/users/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      }),
+    delete: (id: string) =>
+      this.api<void>(`/v1/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    sessions: (id: string) =>
+      this.api<{ data: Session[] }>(`/v1/users/${encodeURIComponent(id)}/sessions`),
+  };
+
+  readonly sessions = {
+    /** Is this session still live? Use when a 60-second-old token isn't fresh enough. */
+    get: (id: string) => this.api<Session>(`/v1/sessions/${encodeURIComponent(id)}`),
+    revoke: (id: string) =>
+      this.api<void>(`/v1/sessions/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
+  };
+}
+
+export function createAuth(config: AuthConfig): Auth {
+  return new Auth(config);
+}

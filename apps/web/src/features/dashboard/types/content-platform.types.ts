@@ -32,18 +32,7 @@ export interface MicrofrontendRouteData {
   targetProjectName: string;
 }
 
-export interface BlobData {
-  contentType: string;
-  createdAt: string;
-  id: string;
-  pathname: string;
-  size: number;
-  status: "pending" | "ready" | "failed";
-  visibility: "public" | "private";
-}
-
 export interface ContentPlatformData {
-  blobs: BlobData[];
   edgeConfig: EdgeConfigEntryData[];
   microfrontends: MicrofrontendRouteData[];
   redirects: BulkRedirectData[];

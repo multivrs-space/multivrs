@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { BlobSection } from "@/features/dashboard/components/content-platform/BlobSection";
 import { CacheSection } from "@/features/dashboard/components/content-platform/CacheSection";
 import { runContentAction } from "@/features/dashboard/components/content-platform/content-actions";
 import { EdgeConfigSection } from "@/features/dashboard/components/content-platform/EdgeConfigSection";
@@ -10,7 +9,7 @@ import { RedirectSection } from "@/features/dashboard/components/content-platfor
 import type { ContentPlatformData } from "@/features/dashboard/types/content-platform.types";
 
 /**
- * Storage, routing and regeneration for one project. Each section writes
+ * Caching, routing and regeneration for one project. Each section writes
  * durable config and publishes a versioned edge snapshot.
  */
 export function ContentPlatformManager({
@@ -38,7 +37,7 @@ export function ContentPlatformManager({
           Content platform
         </p>
         <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.02em]">
-          Storage, routing and regeneration
+          Routing and regeneration
         </h2>
       </div>
       <CacheSection
@@ -49,13 +48,6 @@ export function ContentPlatformManager({
         setData={setData}
       />
       <div className="grid gap-3 xl:grid-cols-2">
-        <BlobSection
-          blobs={data.blobs}
-          busy={busy}
-          projectId={projectId}
-          run={run}
-          setData={setData}
-        />
         <RedirectSection
           busy={busy}
           projectId={projectId}

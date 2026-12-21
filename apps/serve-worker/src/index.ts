@@ -1,4 +1,5 @@
 import { platformError } from "./error-page";
+import { handleRealtime } from "./realtime";
 import { ResolutionNotFoundError } from "./resolution-cache";
 import { processRevalidation, serveDeployment } from "./serve";
 import { recordRequest } from "./telemetry";
@@ -11,6 +12,7 @@ import {
 
 export { CacheCoordinator } from "./cache-coordinator";
 export { MultivrsWorkflow } from "./platform-workflow";
+export { RealtimeHub } from "./realtime-hub";
 
 export default {
   async fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
@@ -18,6 +20,8 @@ export default {
     try {
       const controlResponse = await handleWorkflowControl(request, env);
       if (controlResponse) return controlResponse;
+      const realtimeResponse = await handleRealtime(request, env);
+      if (realtimeResponse) return realtimeResponse;
       const served = await serveDeployment(request, env, context);
       if (served.analyticsEnabled) {
         recordRequest(

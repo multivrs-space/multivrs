@@ -1,0 +1,79 @@
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde_json::json;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ApiError {
+    #[error("{0}")]
+    BadRequest(String),
+    #[error("{0}")]
+    Unauthorized(&'static str),
+    #[error("{0}")]
+    Forbidden(String),
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("Too many requests. Slow down.")]
+    TooManyRequests,
+    #[error("{0}")]
+    Unavailable(&'static str),
+    #[error(transparent)]
+    Internal(#[from] anyhow::Error),
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;
+
+impl From<sqlx::Error> for ApiError {
+    /// What went wrong in Postgres, as something the caller can act on. The
+    /// detail line is left out, as it can quote rows they may not see.
+    fn from(error: sqlx::Error) -> Self {
+        let sqlx::Error::Database(database) = &error else {
+            tracing::warn!(?error, "database unreachable");
+            return Self::Unavailable("The database didn't answer. Try again shortly.");
+        };
+        let code = database.code().unwrap_or_default().to_string();
+        let message = database.message().to_string();
+        match code.as_str() {
+            "42501" => Self::Forbidden("This table's access rules don't allow that.".into()),
+            "25006" => Self::Forbidden("The database is read-only right now.".into()),
+            "57014" => Self::Unavailable("That took too long. Ask for less, or add an index."),
+            "23505" => Self::Conflict(message),
+            "28000" | "28P01" | "3D000" => Self::Unavailable("The database isn't running."),
+            _ => match code.get(..2) {
+                // Bad values, broken constraints, wrong SQL in a rule, and
+                // what triggers raise themselves.
+                Some("22" | "23" | "42" | "P0") => Self::BadRequest(message),
+                Some("53" | "57" | "08") => {
+                    Self::Unavailable("The database is busy. Try again shortly.")
+                }
+                _ => Self::Internal(error.into()),
+            },
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code) = match &self {
+            Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
+            Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
+            Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
+            Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
+            Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
+            Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+            Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+        };
+        let message = match &self {
+            Self::Internal(error) => {
+                tracing::error!(?error, "internal error");
+                "Something went wrong.".to_string()
+            }
+            _ => self.to_string(),
+        };
+        let body = json!({ "error": { "code": code, "message": message } });
+        (status, Json(body)).into_response()
+    }
+}

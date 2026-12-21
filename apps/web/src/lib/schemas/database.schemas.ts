@@ -19,6 +19,8 @@ export const createDatabaseSchema = z.object({
     .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Letters, numbers and underscores")
     .nullable()
     .optional(),
+  /** Make its Development side too. */
+  development: z.boolean().default(false),
   /** A location code such as "iad1"; the default server's when left out. */
   location: z
     .string()
@@ -31,6 +33,11 @@ export const createDatabaseSchema = z.object({
     .regex(/^\d{2}$/)
     .nullable()
     .optional(),
+});
+
+export const addDevelopmentDatabaseSchema = z.object({
+  /** Copy Production's tables, without their rows. */
+  copyTables: z.boolean().default(false),
 });
 
 export const databaseQuerySchema = z.object({

@@ -73,12 +73,16 @@ export async function serveBlob(
     range: request.headers,
   });
   if (!object) return new Response("Blob not found", { status: 404 });
-  if (!("body" in object)) return new Response(null, { status: 412 });
   if (
     object.customMetadata?.visibility === "private" &&
     !(await authorizedPrivateBlob(request, env, deployment, pathname))
   ) {
     return new Response("Private blob signature is invalid or expired", { status: 403 });
+  }
+  if (!("body" in object)) {
+    // The reader's copy is still the latest, or they insisted on another one.
+    const fresh = request.headers.has("if-none-match") || request.headers.has("if-modified-since");
+    return new Response(null, { headers: { etag: object.httpEtag }, status: fresh ? 304 : 412 });
   }
   const headers = new Headers();
   object.writeHttpMetadata(headers);
@@ -88,8 +92,13 @@ export async function serveBlob(
     "cache-control",
     object.customMetadata?.visibility === "private"
       ? "private, no-store"
-      : "public, max-age=31536000, immutable",
+      : // An hour, as a file can be replaced at the same address.
+        "public, max-age=3600, stale-while-revalidate=86400",
   );
+  // Files come from the app's visitors but share its address, so a page or
+  // drawing among them must not run as part of the app.
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("content-security-policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'");
   if (object.range) {
     const offset = "offset" in object.range ? (object.range.offset ?? 0) : 0;
     const length = "length" in object.range ? (object.range.length ?? object.size) : object.size;

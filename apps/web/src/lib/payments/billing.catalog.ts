@@ -11,14 +11,21 @@ export const RESOURCE_LIMITS: Record<
   ResourceKey,
   Record<PlanKey, number | null>
 > = {
+  // People who used the account's Auth apps in a billing period.
+  auth_active_users: { enterprise: 100_000, hobby: 50_000, pro: 100_000 },
+  // Emails Auth sends for the account's apps in a billing period. Past it,
+  // sign-in codes and links pause unless the account pays for more.
+  auth_emails: { enterprise: 50_000, hobby: 10_000, pro: 50_000 },
   bypass_rules: { enterprise: 10, hobby: 0, pro: 10 },
   bulk_redirects: { enterprise: 1_000, hobby: 100, pro: 1_000 },
   concurrent_sandboxes: { enterprise: 2, hobby: 1, pro: 2 },
   cron_jobs: { enterprise: 10, hobby: 2, pro: 10 },
-  // Per project, with the Database add-on; without it there are none.
-  databases: { enterprise: 20, hobby: 0, pro: 20 },
-  // Per database; past it the database only accepts reads.
-  database_storage_mb: { enterprise: 10_240, hobby: 0, pro: 10_240 },
+  // Per account: the free databases, or those the Database add-on includes
+  // before each further one is billed. Only Production counts.
+  databases: { enterprise: 20, hobby: 2, pro: 3 },
+  // For each database, shared with its Development side. Past it the
+  // database only accepts reads, unless the account pays for extra storage.
+  database_storage_mb: { enterprise: 10_240, hobby: 1_024, pro: 10_240 },
   developer_seats: { enterprise: 1, hobby: 1, pro: 1 },
   edge_config_entries: { enterprise: 1_000, hobby: 100, pro: 1_000 },
   environment_variables: { enterprise: 500, hobby: 50, pro: 500 },
@@ -31,6 +38,8 @@ export const RESOURCE_LIMITS: Record<
   mailboxes: { enterprise: 5, hobby: 1, pro: 5 },
   microfrontend_routes: { enterprise: 10, hobby: 2, pro: 10 },
   projects: { enterprise: 20, hobby: 3, pro: 20 },
+  // Open at once, per project.
+  realtime_connections: { enterprise: 500, hobby: 200, pro: 500 },
   workflows: { enterprise: 20, hobby: 3, pro: 20 },
 };
 

@@ -7,13 +7,20 @@ import {
 } from "@/features/dashboard/constants/database-options";
 
 /**
- * The shared Postgres servers customer databases live on: one per location
- * and Postgres version. Each is created only once customers need it, so the
+ * Which databases a server holds. Free ones have a server of their own, so
+ * they can't slow down databases people pay for.
+ */
+export type DatabaseServerPlan = "free" | "paid";
+
+/**
+ * The shared Postgres servers customer databases live on: one per location,
+ * Postgres version and plan. Each is created only once customers need it, so the
  * list comes from the environment (Terraform writes it), never from code.
  */
 export interface DatabaseServer {
-  /** e.g. "iad1-pg17"; stored on each database. */
+  /** e.g. "iad1-pg17", or "iad1-free-pg17"; stored on each database. */
   id: string;
+  plan: DatabaseServerPlan;
   /** Short location code, e.g. "iad1". */
   location: string;
   /** Postgres major version, e.g. "17". */
@@ -34,8 +41,26 @@ export interface DatabaseServer {
   backupTaskDefinition: string | null;
 }
 
+const FREE_SERVER = "-free-pg";
+
+/** Whether a server id names one that holds free databases. */
+export function isFreeServer(serverId: string): boolean {
+  return serverId.includes(FREE_SERVER);
+}
+
+/** Matches the databases on free servers, for a query. */
+export const ON_FREE_SERVER = { serverId: { contains: FREE_SERVER } };
+
+/** Location and version from a server id such as "iad1-free-pg17". */
+export function serverPlace(serverId: string) {
+  const [location = "", version = ""] = serverId
+    .replace(FREE_SERVER, "-pg")
+    .split("-pg");
+  return { location, version };
+}
+
 const serverSchema = z.object({
-  id: z.string().regex(/^[a-z0-9-]{3,40}$/),
+  id: z.string().regex(/^[a-z0-9]{2,12}(-free)?-pg\d{2}$/),
   location: z.string().regex(/^[a-z0-9]{2,12}$/),
   version: z.string().regex(/^\d{2}$/),
   host: z.string().min(1),
@@ -61,6 +86,7 @@ export function databaseServers(): DatabaseServer[] {
     const servers = parsed.data.map(
       (server): DatabaseServer => ({
         ...server,
+        plan: isFreeServer(server.id) ? "free" : "paid",
         adminPassword: null,
         ssl: true,
         logGroup: server.logGroup ?? null,
@@ -70,18 +96,21 @@ export function databaseServers(): DatabaseServer[] {
     cache = { raw, servers };
     return servers;
   }
-  const local = localServer();
-  return local ? [local] : [];
+  return localServers();
 }
 
-/** A server on this machine for development, from one admin URL. */
-function localServer(): DatabaseServer | null {
+/**
+ * One server on this machine for development, from its admin URL. It stands
+ * in for both the paid and the free one.
+ */
+function localServers(): DatabaseServer[] {
   const value = process.env.DATABASES_ADMIN_URL;
-  if (!value) return null;
+  if (!value) return [];
   const url = new URL(value);
   const version = process.env.DATABASES_ADMIN_VERSION || "17";
-  return {
-    id: `local-pg${version}`,
+  return (["paid", "free"] as const).map((plan) => ({
+    id: plan === "free" ? `local-free-pg${version}` : `local-pg${version}`,
+    plan,
     location: "local",
     version,
     host: process.env.DATABASES_PUBLIC_HOST || url.hostname,
@@ -92,12 +121,13 @@ function localServer(): DatabaseServer | null {
     adminPassword: decodeURIComponent(url.password),
     ssl: url.searchParams.get("sslmode") !== "disable",
     logGroup: null,
-    backupTaskDefinition: null,
-  };
+    backupTaskDefinition: process.env.DATABASES_ADMIN_TASK || null,
+  }));
 }
 
-export function databaseServerConfigured(): boolean {
-  return databaseServers().length > 0;
+/** Whether databases on this plan can be created here. */
+export function databaseServerConfigured(plan: DatabaseServerPlan): boolean {
+  return databaseServers().some((server) => server.plan === plan);
 }
 
 /** The server a database lives on. */
@@ -111,12 +141,13 @@ export function serverById(id: string): DatabaseServer {
   return server;
 }
 
-/** The server for a location and version, or the default without them. */
+/** A plan's server for a location and version, or its default without them. */
 export function serverFor(
+  plan: DatabaseServerPlan,
   location?: string | null,
   version?: string | null,
 ): DatabaseServer {
-  const servers = databaseServers();
+  const servers = databaseServers().filter((server) => server.plan === plan);
   const server =
     location || version
       ? servers.find(
@@ -133,10 +164,13 @@ export function serverFor(
   return server;
 }
 
-/** The locations and versions customers can pick, in configured order. */
-export function databaseLocationOptions(): DatabaseLocationOption[] {
+/** The locations and versions a plan can pick, in configured order. */
+export function databaseLocationOptions(
+  plan: DatabaseServerPlan,
+): DatabaseLocationOption[] {
   const options: DatabaseLocationOption[] = [];
   for (const server of databaseServers()) {
+    if (server.plan !== plan) continue;
     let option = options.find((item) => item.location === server.location);
     if (!option) {
       option = {

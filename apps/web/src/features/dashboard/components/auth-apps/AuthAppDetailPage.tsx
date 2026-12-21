@@ -1,0 +1,105 @@
+import { ExternalLink } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button-variants";
+import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
+import { PageBody } from "@/features/dashboard/components/PageBody";
+import type { AuthView } from "@/features/dashboard/constants/auth-navigation";
+import {
+  AUTH_DEVELOPMENT_USERS,
+  type AuthAppDetail,
+} from "@/features/dashboard/types/auth-app.types";
+import type { DomainProjectOption } from "@/lib/services/domain.service";
+import { AuthAccess } from "./AuthAccess";
+import { AuthAppSettingsView } from "./AuthAppSettingsView";
+import { AuthBranding } from "./AuthBranding";
+import { AuthConnect } from "./AuthConnect";
+import { AuthEnvironmentSwitch } from "./AuthEnvironmentSwitch";
+import { AuthInvitations } from "./AuthInvitations";
+import { AuthLogs } from "./AuthLogs";
+import { AuthMethods } from "./AuthMethods";
+import { AuthOverview } from "./AuthOverview";
+import { AuthSessions } from "./AuthSessions";
+import { AuthUsers } from "./AuthUsers";
+
+const DESCRIPTIONS: Record<AuthView, string> = {
+  overview: "Who is signing up and signing in, and whether it's working.",
+  users: "Everyone with an account in this app.",
+  invitations: "Who you've let in by name, and who is asking to join.",
+  methods: "How people prove who they are.",
+  access: "Who is allowed to create an account.",
+  branding: "How your sign-in pages look, and the name on your emails.",
+  connect: "What your code needs to use this app.",
+  sessions: "How long people stay signed in.",
+  logs: "Every sign-in, failure and change, newest first.",
+  settings: "Its name, its project, and deleting it.",
+};
+
+/** One Auth app: the view the side panel picked. */
+export function AuthAppDetailPage({
+  app,
+  view,
+  backHref,
+  projects,
+}: {
+  app: AuthAppDetail;
+  view: AuthView;
+  backHref: string;
+  /** Projects it can be linked to; only loaded for Settings. */
+  projects: DomainProjectOption[];
+}) {
+  const href = `${backHref}/${app.id}`;
+  return (
+    // Each environment starts fresh: nothing typed on one stays on the other.
+    <PageBody key={app.id}>
+      <DashboardPageHeader
+        actions={
+          <>
+            <AuthEnvironmentSwitch app={app} appsHref={backHref} />
+            <a
+              className={buttonVariants({ size: "sm", variant: "raised" })}
+              href={`${app.issuer}/sign-in`}
+              rel="noopener"
+              target="_blank"
+            >
+              Open sign-in page
+              <ExternalLink aria-hidden="true" className="size-3.5" />
+            </a>
+          </>
+        }
+        description={DESCRIPTIONS[view]}
+        eyebrow={`${app.project?.name ?? "No project"} · Auth`}
+        title={app.name}
+      />
+      {app.environment === "development" ? (
+        <p className="rounded-tile border border-amber-500/25 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-800 dark:text-amber-200">
+          You're in Development. It's for building and testing, and holds up to{" "}
+          {AUTH_DEVELOPMENT_USERS} people. Real users belong in Production.
+        </p>
+      ) : null}
+      {view === "users" ? (
+        <AuthUsers app={app} />
+      ) : view === "invitations" ? (
+        <AuthInvitations app={app} href={href} />
+      ) : view === "methods" ? (
+        <AuthMethods app={app} />
+      ) : view === "access" ? (
+        <AuthAccess app={app} href={href} />
+      ) : view === "branding" ? (
+        <AuthBranding app={app} />
+      ) : view === "connect" ? (
+        <AuthConnect app={app} />
+      ) : view === "sessions" ? (
+        <AuthSessions app={app} />
+      ) : view === "logs" ? (
+        <AuthLogs appId={app.id} />
+      ) : view === "settings" ? (
+        <AuthAppSettingsView
+          app={app}
+          backHref={backHref}
+          projects={projects}
+        />
+      ) : (
+        <AuthOverview app={app} href={href} />
+      )}
+    </PageBody>
+  );
+}

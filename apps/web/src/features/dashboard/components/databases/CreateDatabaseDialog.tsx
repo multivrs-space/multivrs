@@ -66,6 +66,7 @@ export function CreateDatabaseDialog({
   const [name, setName] = useState("main");
   const [saveVariable, setSaveVariable] = useState(true);
   const [variable, setVariable] = useState("DATABASE_URL");
+  const [development, setDevelopment] = useState(true);
   const [location, setLocation] = useState(locations[0]?.location ?? "");
   const versions =
     locations.find((option) => option.location === location)?.versions ?? [];
@@ -98,6 +99,7 @@ export function CreateDatabaseDialog({
       const response = await fetch("/api/databases", {
         body: JSON.stringify({
           account,
+          development,
           environmentKey: project && saveVariable ? variable : null,
           location,
           name,
@@ -248,6 +250,20 @@ export function CreateDatabaseDialog({
               More locations and versions are added as they're requested.
             </p>
           </div>
+          <div className="flex items-start justify-between gap-4 rounded-tile border border-border/60 p-3.5">
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium">Add Development</p>
+              <p className="mt-0.5 text-[12px] text-muted-foreground">
+                A second database to build and test on, so your computer never
+                touches real data.
+              </p>
+            </div>
+            <Switch
+              aria-label="Add Development"
+              checked={development}
+              onCheckedChange={setDevelopment}
+            />
+          </div>
           {project ? (
             <div className="grid gap-3 rounded-tile border border-border/60 p-3.5">
               <div className="flex items-start justify-between gap-4">
@@ -256,7 +272,7 @@ export function CreateDatabaseDialog({
                     Save to environment variables
                   </p>
                   <p className="mt-0.5 text-[12px] text-muted-foreground">
-                    {`${project.name}'s next deployment can connect with it, in production, preview and development.`}
+                    {`${project.name}'s next deployment can connect to Production with it.`}
                   </p>
                 </div>
                 <Switch

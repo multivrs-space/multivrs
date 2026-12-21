@@ -143,9 +143,17 @@ export function DatabaseBackups({
     return (
       <DashCard>
         <EmptyState
-          description="Nightly backups aren't running for databases in this environment yet."
+          description={
+            data.plan === "free"
+              ? "Free databases aren't backed up. Databases that come with the Multivrs Database add-on are, every night."
+              : "Nightly backups aren't running for databases in this environment yet."
+          }
           glyph={LiveArchive}
-          title="No backups here"
+          title={
+            data.plan === "free"
+              ? "Backups come with the add-on"
+              : "No backups here"
+          }
         />
       </DashCard>
     );
@@ -156,7 +164,7 @@ export function DatabaseBackups({
       <DashCard>
         <DashCardHeader
           action={refresh}
-          description="Taken every night at 01:00 UTC and kept for 30 days. Restoring never changes this database."
+          description="Taken every night at 01:00 UTC and kept for a week, then Sunday's for four. Restoring never changes this database."
           icon={LiveArchive}
           title="Nightly backups"
         />

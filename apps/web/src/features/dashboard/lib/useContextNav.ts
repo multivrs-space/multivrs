@@ -15,6 +15,7 @@ export function useContextNav(): DashboardContextNav | null {
   if (activeSlug === "databases" && /\/databases\/[^/]+/.test(pathname)) {
     return "database";
   }
+  if (activeSlug === "auth" && /\/auth\/[^/]+/.test(pathname)) return "auth";
   // A project's settings are one page of cards; only the team's have sections.
   if (activeSlug === "settings" && isAllProjects) return "team-settings";
   return null;

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import type { DatabaseDetail } from "@/features/dashboard/types/database.types";
 import { readableError } from "@/lib/api/request.client";
 
-/** Delete the database for good, after typing its name. */
+/** Delete the database, or only its Development side, after typing its name. */
 export function DatabaseSettings({
   database,
   backHref,
@@ -23,7 +23,10 @@ export function DatabaseSettings({
   const router = useRouter();
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
-  const confirmed = typed.trim() === database.name;
+  const development = database.environment === "development";
+  const expected = development ? `${database.name}-dev` : database.name;
+  const confirmed = typed.trim() === expected;
+  const title = development ? "Delete Development" : "Delete database";
 
   async function remove(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,8 +41,16 @@ export function DatabaseSettings({
           await responseError(response, "The database wasn't deleted"),
         );
       }
-      toast.success(`${database.name} was deleted`);
-      router.push(backHref);
+      toast.success(
+        development
+          ? "Development was deleted"
+          : `${database.name} was deleted`,
+      );
+      router.push(
+        development && database.siblingId
+          ? `${backHref}/${database.siblingId}`
+          : backHref,
+      );
       router.refresh();
     } catch (error) {
       toast.error(readableError(error, "The database wasn't deleted"));
@@ -50,9 +61,15 @@ export function DatabaseSettings({
   return (
     <DashCard className="border border-rose-500/20">
       <DashCardHeader
-        description="Removes every table and row in it. This can't be undone."
+        description={
+          development
+            ? "Removes every table and row in Development. Production isn't touched. This can't be undone."
+            : database.siblingId
+              ? "Removes every table and row in it, and its Development side. This can't be undone."
+              : "Removes every table and row in it. This can't be undone."
+        }
         icon={LiveTrash}
-        title="Delete database"
+        title={title}
       />
       <form className="grid gap-3 p-5 pt-4" onSubmit={remove}>
         <p className="text-[13px] leading-relaxed text-muted-foreground">
@@ -65,10 +82,8 @@ export function DatabaseSettings({
           htmlFor="delete-database-name"
         >
           Type{" "}
-          <code className="font-geist-mono text-foreground">
-            {database.name}
-          </code>{" "}
-          to confirm
+          <code className="font-geist-mono text-foreground">{expected}</code> to
+          confirm
         </label>
         <div className="flex flex-wrap gap-2">
           <Input
@@ -85,7 +100,7 @@ export function DatabaseSettings({
             type="submit"
             variant="danger"
           >
-            {busy ? "Deleting…" : "Delete database"}
+            {busy ? "Deleting…" : title}
           </Button>
         </div>
       </form>

@@ -2,7 +2,8 @@
 # Database gate tests against real, throwaway Postgres servers in Docker:
 # a Postgres 17 and a Postgres 18 server for customer databases, a Postgres
 # server for the app's own tables (migrated with Prisma), and the backup job
-# image built from infra/database-jobs. Everything is removed afterwards.
+# image built from infra/database-jobs. The database API runs from its own
+# source. Everything is removed afterwards.
 #
 #   bun run test:databases
 set -euo pipefail
@@ -19,6 +20,7 @@ cleanup() {
 trap cleanup EXIT
 
 docker network create "$NETWORK" >/dev/null
+cargo build -q --manifest-path "$ROOT/Cargo.toml" -p multivrs-data-api
 
 start() {
   # $1 name, $2 image; statement tracking on, as on the real servers.
@@ -76,6 +78,7 @@ DATABASES_TEST=1 \
   DATABASES_TEST_PG17_PORT="$(port pg17)" \
   DATABASES_TEST_PG18_PORT="$(port pg18)" \
   DATABASES_TEST_NETWORK="$NETWORK" \
+  DATABASES_TEST_API_BINARY="$ROOT/target/debug/multivrs-data-api" \
   DATABASES_TEST_JOBS_IMAGE="$RUN-jobs" \
   DATABASES_TEST_OLD_JOBS_IMAGE="$RUN-jobs-pg17-tools" \
   DATABASES_ADMIN_URL="postgresql://postgres:$PASSWORD@127.0.0.1:$(port pg18)/postgres?sslmode=disable" \

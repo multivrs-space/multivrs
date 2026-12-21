@@ -2,6 +2,8 @@
 # Jobs against the shared Postgres server, run as one-off tasks:
 #   backup-all  dump every customer database to the backup store
 #   restore     load SOURCE_KEY into TARGET_DATABASE, as that database's login
+#   archive     dump TARGET_DATABASE to ARCHIVE_KEY, before it leaves the server
+#   copy-tables copy SOURCE_DATABASE's tables to TARGET_DATABASE, without rows
 #   drill       restore a random database's newest dump into a scratch
 #               database, check it, and fail if any dump is stale
 #
@@ -11,7 +13,8 @@ set -eu
 set -o pipefail
 
 DATABASE_NAME='^db_[0-9a-f]{12}$'
-DUMP_KEY='^db_[0-9a-f]{12}/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\.dump$'
+ARCHIVE_KEY_FORM='^paused/db_[0-9a-f]{12}/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\.dump$'
+DUMP_KEY='^(paused/)?db_[0-9a-f]{12}/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\.dump$'
 # A newest dump older than this means a nightly run was missed.
 STALE_AFTER_SECONDS=$((26 * 3600))
 WORK_DIR=${TMPDIR:-/tmp}
@@ -44,6 +47,14 @@ store_put() {
 	else
 		aws s3 cp - "s3://$BACKUP_BUCKET/$1" --only-show-errors
 	fi
+}
+
+# Let a nightly dump expire after a week. Sunday's is left unmarked and stays
+# four weeks. One that can't be marked only stays longer.
+store_mark_daily() {
+	[ -z "${BACKUP_DIR:-}" ] || return 0
+	aws s3api put-object-tagging --bucket "$BACKUP_BUCKET" --key "$1" \
+		--tagging 'TagSet=[{Key=keep,Value=week}]' || log "could not mark $1"
 }
 
 # Drop a dump that failed part-way, so it is never listed or restored.
@@ -84,6 +95,7 @@ customer_databases() {
 
 backup_all() {
 	stamp=$(stamp_at "$(date -u +%s)")
+	weekday=$(date -u +%u)
 	total=0
 	failed=0
 	for database in $(customer_databases); do
@@ -91,6 +103,7 @@ backup_all() {
 		key="$database/$stamp.dump"
 		if pg_dump --format=custom --no-owner --no-acl --dbname="$database" | store_put "$key"; then
 			log "dumped $database to $key"
+			[ "$weekday" -eq 7 ] || store_mark_daily "$key"
 		else
 			failed=$((failed + 1))
 			store_delete "$key"
@@ -112,6 +125,34 @@ restore() {
 	pg_restore --no-owner --no-acl --exit-on-error --role="$target" --dbname="$target" "$file"
 	rm -f "$file"
 	log "restored $source_key into $target"
+}
+
+# Stored only after it has been written and read back whole, because the
+# database is dropped as soon as the dump appears.
+archive() {
+	key=${ARCHIVE_KEY:-}
+	target=${TARGET_DATABASE:-}
+	matches "$key" "$ARCHIVE_KEY_FORM" || fail "not an archive key: $key"
+	matches "$target" "$DATABASE_NAME" || fail "not a customer database: $target"
+	[ "$(basename "$(dirname "$key")")" = "$target" ] || fail "$key isn't for $target"
+	file="$WORK_DIR/archive.dump"
+	pg_dump --format=custom --no-owner --no-acl --dbname="$target" --file="$file"
+	pg_restore --file=/dev/null "$file"
+	store_put "$key" <"$file"
+	rm -f "$file"
+	log "archived $target to $key"
+}
+
+copy_tables() {
+	source=${SOURCE_DATABASE:-}
+	target=${TARGET_DATABASE:-}
+	matches "$source" "$DATABASE_NAME" || fail "not a customer database: $source"
+	matches "$target" "$DATABASE_NAME" || fail "not a customer database: $target"
+	file="$WORK_DIR/tables.dump"
+	pg_dump --format=custom --schema-only --no-owner --no-acl --dbname="$source" --file="$file"
+	pg_restore --no-owner --no-acl --exit-on-error --role="$target" --dbname="$target" "$file"
+	rm -f "$file"
+	log "copied the tables of $source to $target"
 }
 
 drill() {
@@ -165,6 +206,8 @@ drill() {
 case "${1:-}" in
 backup-all) backup_all ;;
 restore) restore ;;
+archive) archive ;;
+copy-tables) copy_tables ;;
 drill) drill ;;
-*) fail "usage: jobs.sh backup-all|restore|drill" ;;
+*) fail "usage: jobs.sh backup-all|restore|archive|copy-tables|drill" ;;
 esac

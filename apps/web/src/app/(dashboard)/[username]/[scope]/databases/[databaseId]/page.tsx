@@ -4,6 +4,7 @@ import { DatabaseDetailPage } from "@/features/dashboard/components/databases/Da
 import { DATABASE_VIEWS } from "@/features/dashboard/constants/database-navigation";
 import { getServerSession } from "@/lib/auth/session";
 import { databaseIdSchema } from "@/lib/schemas/database.schemas";
+import { dashboardAuthApps } from "@/lib/services/auth-app.service";
 import { getDatabaseDetail } from "@/lib/services/project-database.service";
 
 export default async function DatabasePage({
@@ -28,8 +29,14 @@ export default async function DatabasePage({
   }
   const requested =
     DATABASE_VIEWS.find((option) => option === view) ?? "overview";
+  // Auth being away must not take the API page with it.
+  const authApps =
+    requested === "api"
+      ? await dashboardAuthApps(session.user.id, username).catch(() => [])
+      : [];
   return (
     <DatabaseDetailPage
+      authApps={authApps}
       backHref={`/${username}/${scope}/databases`}
       database={database}
       initialTable={table ?? null}

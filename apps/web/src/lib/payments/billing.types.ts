@@ -42,6 +42,9 @@ const RESOURCE_KEYS = [
   "cron_jobs",
   "databases",
   "database_storage_mb",
+  "realtime_connections",
+  "auth_active_users",
+  "auth_emails",
 ] as const;
 export type ResourceKey = (typeof RESOURCE_KEYS)[number];
 

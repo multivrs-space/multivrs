@@ -17,9 +17,14 @@ import { DashboardSearchInput } from "@/features/dashboard/components/DashboardS
 import { PageBody } from "@/features/dashboard/components/PageBody";
 import type { DatabaseLocationOption } from "@/features/dashboard/constants/database-options";
 import { relativeTime } from "@/features/dashboard/lib/relative-time";
-import type { DashboardDatabase } from "@/features/dashboard/types/database.types";
+import type {
+  AccountDatabaseUsage,
+  DashboardDatabase,
+} from "@/features/dashboard/types/database.types";
 import type { DomainProjectOption } from "@/lib/services/domain.service";
 import { CreateDatabaseDialog } from "./CreateDatabaseDialog";
+import { DatabaseUsageNote } from "./DatabaseUsageNote";
+import { DATABASE_STATUS } from "./database-status";
 
 interface DatabasesPageProps {
   databases: DashboardDatabase[];
@@ -28,8 +33,8 @@ interface DatabasesPageProps {
   scope: string;
   /** False where no database server is set up, e.g. a fresh environment. */
   configured: boolean;
-  /** The account has the Database add-on (Enterprise and whitelisted do). */
-  addOnActive: boolean;
+  /** The account's plan, and what its databases use of it. */
+  usage: AccountDatabaseUsage;
   /** Where databases can live, with their Postgres versions. */
   locations: DatabaseLocationOption[];
 }
@@ -41,12 +46,13 @@ export function DatabasesPage({
   teamSlug,
   scope,
   configured,
-  addOnActive,
+  usage,
   locations,
 }: DatabasesPageProps) {
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const databasesHref = `/${teamSlug}/${scope}/databases`;
+  const addOnHref = `/${teamSlug}/~/settings#add-ons`;
   const needle = query.trim().toLowerCase();
   const visible = databases.filter(
     (database) =>
@@ -55,8 +61,12 @@ export function DatabasesPage({
   );
   // A database can live on the account, so no project is needed. Inside a
   // project's own scope it goes to that project.
+  const full =
+    usage.includedDatabases !== null &&
+    usage.databases >= usage.includedDatabases &&
+    (usage.plan === "free" || !usage.paysForExtra);
   const canCreate =
-    configured && addOnActive && (scope === "~" || projects.length > 0);
+    configured && !full && (scope === "~" || projects.length > 0);
   const createButton = (
     <Button
       data-icon-trigger
@@ -79,18 +89,22 @@ export function DatabasesPage({
         title="Databases"
       />
 
-      {!addOnActive && !databases.length ? (
+      {configured || databases.length ? (
+        <DatabaseUsageNote billingHref={addOnHref} usage={usage} />
+      ) : null}
+
+      {usage.plan === "free" && !configured && !databases.length ? (
         <DashCard>
           <EmptyState
             actions={
               <Link
                 className={buttonVariants({ size: "sm", variant: "hero" })}
-                href={`/${teamSlug}/~/settings#add-ons`}
+                href={addOnHref}
               >
                 Turn on Multivrs Database
               </Link>
             }
-            description="Postgres databases for your projects come with the Multivrs Database add-on on Pro: 20 per project, 10 GB each, with metrics, logs and 30-day backups."
+            description="Postgres databases for your projects come with the Multivrs Database add-on on Pro: 3 with 10 GB each, with metrics, logs and nightly backups."
             glyph={LiveDatabase}
             title="Databases are a Pro add-on"
           />
@@ -136,7 +150,7 @@ export function DatabasesPage({
             description={
               projects.length
                 ? "Create a Postgres database and its connection string is saved to your project, ready for its next deployment."
-                : "Create a project first; each database belongs to one."
+                : "Create a Postgres database and connect to it from anywhere."
             }
             glyph={LiveDatabase}
             title="No databases yet"
@@ -167,12 +181,7 @@ function DatabaseRow({
   href: string;
   showProject: boolean;
 }) {
-  const status = {
-    ready: { label: "Ready", tone: "ready" },
-    restoring: { label: "Restoring", tone: "building" },
-    error: { label: "Error", tone: "error" },
-  } as const;
-  const { label, tone } = status[database.status];
+  const { label, tone } = DATABASE_STATUS[database.status];
   return (
     <div className="group relative flex min-h-16 items-center gap-3 rounded-tile px-3 py-2.5 transition-colors hover:bg-foreground/[0.03] sm:gap-4">
       <span className="surface-inset relative grid size-9 shrink-0 place-items-center rounded-tile text-muted-foreground">
@@ -191,6 +200,7 @@ function DatabaseRow({
           {database.name}
         </Link>
         <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+          {database.status === "paused" ? "Paused · " : null}
           Postgres {database.postgresVersion} · {database.location} · created{" "}
           {relativeTime(database.createdAt)}
         </p>

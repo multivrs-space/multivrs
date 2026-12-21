@@ -15,7 +15,7 @@ export const METER_CATALOG: Record<string, MetricDefinition> = {
     1_000_000n,
     1_000,
   ),
-  blob_data_transfer: meter("blob_transfer", 5n * GiB, 50n * GiB, GiB, 5),
+  blob_data_transfer: meter("blob_transfer", 5n * GiB, 250n * GiB, GiB, 5),
   blob_simple_operations: meter(
     "blob_reads",
     100_000n,
@@ -23,7 +23,7 @@ export const METER_CATALOG: Record<string, MetricDefinition> = {
     1_000_000n,
     100,
   ),
-  blob_storage_size: meter("blob_storage", GiB, 5n * GiB, GiB, 4),
+  blob_storage_size: meter("blob_storage", GiB, 100n * GiB, GiB, 4),
   build_cache_read_bytes: meter("build_cache_read", GiB, 10n * GiB, GiB, 4),
   build_cache_write_bytes: meter("build_cache_write", GiB, 10n * GiB, GiB, 5),
   build_duration_ms_standard: meter(
@@ -40,6 +40,22 @@ export const METER_CATALOG: Record<string, MetricDefinition> = {
     25_000n,
     5_000,
   ),
+  // What's held past the plan, recorded every hour. Each unit is a cent's
+  // worth of the monthly price over a 31-day month, so a month never costs
+  // more than the price: $0.005 a person (recorded once), $0.04 per GB of
+  // files, $5 a database, $0.35 per GB of database storage, $1 per 1,000
+  // emails from Auth.
+  auth_extra_active_users: meter("auth_extra_active_users", 0n, 0n, 2n, 1),
+  auth_extra_emails: meter("auth_extra_emails", 0n, 0n, 10n, 1),
+  blob_extra_storage_mb_hours: meter("blob_extra_storage", 0n, 0n, 190_464n, 1),
+  database_extra_minutes: meter("database_extra", 0n, 0n, 90n, 1),
+  database_extra_storage_mb_hours: meter(
+    "database_extra_storage",
+    0n,
+    0n,
+    21_768n,
+    1,
+  ),
   edge_config_reads: meter(
     "edge_config_reads",
     100_000n,
@@ -55,7 +71,13 @@ export const METER_CATALOG: Record<string, MetricDefinition> = {
     1_200,
   ),
   edge_requests: meter("edge_requests", 100_000n, 1_000_000n, 1_000_000n, 100),
-  fast_data_transfer: meter("fast_data_transfer", 5n * GiB, 50n * GiB, GiB, 10),
+  fast_data_transfer: meter(
+    "fast_data_transfer",
+    5n * GiB,
+    250n * GiB,
+    GiB,
+    10,
+  ),
   fast_origin_transfer: meter(
     "fast_origin_transfer",
     5n * GiB,
@@ -107,13 +129,20 @@ export const METER_CATALOG: Record<string, MetricDefinition> = {
   ),
   isr_reads: meter("isr_reads", 100_000n, 1_000_000n, 1_000_000n, 100),
   isr_writes: meter("isr_writes", 10_000n, 100_000n, 1_000_000n, 1_000),
-  mail_email_units: meter("mail_email_units", 100n, 500n, 1_000n, 200),
+  mail_email_units: meter("mail_email_units", 1_000n, 1_000n, 1_000n, 200),
   microfrontend_routing: meter(
     "microfrontend_routing",
     50_000n,
     500_000n,
     1_000_000n,
     100,
+  ),
+  realtime_messages: meter(
+    "realtime_messages",
+    2_000_000n,
+    5_000_000n,
+    1_000_000n,
+    250,
   ),
   sandbox_active_ms: meter(
     "sandbox_active",

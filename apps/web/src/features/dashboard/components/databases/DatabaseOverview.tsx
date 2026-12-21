@@ -31,8 +31,10 @@ export function DatabaseOverview({
   const [snippet, setSnippet] = useState<Snippet>("env");
   const { connection, stats, storage } = database;
   const used = storage.usedBytes;
-  const share =
-    used !== null && storage.limitBytes ? used / storage.limitBytes : null;
+  const share = storage.limitBytes
+    ? storage.sharedBytes / storage.limitBytes
+    : null;
+  const others = used !== null && storage.sharedBytes > used;
   const url = connection.url;
   const masked = url?.replace(/:([^:@/]+)@/, ":••••••••••••@") ?? null;
   const variable = database.environmentKey ?? "DATABASE_URL";
@@ -54,8 +56,10 @@ export function DatabaseOverview({
             hint:
               storage.limitBytes === null
                 ? undefined
-                : `of ${formatBytes(storage.limitBytes)}`,
-            tone: storage.readOnly
+                : others
+                  ? `${formatBytes(storage.sharedBytes)} of ${formatBytes(storage.limitBytes)} with ${database.environment === "production" ? "Development" : "Production"}`
+                  : `of ${formatBytes(storage.limitBytes)}`,
+            tone: storage.readOnlyReason
               ? "danger"
               : share !== null && share >= 0.8
                 ? "warn"
@@ -82,20 +86,31 @@ export function DatabaseOverview({
             Billing and writes come back at the next hourly check.
           </p>
         </div>
-      ) : storage.readOnly ? (
+      ) : storage.readOnlyReason ? (
         <div className="rounded-tile border border-rose-500/25 bg-rose-500/[0.04] p-4 text-[13px] leading-relaxed">
           <p className="font-medium text-rose-700 dark:text-rose-300">
-            This database is read-only: it passed its storage limit.
+            {storage.readOnlyReason === "databases"
+              ? "This database is read-only: it's more than your plan includes."
+              : "This database is read-only: it passed its storage limit."}
           </p>
           <p className="mt-1 text-muted-foreground">
-            Reads still work. To free space, start a session with{" "}
-            <code className="font-geist-mono text-foreground">
-              SET default_transaction_read_only = off;
-            </code>{" "}
-            then delete what you don't need and run{" "}
-            <code className="font-geist-mono text-foreground">VACUUM;</code>.
-            Writes come back at the next hourly check once it's under the limit,
-            including after moving to a plan with more storage.
+            {storage.readOnlyReason === "databases" ? (
+              "Reads still work. Turn on paid usage in Billing to keep it for $5 a month, or delete another database. Writes come back at the next hourly check."
+            ) : (
+              <>
+                Reads still work.{" "}
+                {database.plan === "free"
+                  ? "Turn on the Multivrs Database add-on for 10 GB, or free some space. "
+                  : "Turn on paid usage in Billing to keep writing for $0.35 per GB a month, or free some space. "}
+                To free space, start a session with{" "}
+                <code className="font-geist-mono text-foreground">
+                  SET default_transaction_read_only = off;
+                </code>{" "}
+                then delete what you don't need and run{" "}
+                <code className="font-geist-mono text-foreground">VACUUM;</code>
+                . Writes come back at the next hourly check.
+              </>
+            )}
           </p>
         </div>
       ) : null}
@@ -195,7 +210,15 @@ export function DatabaseOverview({
         <DashCard>
           <DashCardHeader icon={LiveKeyRound} title="Environment variable" />
           <div className="grid gap-3 p-5 pt-4 text-[13px] leading-relaxed text-muted-foreground">
-            {!database.project ? (
+            {database.environment === "development" ? (
+              <p>
+                Put this connection string in{" "}
+                <code className="font-geist-mono text-foreground">
+                  .env.local
+                </code>{" "}
+                on your computer. Deployments keep using Production's.
+              </p>
+            ) : !database.project ? (
               <p>
                 This database isn't attached to a project. Add its connection
                 string to your app's environment variables to use it from your
@@ -206,9 +229,8 @@ export function DatabaseOverview({
                 Saved to {database.project.name} as{" "}
                 <code className="font-geist-mono text-foreground">
                   {database.environmentKey}
-                </code>{" "}
-                for production, preview and development. Deployments made from
-                now on can read it.
+                </code>
+                . Deployments made from now on can read it.
               </p>
             ) : (
               <p>

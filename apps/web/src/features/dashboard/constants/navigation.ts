@@ -4,7 +4,9 @@ import {
   LiveAtSign,
   LiveBell,
   LiveBug,
+  LiveCloud,
   LiveDatabase,
+  LiveFingerprint,
   LiveGantt,
   LiveGauge,
   LiveGlobe,
@@ -23,6 +25,7 @@ import {
   LiveSquareTerminal,
   LiveStore,
   LiveWorkflow,
+  LiveZap,
 } from "@/components/icons/animated";
 
 /**
@@ -210,6 +213,27 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     slug: "databases",
     group: "data",
     icon: LiveDatabase,
+    badge: "Beta",
+  },
+  {
+    name: "Auth",
+    slug: "auth",
+    group: "data",
+    icon: LiveFingerprint,
+    badge: "Beta",
+  },
+  {
+    name: "Storage",
+    slug: "storage",
+    group: "data",
+    icon: LiveCloud,
+    badge: "Beta",
+  },
+  {
+    name: "Realtime",
+    slug: "realtime",
+    group: "data",
+    icon: LiveZap,
     badge: "Beta",
   },
   { name: "Domains", slug: "domains", group: "deliver", icon: LiveGlobe },

@@ -35,7 +35,11 @@ const PROJECT_GROUPS: readonly {
     slugs: ["environment-variables", "integrations"],
   },
   { id: "run", label: "Run", slugs: ["sandboxes", "workflows"] },
-  { id: "data", label: "Data", slugs: ["databases"] },
+  {
+    id: "data",
+    label: "Data",
+    slugs: ["databases", "auth", "storage", "realtime"],
+  },
   { id: "communicate", label: "Communicate", slugs: ["emails"] },
 ];
 

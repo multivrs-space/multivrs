@@ -1,8 +1,21 @@
+export type DatabaseEnvironment = "production" | "development";
+
+/** Free databases, or those that come with the Database add-on. */
+export type DatabasePlan = "free" | "paid";
+
+/** How long a free database may go unused before it's paused. */
+export const DATABASE_IDLE_DAYS = 7;
+
 /** A database in the dashboard's list. */
 export interface DashboardDatabase {
   id: string;
   name: string;
-  status: "ready" | "restoring" | "error";
+  environment: DatabaseEnvironment;
+  /** The same database's other environment, if it has one. */
+  siblingId: string | null;
+  plan: DatabasePlan;
+  /** "moving" is on its way from the free server to a paid one. */
+  status: "ready" | "restoring" | "error" | "paused" | "moving";
   /** The environment variable its connection string was saved as. */
   environmentKey: string | null;
   createdAt: string;
@@ -28,18 +41,38 @@ export interface DatabaseDetail extends DashboardDatabase {
   stats: { bytes: number; tables: number; version: string } | null;
   storage: DatabaseStorage;
   canEdit: boolean;
+  /** The account has the add-on, so a free database can be moved to it. */
+  canMove: boolean;
+  /** Production's tables can be copied when Development is added. */
+  canCopyTables: boolean;
 }
 
-/** Space used against the plan's limit for one database. */
+/** What an account's databases use of its plan. */
+export interface AccountDatabaseUsage {
+  plan: DatabasePlan;
+  /** Databases on that plan, not counting Development sides. */
+  databases: number;
+  /** Null for any number. */
+  includedDatabases: number | null;
+  /** More databases and storage are billed instead of refused. */
+  paysForExtra: boolean;
+}
+
+/** Space used against the limit one database is held to. */
 export interface DatabaseStorage {
   /** Live when the server answered, else the last hourly measurement. */
   usedBytes: number | null;
+  /** Used by Production and Development together. */
+  sharedBytes: number;
   /** Null when the plan sets no limit. */
   limitBytes: number | null;
-  /** Writes are refused because the database passed its limit. */
-  readOnly: boolean;
-  /** Why writes are refused: past the storage limit, or the add-on is off. */
-  readOnlyReason: "storage" | "add_on" | null;
+  /** Storage past the limit is billed instead of refused. */
+  paysForExtra: boolean;
+  /**
+   * Why writes are refused: past its storage limit, the add-on is off, or
+   * it's one database more than the account pays for.
+   */
+  readOnlyReason: "storage" | "add_on" | "databases" | null;
 }
 
 export interface DatabaseColumn {
@@ -261,6 +294,8 @@ export interface DatabaseRestore {
 
 export interface DatabaseBackups {
   configured: boolean;
+  /** Free databases aren't backed up. */
+  plan: DatabasePlan;
   /** Newest first. */
   backups: DatabaseBackup[];
   restores: DatabaseRestore[];

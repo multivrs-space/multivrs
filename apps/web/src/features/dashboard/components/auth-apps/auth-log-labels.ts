@@ -1,0 +1,133 @@
+import { AUTH_PROVIDER_LABEL } from "@/features/dashboard/components/auth-apps/AuthProviderMark";
+import type {
+  AuthLogEntry,
+  AuthProvider,
+} from "@/features/dashboard/types/auth-app.types";
+
+const LABELS: Record<string, string> = {
+  "app.created": "App created",
+  "app.updated": "App details changed",
+  "email.changed": "Email changed",
+  "email.verified": "Email verified",
+  "identity.linked": "Sign-in method connected",
+  "identity.unlinked": "Sign-in method disconnected",
+  "invitation.removed": "Taken off the list",
+  "invitation.sent": "Invitation sent",
+  "key.created": "Secret key created",
+  "key.revoked": "Secret key revoked",
+  "passkey.added": "Passkey added",
+  "passkey.removed": "Passkey removed",
+  "password.changed": "Password changed",
+  "password.reset": "Password reset",
+  "provider.removed": "Provider credentials removed",
+  "provider.saved": "Provider credentials saved",
+  "session.created": "Signed in",
+  "session.revoked": "Signed out",
+  "session.revoked_all": "Signed out everywhere",
+  "settings.copied": "Settings copied from the other environment",
+  "settings.updated": "Settings changed",
+  "sign_in.failed": "Sign-in failed",
+  "signing_key.rotated": "Signing key rotated",
+  "token.issued": "Sent back to your app",
+  "two_factor.new_codes": "New backup codes made",
+  "two_factor.off": "Two-factor turned off",
+  "two_factor.on": "Two-factor turned on",
+  "two_factor.reset": "Two-factor reset",
+  "user.banned": "User banned",
+  "user.created": "Signed up",
+  "user.deleted": "User deleted",
+  "user.unbanned": "User unbanned",
+  "username.changed": "Username changed",
+  "waitlist.joined": "Joined the waitlist",
+};
+
+const SETTING_LABELS: Record<string, string> = {
+  allowed_redirect_urls: "redirect URLs",
+  branding: "branding",
+  email_link_same_browser: "email links",
+  methods: "sign-in methods",
+  password: "password rules",
+  require_email_verification: "email verification",
+  restrictions: "who can join",
+  session: "session length",
+  two_factor: "two-factor",
+};
+
+export function authLogLabel(action: string): string {
+  return LABELS[action] ?? action;
+}
+
+export function authLogTone(action: string): "bad" | "warn" | "plain" {
+  if (action === "sign_in.failed") return "bad";
+  return action === "user.banned" ||
+    action === "user.deleted" ||
+    action === "key.revoked" ||
+    action === "two_factor.off" ||
+    action === "two_factor.reset"
+    ? "warn"
+    : "plain";
+}
+
+export function authMethodLabel(method: string): string {
+  if (method === "password") return "Password";
+  if (method === "email_code") return "Email code";
+  if (method === "email_link") return "Email link";
+  if (method === "email_verification") return "Verified email";
+  if (method === "passkey") return "Passkey";
+  if (method === "two_factor") return "Second step";
+  return AUTH_PROVIDER_LABEL[method as AuthProvider] ?? method;
+}
+
+/** The part worth reading from an entry's data, in words. */
+export function authLogDetail({ data }: AuthLogEntry): string | null {
+  const parts: string[] = [];
+  const method = data.method ?? data.provider;
+  if (typeof method === "string") parts.push(authMethodLabel(method));
+  if (data.second === "authenticator") parts.push("with two-factor");
+  if (data.second === "backup_code") parts.push("with a backup code");
+  if (typeof data.from === "string" && typeof data.to === "string") {
+    parts.push(`was ${data.from}`);
+  }
+  if (typeof data.name === "string") parts.push(data.name);
+  if (typeof data.hint === "string") parts.push(`ending ${data.hint}`);
+  if (Array.isArray(data.changed)) {
+    parts.push(
+      data.changed
+        .map((key) => SETTING_LABELS[String(key)] ?? String(key))
+        .join(", "),
+    );
+  }
+  if (typeof data.count === "number") {
+    parts.push(`${data.count} ${data.count === 1 ? "session" : "sessions"}`);
+  }
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** "Chrome on macOS" from a user agent; enough to recognise a device. */
+export function deviceLabel(agent: string | null): string {
+  if (!agent) return "Unknown device";
+  const browser = /Edg\//.test(agent)
+    ? "Edge"
+    : /OPR\//.test(agent)
+      ? "Opera"
+      : /Firefox\//.test(agent)
+        ? "Firefox"
+        : /Chrome\//.test(agent)
+          ? "Chrome"
+          : /Safari\//.test(agent)
+            ? "Safari"
+            : null;
+  const system = /iPhone|iPad/.test(agent)
+    ? "iOS"
+    : /Android/.test(agent)
+      ? "Android"
+      : /Mac OS X/.test(agent)
+        ? "macOS"
+        : /Windows/.test(agent)
+          ? "Windows"
+          : /Linux/.test(agent)
+            ? "Linux"
+            : null;
+  if (browser && system) return `${browser} on ${system}`;
+  return browser ?? system ?? "Unknown device";
+}

@@ -8,5 +8,6 @@ export type DashboardContextNav =
   | "mail"
   | "observability"
   | "database"
+  | "auth"
   | "team-settings"
   | "account";

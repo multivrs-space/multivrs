@@ -123,22 +123,22 @@ const proAllowanceCosts = {
     RECOMMENDED_METER_RATES.imageTransformations.providerCostUsd,
   kvReads: RECOMMENDED_METER_RATES.kvReads.providerCostUsd,
   kvWrites: RECOMMENDED_METER_RATES.kvWrites.providerCostUsd * 0.01,
-  // Pro includes 500 email units; additional units are metered.
-  mailMessages: RECOMMENDED_METER_RATES.sesMessages.providerCostUsd * 0.5,
+  // Pro includes 1,000 email units, as Hobby does; more are metered.
+  mailMessages: RECOMMENDED_METER_RATES.sesMessages.providerCostUsd,
   queueOperations:
     RECOMMENDED_METER_RATES.queueOperations.providerCostUsd * 0.3,
   r2ClassA: RECOMMENDED_METER_RATES.r2ClassA.providerCostUsd * 0.1,
   r2ClassB: RECOMMENDED_METER_RATES.r2ClassB.providerCostUsd,
-  r2Storage: RECOMMENDED_METER_RATES.r2Storage.providerCostUsd * 5,
+  r2Storage: RECOMMENDED_METER_RATES.r2Storage.providerCostUsd * 100,
   saasHostnames: RECOMMENDED_METER_RATES.saasHostname.providerCostUsd * 5,
   workflowSteps: RECOMMENDED_METER_RATES.workflowSteps.providerCostUsd,
   workersCpu: RECOMMENDED_METER_RATES.workersCpu.providerCostUsd * 7,
 } as const;
 
 const RECOMMENDED_MAIL_ADD_ON_ECONOMICS = {
-  includedMessages: 5_000,
-  monthlyPriceUsd: 10,
-  providerCostUsd: RECOMMENDED_METER_RATES.sesMessages.providerCostUsd * 5,
+  includedMessages: 10_000,
+  monthlyPriceUsd: 15,
+  providerCostUsd: RECOMMENDED_METER_RATES.sesMessages.providerCostUsd * 10,
 } as const;
 
 const RECOMMENDED_PRO_ECONOMICS = {

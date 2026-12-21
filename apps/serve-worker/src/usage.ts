@@ -13,6 +13,7 @@ export type UsageMetric =
   | "isr_reads"
   | "isr_writes"
   | "microfrontend_routing"
+  | "realtime_messages"
   | "workflow_data_written_bytes";
 
 export function recordUsage(

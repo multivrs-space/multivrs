@@ -1,4 +1,5 @@
-# Nightly per-database dumps, kept for a fixed number of days.
+# Nightly per-database dumps: a week of them, then one a week for four weeks.
+# Paused databases' data, under paused/, is kept until it's needed.
 
 variable "bucket_name" {
   type = string
@@ -8,9 +9,16 @@ variable "kms_key_arn" {
   type = string
 }
 
-variable "retention_days" {
-  type    = number
-  default = 30
+variable "daily_days" {
+  description = "How long each night's dump is kept."
+  type        = number
+  default     = 7
+}
+
+variable "weekly_days" {
+  description = "How long Sunday's dump is kept."
+  type        = number
+  default     = 28
 }
 
 resource "aws_s3_bucket" "this" {
@@ -47,12 +55,34 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 
   rule {
+    id     = "expire-daily-dumps"
+    status = "Enabled"
+    filter {
+      tag {
+        key   = "keep"
+        value = "week"
+      }
+    }
+    expiration {
+      days = var.daily_days
+    }
+  }
+
+  rule {
     id     = "expire-dumps"
     status = "Enabled"
-    filter {}
-    expiration {
-      days = var.retention_days
+    filter {
+      prefix = "db_"
     }
+    expiration {
+      days = var.weekly_days
+    }
+  }
+
+  rule {
+    id     = "abort-unfinished-uploads"
+    status = "Enabled"
+    filter {}
     abort_incomplete_multipart_upload {
       days_after_initiation = 1
     }

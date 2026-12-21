@@ -1,2 +1,4 @@
 alert_email    = "alerts@example.com"
 jobs_image_tag = "2026-12-16.1"
+# Add this for free databases: one more server, about $29 a month.
+# free_postgres_version = "17"

@@ -4,7 +4,7 @@
  * a failed dump leaving nothing behind.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,6 +15,7 @@ import {
   runDatabaseQuery,
 } from "../../apps/web/src/lib/databases/postgres-server";
 import { asAdmin, enabled, servers } from "./env";
+import { job } from "./jobs";
 
 const made: DatabaseLogin[] = [];
 const folders: string[] = [];
@@ -24,47 +25,6 @@ afterAll(async () => {
   await Promise.all(made.map((login) => dropServerDatabase(login).catch(() => undefined)));
   for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
-
-/** Run one job in its image against a server, with a local folder as the store. */
-async function job(
-  version: string,
-  store: string,
-  command: string,
-  env: Record<string, string> = {},
-  image = process.env.DATABASES_TEST_JOBS_IMAGE ?? "",
-) {
-  const args = [
-    "run",
-    "--rm",
-    "--network",
-    process.env.DATABASES_TEST_NETWORK ?? "",
-    "-v",
-    `${store}:/backups`,
-    "-e",
-    "BACKUP_DIR=/backups",
-    "-e",
-    `PGHOST=pg${version}`,
-    "-e",
-    "PGUSER=postgres",
-    "-e",
-    `PGPASSWORD=${process.env.DATABASES_TEST_PASSWORD ?? ""}`,
-    "-e",
-    "PGDATABASE=postgres",
-    "-e",
-    "PGSSLMODE=disable",
-    ...Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
-    image,
-    // The image's entrypoint is jobs.sh; this is its command.
-    command,
-  ];
-  const child = Bun.spawn(["docker", ...args], { stdout: "pipe", stderr: "pipe" });
-  const [out, err, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { code, log: out + err };
-}
 
 function dumpsOf(store: string, databaseName: string) {
   const folder = join(store, databaseName);
@@ -156,5 +116,37 @@ describe.skipIf(!enabled)("a dump that fails", () => {
     expect(run.code).not.toBe(0);
     expect(run.log).toContain(`dump of ${login.databaseName} failed`);
     expect(dumpsOf(store, login.databaseName)).toEqual([]);
+  }, 120_000);
+});
+
+describe.skipIf(!enabled)("how long dumps are kept", () => {
+  test("every night's but Sunday's is marked to expire after a week", async () => {
+    const server = servers[0] as (typeof servers)[number];
+    const login = newDatabaseLogin(server);
+    await createServerDatabase(login);
+    made.push(login);
+    const tools = mkdtempSync(join(tmpdir(), "multivrs-tools-"));
+    folders.push(tools);
+    const script = (name: string, body: string) =>
+      writeFileSync(join(tools, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    // In place of the cloud: say what would be sent.
+    script("aws", 'echo "aws $*"; [ "$2" != cp ] || cat >/dev/null');
+    for (const [weekday, marked] of [
+      [6, true],
+      [7, false],
+    ] as const) {
+      script(
+        "date",
+        `case "$*" in *%u*) echo ${weekday} ;; *) exec /bin/busybox date "$@" ;; esac`,
+      );
+      const run = await job("17", tools, "backup-all", {
+        BACKUP_DIR: "",
+        BACKUP_BUCKET: "bucket",
+        PATH: "/backups:/usr/local/bin:/usr/bin:/bin",
+      });
+      expect(run.log).toContain(`dumped ${login.databaseName}`);
+      expect(run.code).toBe(0);
+      expect(run.log.includes("put-object-tagging")).toBe(marked);
+    }
   }, 120_000);
 });
