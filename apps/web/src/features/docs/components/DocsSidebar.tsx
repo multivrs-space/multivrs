@@ -20,7 +20,7 @@ import {
   Layers,
   LayoutDashboard,
   LayoutGrid,
-  LucideIcon,
+  type LucideIcon,
   Mail,
   MailCheck,
   Mails,
@@ -135,11 +135,16 @@ interface DocsSidebarProps {
   showMobileHeader?: boolean;
 }
 
-export function DocsSidebar({ categories, showMobileHeader = false }: DocsSidebarProps) {
+export function DocsSidebar({
+  categories,
+  showMobileHeader = false,
+}: DocsSidebarProps) {
   const pathname = usePathname();
   const [filterText, setFilterText] = useState("");
   // All accordion items are closed by default
-  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
+  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>(
+    {},
+  );
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Keyboard shortcut: Press '/' to focus filter
@@ -177,7 +182,7 @@ export function DocsSidebar({ categories, showMobileHeader = false }: DocsSideba
           const childMatch = item.children?.some(
             (c) =>
               c.title.toLowerCase().includes(q) ||
-              c.slug.toLowerCase().includes(q)
+              c.slug.toLowerCase().includes(q),
           );
           return itemMatch || childMatch;
         });
@@ -190,7 +195,8 @@ export function DocsSidebar({ categories, showMobileHeader = false }: DocsSideba
 
   // Only render badge if it's "Coming soon", fully rounded
   const renderBadge = (badge?: DocsBadge) => {
-    if (!badge || (badge !== "Coming soon" && badge !== ("Soon" as any))) return null;
+    if (!badge || (badge !== "Coming soon" && badge !== ("Soon" as any)))
+      return null;
     return (
       <span className="ml-auto inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-muted text-foreground border border-border/60 shrink-0">
         Coming soon
@@ -249,10 +255,14 @@ export function DocsSidebar({ categories, showMobileHeader = false }: DocsSideba
             {/* Section Items: pure text-foreground, no opacity */}
             <div className="flex flex-col gap-0.5">
               {category.items.map((item) => {
-                const hasChildren = Boolean(item.children && item.children.length > 0);
+                const hasChildren = Boolean(
+                  item.children && item.children.length > 0,
+                );
                 const isExpanded = expandedItems[item.id] ?? false;
                 const active = !hasChildren && isItemActive(item.href);
-                const hasActiveChild = hasChildren && item.children?.some((c) => isItemActive(c.href));
+                const hasActiveChild =
+                  hasChildren &&
+                  item.children?.some((c) => isItemActive(c.href));
                 const IconComponent = item.icon
                   ? ICON_MAP[item.icon] || ICON_MAP[item.icon.toLowerCase()]
                   : null;
@@ -282,7 +292,9 @@ export function DocsSidebar({ categories, showMobileHeader = false }: DocsSideba
                           )}
 
                           {/* Pure text-foreground with zero opacity */}
-                          <span className="truncate text-foreground font-medium">{item.title}</span>
+                          <span className="truncate text-foreground font-medium">
+                            {item.title}
+                          </span>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
@@ -315,7 +327,9 @@ export function DocsSidebar({ categories, showMobileHeader = false }: DocsSideba
                             <IconComponent className="size-4 shrink-0 text-foreground" />
                           )}
 
-                          <span className="truncate text-foreground font-medium">{item.title}</span>
+                          <span className="truncate text-foreground font-medium">
+                            {item.title}
+                          </span>
                         </div>
 
                         {item.badge && renderBadge(item.badge)}
@@ -337,7 +351,9 @@ export function DocsSidebar({ categories, showMobileHeader = false }: DocsSideba
                                   : "text-foreground hover:bg-muted"
                               }`}
                             >
-                              <span className="truncate text-foreground font-normal">{child.title}</span>
+                              <span className="truncate text-foreground font-normal">
+                                {child.title}
+                              </span>
                               {child.badge && renderBadge(child.badge)}
                             </Link>
                           );
