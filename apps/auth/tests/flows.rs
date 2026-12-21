@@ -70,6 +70,116 @@ async fn jwks(app: &TestApp) -> Value {
         .unwrap()
 }
 
+/// A token request the way a browser sends it, from a page on `origin`.
+async fn browser_token(app: &TestApp, origin: &str, form: &[(&str, &str)]) -> (u16, Value) {
+    let response = app_client(app)
+        .post(format!("{}/oauth/token", app.origin))
+        .header("origin", origin)
+        .form(form)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap())
+}
+
+#[tokio::test]
+async fn browsers_get_refresh_tokens_that_rotate_and_end_the_session_when_copied() {
+    let h = Harness::start().await;
+    let app = h.create_app(default_settings()).await;
+    let browser = h.browser(&app);
+    let site = "http://localhost:3000";
+
+    // Only the app's own sites may call the token endpoint from a browser.
+    let preflight = |origin: &'static str| {
+        let client = app_client(&app);
+        let url = format!("{}/oauth/token", app.origin);
+        async move {
+            client
+                .request(reqwest::Method::OPTIONS, url)
+                .header("origin", origin)
+                .header("access-control-request-method", "POST")
+                .header("access-control-request-headers", "content-type")
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    let ok = preflight("http://localhost:3000").await;
+    assert_eq!(ok.status().as_u16(), 204);
+    assert_eq!(
+        ok.headers()["access-control-allow-origin"],
+        "http://localhost:3000"
+    );
+    assert!(ok.headers()["access-control-allow-methods"]
+        .to_str()
+        .unwrap()
+        .contains("POST"));
+    let other = preflight("https://evil.example").await;
+    assert!(other.headers().get("access-control-allow-origin").is_none());
+    let keys = app_client(&app)
+        .get(format!("{}/.well-known/jwks.json", app.origin))
+        .header("origin", "https://anyone.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(keys.headers()["access-control-allow-origin"], "*");
+
+    browser.register(&h.inbox, &email("sam"), PASSWORD).await;
+    let verifier = crypto::random_token(32);
+    let code = authorize(&browser, &app, &crypto::pkce_challenge(&verifier), "")
+        .await
+        .query("code")
+        .unwrap();
+    let (status, tokens) = browser_token(
+        &app,
+        site,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("redirect_uri", REDIRECT),
+            ("code_verifier", &verifier),
+            ("client_id", &app.id),
+        ],
+    )
+    .await;
+    assert_eq!(status, 200, "{tokens}");
+    let first = tokens["refresh_token"].as_str().unwrap().to_string();
+
+    // Each refresh gives the next refresh token.
+    let app = &app;
+    let refresh = |token: String| async move {
+        browser_token(
+            app,
+            site,
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &token),
+                ("client_id", &app.id),
+            ],
+        )
+        .await
+    };
+    let (status, refreshed) = refresh(first.clone()).await;
+    assert_eq!(status, 200, "{refreshed}");
+    let second = refreshed["refresh_token"].as_str().unwrap().to_string();
+    assert_ne!(second, first);
+    let (status, refreshed) = refresh(second.clone()).await;
+    assert_eq!(status, 200, "{refreshed}");
+    let third = refreshed["refresh_token"].as_str().unwrap().to_string();
+
+    // A spent token coming back means someone copied it: the session ends,
+    // and the newest token stops working too.
+    let (status, body) = refresh(first).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (400, Some("invalid_grant"))
+    );
+    let (status, _) = refresh(third).await;
+    assert_eq!(status, 400);
+    assert_eq!(browser.get("/account").await.path(), "/sign-in");
+}
+
 #[tokio::test]
 async fn password_sign_up_needs_a_verified_email_and_hides_who_exists() {
     let h = Harness::start().await;
@@ -210,6 +320,8 @@ async fn code_flow_issues_short_tokens_that_verify_and_refresh() {
     assert_eq!(status, 200, "{refreshed}");
     let again = keys::verify(refreshed["access_token"].as_str().unwrap(), &keys_doc).unwrap();
     assert_eq!(again["sid"], claims["sid"]);
+    // Tokens swapped from a server keep working: no new refresh token.
+    assert!(refreshed.get("refresh_token").is_none(), "{refreshed}");
 
     // Replaying a used code ends that session: refresh stops working.
     let (status, _) = token(

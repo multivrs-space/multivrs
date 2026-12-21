@@ -148,10 +148,10 @@ export const sellerTemplatesQuery = defineQuery(`
 `);
 
 /**
- * A page has a version for each SDK when its code or cards change with the
- * reader's SDK.
+ * A page has a version for each SDK when its code, cards or sections change
+ * with the reader's SDK.
  */
-const PER_SDK = `"perSdk": count(body[_type == "sdkCode"]) > 0 || count(body[_type == "cardGrid" && count(items[count(showFor) > 0]) > 0]) > 0`;
+const PER_SDK = `"perSdk": count(body[_type in ["sdkCode", "sdkSection"]]) > 0 || count(body[_type == "cardGrid" && count(items[count(showFor) > 0]) > 0]) > 0`;
 
 export const docsNavigationQuery = defineQuery(`
   *[_type == "docCategory"] | order(order asc) {

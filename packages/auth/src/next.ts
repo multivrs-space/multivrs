@@ -21,11 +21,14 @@ import {
   AGAIN,
   type CookieScope,
   cookieOptions,
+  crossSite,
   first,
   hostOf,
+  NO_STORE,
   PENDING,
   safePath,
   scopeFor,
+  sessionBody,
   sharedDomain,
   stale,
   THIRTY_DAYS,
@@ -121,13 +124,13 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
     const action = request.nextUrl.pathname.slice(basePath.length).replace(/^\/+/, "");
     const origin = originOf(request);
     const secure = origin.startsWith("https:");
-    const auth = getClient();
+    const client = getClient();
 
     if (action === "sign-in" || action === "sign-up") {
       const returnTo = safePath(request.nextUrl.searchParams.get("return_to"));
       const redirectUri = options.redirectUri ?? `${origin}${basePath}/callback`;
       const again = request.nextUrl.searchParams.has("again");
-      const started = await auth.signIn({
+      const started = await client.signIn({
         redirectUri,
         signUp: action === "sign-up",
         state: again ? `${AGAIN}${crypto.randomUUID()}` : undefined,
@@ -173,12 +176,12 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
       // come from our own issuer (not a look-alike).
       if (!pending || params.get("state") !== pending.state) return fail("invalid_state");
       const iss = params.get("iss");
-      if (iss && iss !== auth.issuer) return fail("wrong_issuer");
+      if (iss && iss !== client.issuer) return fail("wrong_issuer");
       const code = params.get("code");
       if (!code) return fail(params.get("error") ?? "access_denied");
       let tokens: Tokens;
       try {
-        tokens = await auth.exchangeCode(code, pending.verifier, pending.redirectUri);
+        tokens = await client.exchangeCode(code, pending.verifier, pending.redirectUri);
       } catch (error) {
         return fail(error instanceof AuthError ? error.code : "server_error");
       }
@@ -186,6 +189,16 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
       response.cookies.delete({ name: PENDING, path: basePath });
       setTokens(response, tokens, secure, scopeOf(request.headers));
       return response;
+    }
+
+    if (action === "session") {
+      if (crossSite(request.headers)) return new Response("Forbidden", { status: 403 });
+      // auth() refreshes an old token and, in a route handler, saves the new one.
+      const state = await auth();
+      const withProfile = request.nextUrl.searchParams.get("profile") !== "0";
+      return new Response(JSON.stringify(await sessionBody(getClient(), state, withProfile)), {
+        headers: NO_STORE,
+      });
     }
 
     return new Response("Not found", { status: 404 });

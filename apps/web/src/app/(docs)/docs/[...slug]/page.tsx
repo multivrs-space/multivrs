@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { stegaClean } from "next-sanity";
 import { Suspense } from "react";
 import { DocsContentRenderer } from "@/features/docs/components/DocsContentRenderer";
 import { DocsSdkRedirect } from "@/features/docs/components/DocsSdkContext";
@@ -91,11 +92,19 @@ export async function generateMetadata({
 
 function extractHeadings(
   body: any,
+  sdk: string,
 ): Array<{ id: string; text: string; level: number }> {
   if (!Array.isArray(body)) return [];
   const headings: Array<{ id: string; text: string; level: number }> = [];
 
   for (const block of body) {
+    // A section's headings count for the SDKs it is shown to.
+    if (block._type === "sdkSection") {
+      if (stegaClean(block.sdks)?.includes(sdk)) {
+        headings.push(...extractHeadings(block.body, sdk));
+      }
+      continue;
+    }
     if (
       block._type === "block" &&
       (block.style === "h2" || block.style === "h3")
@@ -135,7 +144,7 @@ async function SlugContent({
     redirect(`/docs/${doc.slug}`);
   }
 
-  const headings = extractHeadings(doc.body);
+  const headings = extractHeadings(doc.body, sdk ?? DEFAULT_DOCS_SDK);
 
   return (
     <div className="flex w-full min-h-[calc(100vh-4rem)]">

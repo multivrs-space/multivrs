@@ -1,7 +1,9 @@
 "use bun";
 
+import { initialSession } from "@multivrs/swift-rust";
 import { redirect } from "swift-rust/router";
 import { auth, paths } from "@/lib/auth";
+import LiveSession from "./live-session";
 
 export const metadata = { title: "Dashboard" };
 
@@ -24,6 +26,8 @@ export default async function Dashboard() {
           <code>{session.sessionId}</code>
         </dd>
       </dl>
+      <h2>In the browser</h2>
+      <LiveSession session={initialSession(session)} />
       <form method="post" action={paths.signOut}>
         <button className="button" type="submit">
           Sign out

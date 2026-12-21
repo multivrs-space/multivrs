@@ -9,22 +9,63 @@ import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
 import { AUTH_KEY_PREFIX } from "./auth-keys";
 
 type Step = "env" | "route" | "proxy" | "page";
+type Framework = "swift-rust" | "nextjs";
 
-const STEPS: Record<Step, { file: string; code: string }> = {
-  env: {
-    file: ".env.local",
-    // Filled in with this app's values.
-    code: "",
-  },
-  route: {
-    file: "app/api/auth/[...auth]/route.ts",
-    code: `import { multivrsAuth } from "@multivrs/auth/next";
+interface Guide {
+  name: string;
+  /** What to install. */
+  install: string;
+  steps: Record<Exclude<Step, "env">, { file: string; code: string }>;
+}
+
+const GUIDES: Record<Framework, Guide> = {
+  "swift-rust": {
+    name: "swift-rust",
+    install: "bun add @multivrs/swift-rust",
+    steps: {
+      route: {
+        file: "src/app/api/auth/[action]/route.ts",
+        code: `import { multivrsAuth } from "@multivrs/swift-rust";
 
 export const { GET, POST } = multivrsAuth().handlers;`,
+      },
+      proxy: {
+        file: "src/proxy.ts",
+        code: `import { multivrsAuth } from "@multivrs/swift-rust";
+
+const auth = multivrsAuth({ protect: ["/dashboard"] });
+
+// Sends signed-out people to sign in, and keeps sessions fresh.
+export default auth.proxy;`,
+      },
+      page: {
+        file: "src/app/dashboard/page.tsx",
+        code: `'use bun';
+
+import { multivrsAuth } from "@multivrs/swift-rust";
+
+const { currentUser } = multivrsAuth();
+
+export default async function Dashboard() {
+  const user = await currentUser();
+  return <p>Signed in as {user?.email}</p>;
+}`,
+      },
+    },
   },
-  proxy: {
-    file: "proxy.ts",
-    code: `import { multivrsAuth } from "@multivrs/auth/next";
+  nextjs: {
+    name: "Next.js",
+    install: "bun add @multivrs/nextjs",
+    steps: {
+      route: {
+        file: "app/api/auth/[...auth]/route.ts",
+        code: `import { multivrsAuth } from "@multivrs/nextjs";
+
+export const { GET, POST } = multivrsAuth().handlers;`,
+      },
+      proxy: {
+        file: "proxy.ts",
+        code: `import { multivrsAuth } from "@multivrs/nextjs";
 import type { NextRequest } from "next/server";
 
 const auth = multivrsAuth({ protect: ["/dashboard"] });
@@ -35,10 +76,10 @@ export default function proxy(request: NextRequest) {
 }
 
 export const config = { matcher: ["/((?!_next|favicon.ico).*)"] };`,
-  },
-  page: {
-    file: "app/dashboard/page.tsx",
-    code: `import { multivrsAuth } from "@multivrs/auth/next";
+      },
+      page: {
+        file: "app/dashboard/page.tsx",
+        code: `import { multivrsAuth } from "@multivrs/nextjs";
 
 const { currentUser } = multivrsAuth();
 
@@ -46,10 +87,12 @@ export default async function Dashboard() {
   const user = await currentUser();
   return <p>Signed in as {user?.email}</p>;
 }`,
+      },
+    },
   },
 };
 
-/** The four files that connect a Next.js app. */
+/** The four files that connect a swift-rust or Next.js app. */
 export function AuthQuickStart({
   app,
   href,
@@ -57,12 +100,16 @@ export function AuthQuickStart({
   app: AuthAppDetail;
   href: string;
 }) {
+  const [framework, setFramework] = useState<Framework>("swift-rust");
   const [step, setStep] = useState<Step>("env");
-  const { file } = STEPS[step];
-  const code =
+  const guide = GUIDES[framework];
+  const { file, code } =
     step === "env"
-      ? `MULTIVRS_AUTH_ISSUER=${app.issuer}\nMULTIVRS_AUTH_CLIENT_ID=${app.id}\nMULTIVRS_AUTH_SECRET_KEY=${AUTH_KEY_PREFIX[app.environment]}…`
-      : STEPS[step].code;
+      ? {
+          file: ".env.local",
+          code: `MULTIVRS_AUTH_ISSUER=${app.issuer}\nMULTIVRS_AUTH_CLIENT_ID=${app.id}\nMULTIVRS_AUTH_SECRET_KEY=${AUTH_KEY_PREFIX[app.environment]}…`,
+        }
+      : guide.steps[step];
   return (
     <DashCard>
       <DashCardHeader
@@ -83,14 +130,23 @@ export function AuthQuickStart({
         className="flex-wrap"
         description="Four small files, then people can sign in."
         icon={LiveSquareTerminal}
-        title="Connect a Next.js app"
+        title={`Connect a ${guide.name} app`}
       />
+      <div className="px-5 pt-4">
+        <SegmentedControl
+          aria-label="Framework"
+          onChange={setFramework}
+          options={[
+            { label: "swift-rust", value: "swift-rust" },
+            { label: "Next.js", value: "nextjs" },
+          ]}
+          value={framework}
+        />
+      </div>
       <CodeBlock className="m-5 mt-4" code={code} file={file} />
       <p className="px-5 pb-5 text-[12.5px] leading-relaxed text-muted-foreground">
         Install it with{" "}
-        <code className="font-geist-mono text-foreground">
-          bun add @multivrs/auth
-        </code>
+        <code className="font-geist-mono text-foreground">{guide.install}</code>
         . The secret key was shown when the app was created; make another under{" "}
         <a
           className="text-foreground underline underline-offset-4"

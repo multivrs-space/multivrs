@@ -1,6 +1,7 @@
 // Cookie names, security checks and host handling shared by the framework
 // helpers (Next.js, the web helper and the framework packages built on it).
 
+import type { Auth } from "./client";
 import { AuthError } from "./errors";
 import { decodeJwt } from "./jwt";
 
@@ -85,3 +86,35 @@ export function scopeFor(requestHeaders: Headers, domain: string | undefined): C
     ? { access: SHARED_ACCESS, refresh: SHARED_REFRESH, domain }
     : HOST_ONLY;
 }
+
+/**
+ * What the session route answers, for React in the browser: who is signed in,
+ * their public profile and a short-lived token for Multivrs APIs. Only this
+ * site's own pages may read it.
+ */
+export async function sessionBody(
+  client: Auth,
+  state: { userId: string; sessionId: string; token: string; claims: { exp: number } } | null,
+  withProfile: boolean,
+): Promise<Record<string, unknown>> {
+  if (!state) return { signedIn: false };
+  return {
+    signedIn: true,
+    userId: state.userId,
+    sessionId: state.sessionId,
+    token: state.token,
+    expiresAt: state.claims.exp,
+    ...(withProfile ? { user: await client.profile(state.token).catch(() => null) } : {}),
+  };
+}
+
+/** A request from another site, which may not read the session. */
+export function crossSite(headers: Headers): boolean {
+  const site = headers.get("sec-fetch-site");
+  return !!site && site !== "same-origin" && site !== "none";
+}
+
+export const NO_STORE = {
+  "cache-control": "no-store, private",
+  "content-type": "application/json",
+};

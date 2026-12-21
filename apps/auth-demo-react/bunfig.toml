@@ -1,0 +1,3 @@
+# Variables starting with BUN_PUBLIC_ are put into the browser code.
+[serve.static]
+env = "BUN_PUBLIC_*"

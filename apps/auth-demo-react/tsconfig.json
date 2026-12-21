@@ -1,0 +1,8 @@
+{
+  "extends": "@repo/typescript-config/react-library.json",
+  "compilerOptions": {
+    "types": ["bun"]
+  },
+  "include": ["src", "server.ts"],
+  "exclude": ["node_modules"]
+}

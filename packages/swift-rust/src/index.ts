@@ -153,3 +153,13 @@ export function multivrsAuth(options: SwiftRustAuthOptions = {}) {
     paths: web.paths,
   };
 }
+
+/**
+ * Who is signed in, for <MultivrsProvider initialSession={…}> so the first
+ * render already knows. Only the ids go to the browser, never the token.
+ */
+export function initialSession(
+  state: Pick<AuthState, "userId" | "sessionId"> | null,
+): { userId: string; sessionId: string } | null {
+  return state ? { userId: state.userId, sessionId: state.sessionId } : null;
+}

@@ -1,4 +1,4 @@
-import { multivrsAuth } from "@multivrs/auth/next";
+import { multivrsAuth } from "@multivrs/nextjs";
 import { localFetch } from "./local-fetch";
 
 // Issuer, client id and secret key come from MULTIVRS_AUTH_* in .env.local.

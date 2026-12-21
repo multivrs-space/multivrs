@@ -580,6 +580,23 @@ fn local_host(host: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1") || host.ends_with(".localhost")
 }
 
+/// May a page at this origin call Auth from the browser? Only the app's own
+/// sites (where its redirect URLs point), and any local address while it's
+/// in development.
+pub fn browser_origin_allowed(app: &App, origin: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(origin) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let origin = parsed.origin().ascii_serialization();
+    (app.is_development() && is_local(&origin))
+        || app.settings.allowed_redirect_urls.iter().any(|allowed| {
+            url::Url::parse(allowed).is_ok_and(|url| url.origin().ascii_serialization() == origin)
+        })
+}
+
 /// A redirect URL is allowed only when it matches one the app registered.
 /// A development environment also allows any address on this machine.
 pub fn redirect_allowed(app: &App, url: &str) -> bool {

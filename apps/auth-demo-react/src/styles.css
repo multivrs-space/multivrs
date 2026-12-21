@@ -1,0 +1,25 @@
+:root {
+  color-scheme: light dark;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 34rem;
+  margin: 4rem auto;
+  padding: 0 1.25rem;
+  line-height: 1.5;
+}
+button {
+  font: inherit;
+  padding: 0.5rem 0.9rem;
+  margin-right: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid currentColor;
+  background: transparent;
+  cursor: pointer;
+}
+code {
+  font-size: 0.85em;
+}

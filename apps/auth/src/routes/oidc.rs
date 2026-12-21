@@ -38,6 +38,61 @@ pub fn router() -> Router<State> {
         .route("/oauth/userinfo", get(userinfo))
 }
 
+/// Lets a single-page app call the token, revoke and userinfo endpoints from
+/// its own site. The discovery document and public keys are open to anyone.
+pub async fn browser_access(
+    HostApp(app): HostApp,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = request.uri().path();
+    let public = path.starts_with("/.well-known/");
+    let api = matches!(path, "/oauth/token" | "/oauth/revoke" | "/oauth/userinfo");
+    let origin = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let allowed = match &origin {
+        Some(_) if public => Some(HeaderValue::from_static("*")),
+        Some(origin) if api && apps::browser_origin_allowed(&app, origin) => {
+            HeaderValue::from_str(origin).ok()
+        }
+        _ => None,
+    };
+    let preflight = request.method() == axum::http::Method::OPTIONS
+        && request
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_REQUEST_METHOD);
+    let mut response = if preflight && (public || api) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(request).await
+    };
+    let headers = response.headers_mut();
+    if public || api {
+        headers.append(header::VARY, HeaderValue::from_static("origin"));
+    }
+    if let Some(allowed) = allowed {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed);
+        if preflight {
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_METHODS,
+                HeaderValue::from_static("GET, POST"),
+            );
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static("authorization, content-type"),
+            );
+            headers.insert(
+                header::ACCESS_CONTROL_MAX_AGE,
+                HeaderValue::from_static("600"),
+            );
+        }
+    }
+    response
+}
+
 async fn discovery(AxState(state): AxState<State>, HostApp(app): HostApp) -> Json<Value> {
     let issuer = state.config.app_origin(&app.slug);
     Json(json!({
@@ -267,6 +322,8 @@ async fn token(
         return Err(ApiError::TooManyRequests);
     }
     let confidential = client_auth(&state, &app, &headers, &params).await?;
+    // The next refresh token, when the one just used was good for one refresh.
+    let mut next_refresh: Option<String> = None;
     let invalid_grant = |message: &str| ApiError::OAuth("invalid_grant", message.to_string());
 
     let (session, scope, nonce, refresh_token) = match params.grant_type.as_deref() {
@@ -299,7 +356,11 @@ async fn token(
             let session = sessions::by_id(&state.db, &app.id, &grant.session_id)
                 .await?
                 .ok_or_else(|| invalid_grant("The session has ended."))?;
-            let refresh = sessions::create_refresh_token(&state.db, &app.id, &session.id).await?;
+            // A browser can't keep a refresh token as safely as a server, so
+            // the one it gets changes on every use.
+            let rotates = !confidential && headers.contains_key(header::ORIGIN);
+            let refresh =
+                sessions::create_refresh_token(&state.db, &app.id, &session.id, rotates).await?;
             (session, grant.scope, grant.nonce, Some(refresh))
         }
         Some("refresh_token") => {
@@ -307,9 +368,43 @@ async fn token(
                 .refresh_token
                 .as_deref()
                 .ok_or_else(|| invalid_grant("Refresh token is missing."))?;
-            let session = sessions::by_refresh_token(&state.db, &app.id, token)
+            let (session_id, rotates) =
+                match sessions::use_refresh_token(&state.db, &app.id, token).await? {
+                    sessions::RefreshUse::Live {
+                        session_id,
+                        rotates,
+                    } => (session_id, rotates),
+                    sessions::RefreshUse::Reused { session_id } => {
+                        // Someone else has a copy of this token: end the session
+                        // for both of them.
+                        if let Some(session) =
+                            sessions::by_id(&state.db, &app.id, &session_id).await?
+                        {
+                            sessions::revoke(&state.db, &app.id, &session_id).await?;
+                            audit::log(
+                                &state.db,
+                                &app.id,
+                                Some(&session.user_id),
+                                "session.revoked",
+                                &client,
+                                json!({ "session_id": session_id, "reason": "refresh_token_reused" }),
+                            )
+                            .await;
+                        }
+                        return Err(invalid_grant("The session has ended."));
+                    }
+                    sessions::RefreshUse::Unknown => {
+                        return Err(invalid_grant("The session has ended."));
+                    }
+                };
+            let session = sessions::by_id(&state.db, &app.id, &session_id)
                 .await?
                 .ok_or_else(|| invalid_grant("The session has ended."))?;
+            if rotates {
+                next_refresh = Some(
+                    sessions::create_refresh_token(&state.db, &app.id, &session.id, true).await?,
+                );
+            }
             (session, String::new(), None, None)
         }
         _ => {
@@ -335,6 +430,9 @@ async fn token(
         "token_type": "Bearer",
         "expires_in": ACCESS_TOKEN_SECONDS,
     });
+    if let Some(next) = next_refresh {
+        body["refresh_token"] = json!(next);
+    }
     if let Some(refresh) = refresh_token {
         body["refresh_token"] = json!(refresh);
         body["scope"] = json!(scope);

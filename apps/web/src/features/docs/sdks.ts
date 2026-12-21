@@ -34,6 +34,7 @@ export const DOCS_SDKS: DocsSdk[] = [
     group: "popular",
     icon: "/icons/nextjs_icon_dark.svg",
   },
+  { id: "react", name: "React", group: "popular", icon: "/icons/react.svg" },
   {
     id: "nodejs",
     name: "Node.js",

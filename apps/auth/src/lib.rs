@@ -83,7 +83,10 @@ pub fn router(state: State) -> Router {
         .merge(routes::passkeys::router())
         .merge(routes::waitlist::router())
         .merge(routes::two_factor::router())
-        .merge(routes::oidc::router())
+        .merge(routes::oidc::router().layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            routes::oidc::browser_access,
+        )))
         .merge(routes::server::router())
         .merge(routes::admin::router())
         .merge(routes::admin_activity::router())

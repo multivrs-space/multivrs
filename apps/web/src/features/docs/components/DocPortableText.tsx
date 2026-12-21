@@ -19,7 +19,7 @@ import { useState } from "react";
 import type { SanityLanguage } from "@/sanity/lib/languages.service";
 import { DocsCardGrid } from "./DocsCardGrid";
 import { DocsSdkCode } from "./DocsSdkCode";
-import { useDocsHref } from "./DocsSdkContext";
+import { useDocsHref, useDocsSdk } from "./DocsSdkContext";
 import { SupportedLanguagesGrid } from "./SupportedLanguagesGrid";
 
 export function CodeBlockRenderer({
@@ -224,8 +224,27 @@ export const docPortableTextComponents: PortableTextComponents = {
     cardGrid: DocsCardGrid,
     sdkCode: DocsSdkCode,
     callout: CalloutRenderer,
+    sdkSection: DocsSdkSection,
   },
 };
+
+/** Text and code for some SDKs only, read with the page's own blocks. */
+function DocsSdkSection({
+  value,
+}: {
+  value: { sdks?: string[]; body?: unknown[] };
+}) {
+  const [sdk] = useDocsSdk();
+  // Draft previews carry invisible editing marks on the ids.
+  const sdks = stegaClean(value.sdks) ?? [];
+  if (!sdks.includes(sdk) || !value.body?.length) return null;
+  return (
+    <PortableText
+      value={value.body as never}
+      components={docPortableTextComponents}
+    />
+  );
+}
 
 export function DocPortableText({
   value,
