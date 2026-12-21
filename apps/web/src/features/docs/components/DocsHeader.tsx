@@ -144,7 +144,7 @@ export function DocsHeader({
                 API
               </Link>
               <Link
-                href="/docs/products/client"
+                href="/docs/sdks"
                 className="hover:text-foreground transition-colors"
               >
                 SDKs

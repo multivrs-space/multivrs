@@ -1,0 +1,44 @@
+{
+  "name": "@multivrs/react",
+  "version": "0.1.0",
+  "description": "Multivrs for React: sign-in, the signed-in user, your database, uploads and realtime, with or without a server.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./data": "./src/data.ts",
+    "./storage": "./src/storage.ts",
+    "./realtime": "./src/realtime.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --fix .",
+    "check-types": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@multivrs/auth": "*",
+    "@multivrs/data": "*",
+    "@multivrs/realtime": "*",
+    "@multivrs/storage": "*"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@repo/biome-config": "*",
+    "@repo/typescript-config": "*",
+    "@types/bun": "^1.3.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "typescript": "5.9.2"
+  }
+}

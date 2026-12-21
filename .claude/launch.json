@@ -56,6 +56,17 @@
         "dev"
       ],
       "port": 3200
+    },
+    {
+      "name": "auth-demo-react",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/auth-demo-react",
+        "dev"
+      ],
+      "port": 5173
     }
   ]
 }

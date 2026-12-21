@@ -41,6 +41,15 @@ async function service() {
       live = false;
       return Response.json({});
     }
+    if (input.endsWith("/oauth/userinfo")) {
+      return Response.json({
+        sub: "user_1",
+        email: "pat@example.com",
+        email_verified: true,
+        name: "Pat",
+        picture: "https://example.com/pat.png",
+      });
+    }
     if (input.endsWith("/oauth/token")) {
       if (!live) return Response.json({ error: "invalid_grant" }, { status: 400 });
       return Response.json({
@@ -106,6 +115,45 @@ async function signIn(auth: ReturnType<typeof site>, jar: Jar) {
 }
 
 describe("web helper", () => {
+  test("tells this site's own pages who is signed in, with a token", async () => {
+    const service_ = await service();
+    const auth = site(service_);
+    const jar = new Jar();
+    const read = async (path: string, headers: Record<string, string> = {}) => {
+      const response = await auth.handle(jar.request(path, { headers }));
+      return { response, body: response.ok ? await response.json() : null };
+    };
+
+    expect((await read("/api/auth/session")).body).toEqual({ signedIn: false });
+    await signIn(auth, jar);
+
+    const { response, body } = await read("/api/auth/session", { "sec-fetch-site": "same-origin" });
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(body).toMatchObject({ signedIn: true, userId: "user_1", sessionId: "sess_1" });
+    expect(typeof body.token).toBe("string");
+    expect(body.user).toEqual({
+      id: "user_1",
+      email: "pat@example.com",
+      emailVerified: true,
+      username: null,
+      name: "Pat",
+      imageUrl: "https://example.com/pat.png",
+    });
+    // Just a fresh token, without asking Auth for the profile.
+    expect((await read("/api/auth/session?profile=0")).body.user).toBeUndefined();
+
+    // An expired token is refreshed on the way, and the browser gets the cookie.
+    jar.cookies.set("mv_at", await service_.token(-5));
+    const refreshed = await read("/api/auth/session?profile=0");
+    expect(refreshed.body.expiresAt).toBeGreaterThan(Date.now() / 1000);
+    expect(refreshed.response.headers.getSetCookie().join()).toContain("mv_at=");
+
+    // Other sites can't read it.
+    expect(
+      (await read("/api/auth/session", { "sec-fetch-site": "cross-site" })).response.status,
+    ).toBe(403);
+  });
+
   test("signs in, knows who it is, and signs out", async () => {
     const service_ = await service();
     const auth = site(service_);

@@ -19,7 +19,17 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const say = (line: string) => process.stdout.write(`${line}\n`);
-const ALL = ["auth", "data", "storage", "realtime", "swift-rust"];
+const ALL = [
+  "auth",
+  "data",
+  "storage",
+  "realtime",
+  "swift-rust",
+  "nextjs",
+  "react",
+  "express",
+  "hono",
+];
 const args = process.argv.slice(2);
 const publish = args.includes("--publish");
 const otp = args.find((arg) => arg.startsWith("--otp="));
@@ -66,6 +76,44 @@ import { dataAs } from "@multivrs/swift-rust/data";
 \`\`\`
 
 Create an Auth app in the Multivrs dashboard; its Connect page has the setup for swift-rust and your keys.`,
+  nextjs: `Multivrs for Next.js apps: sign-in and users, your database, files, realtime and email in one install.
+
+\`\`\`ts
+import { multivrsAuth } from "@multivrs/nextjs";
+import { dataAs } from "@multivrs/nextjs/data";
+\`\`\`
+
+Create an Auth app in the Multivrs dashboard; its Connect page has the setup for Next.js and your keys.`,
+  react: `Multivrs for React: sign-in, the signed-in user, your database, uploads and realtime. Works inside an app with a server (swift-rust, Next.js, Express, Hono, Bun) or on its own in the browser.
+
+\`\`\`tsx
+import { MultivrsProvider, SignedIn, SignedOut, SignInButton, useUser } from "@multivrs/react";
+
+<MultivrsProvider issuer="https://acme.auth.multivrs.space" clientId="app_…">
+  <SignedOut><SignInButton /></SignedOut>
+  <SignedIn><Dashboard /></SignedIn>
+</MultivrsProvider>
+\`\`\`
+
+Leave out \`issuer\` and \`clientId\` when your server has the Multivrs sign-in routes.`,
+  express: `Multivrs for Express: one middleware for sign-in, fresh tokens and protected paths, plus your database, files, realtime and email.
+
+\`\`\`ts
+import { getAuth, multivrsAuth } from "@multivrs/express";
+
+const auth = multivrsAuth({ protect: ["/dashboard"] });
+app.use(auth.middleware);
+app.get("/dashboard", (req, res) => res.send(getAuth(req)?.userId));
+\`\`\``,
+  hono: `Multivrs for Hono: one middleware for sign-in, fresh tokens and protected paths, plus your database, files, realtime and email.
+
+\`\`\`ts
+import { getAuth, multivrsAuth } from "@multivrs/hono";
+
+const auth = multivrsAuth({ protect: ["/dashboard"] });
+app.use(auth.middleware);
+app.get("/dashboard", (c) => c.text(getAuth(c)?.userId ?? ""));
+\`\`\``,
 };
 
 /** Our own packages a package depends on, at the versions in this repo. */
@@ -127,6 +175,21 @@ async function build(name: string) {
     ],
     dir,
   );
+
+  // A package made only of React client code (every entry starts with
+  // "use client") keeps the directive on every built file, chunks included,
+  // so Next.js and swift-rust treat it as client code.
+  const client = entries.every((entry) =>
+    /^\s*["']use client["']/.test(readFileSync(join(dir, entry.file), "utf8")),
+  );
+  if (client) {
+    for (const file of readdirSync(out, { recursive: true }) as string[]) {
+      if (!file.endsWith(".js")) continue;
+      const path = join(out, file);
+      const text = readFileSync(path, "utf8");
+      if (!/^\s*["']use client["']/.test(text)) writeFileSync(path, `"use client";\n${text}`);
+    }
+  }
 
   const tsconfig = join(out, "tsconfig.types.json");
   writeFileSync(

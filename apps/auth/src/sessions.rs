@@ -190,19 +190,71 @@ pub async fn list_for_user(db: &PgPool, app_id: &str, user_id: &str) -> sqlx::Re
     .await
 }
 
+/// A new refresh token for a session. One that `rotates` (handed to a
+/// browser) is good for a single refresh, which gives the next one.
 pub async fn create_refresh_token(
     db: &PgPool,
     app_id: &str,
     session_id: &str,
+    rotates: bool,
 ) -> sqlx::Result<String> {
     let token = format!("rt_{}", crypto::random_token(32));
-    sqlx::query("INSERT INTO refresh_tokens (token_hash, app_id, session_id) VALUES ($1, $2, $3)")
-        .bind(crypto::sha256(token.as_bytes()))
-        .bind(app_id)
-        .bind(session_id)
+    sqlx::query(
+        "INSERT INTO refresh_tokens (token_hash, app_id, session_id, rotates) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(crypto::sha256(token.as_bytes()))
+    .bind(app_id)
+    .bind(session_id)
+    .bind(rotates)
+    .execute(db)
+    .await?;
+    Ok(token)
+}
+
+/// What a refresh token turned out to be.
+pub enum RefreshUse {
+    /// Good: the session it belongs to, and whether a new token replaces it.
+    Live { session_id: String, rotates: bool },
+    /// A rotating token that was already spent: a copy is in someone's hands.
+    Reused { session_id: String },
+    Unknown,
+}
+
+/// Spend a refresh token. A rotating one is marked used here, atomically, so
+/// two requests with the same token can't both get through.
+pub async fn use_refresh_token(db: &PgPool, app_id: &str, token: &str) -> sqlx::Result<RefreshUse> {
+    let hash = crypto::sha256(token.as_bytes());
+    let spent: Option<(String,)> = sqlx::query_as(
+        "UPDATE refresh_tokens SET used_at = now() \
+         WHERE app_id = $1 AND token_hash = $2 AND rotates AND used_at IS NULL RETURNING session_id",
+    )
+    .bind(app_id)
+    .bind(&hash)
+    .fetch_optional(db)
+    .await?;
+    if let Some((session_id,)) = spent {
+        // Spent tokens are only worth keeping while a copy could turn up.
+        sqlx::query(
+            "DELETE FROM refresh_tokens WHERE session_id = $1 AND used_at < now() - interval '1 day'",
+        )
+        .bind(&session_id)
         .execute(db)
         .await?;
-    Ok(token)
+        return Ok(RefreshUse::Live { session_id, rotates: true });
+    }
+    let row: Option<(String, bool, bool)> = sqlx::query_as(
+        "SELECT session_id, rotates, used_at IS NOT NULL FROM refresh_tokens \
+         WHERE app_id = $1 AND token_hash = $2",
+    )
+    .bind(app_id)
+    .bind(&hash)
+    .fetch_optional(db)
+    .await?;
+    Ok(match row {
+        Some((session_id, true, true)) => RefreshUse::Reused { session_id },
+        Some((session_id, false, _)) => RefreshUse::Live { session_id, rotates: false },
+        _ => RefreshUse::Unknown,
+    })
 }
 
 /// The live session behind a refresh token.
@@ -213,7 +265,8 @@ pub async fn by_refresh_token(
 ) -> sqlx::Result<Option<Session>> {
     sqlx::query_as(&format!(
         "SELECT {} FROM sessions s JOIN refresh_tokens r ON r.session_id = s.id \
-         WHERE r.app_id = $1 AND r.token_hash = $2 AND s.revoked_at IS NULL AND s.expires_at > now()",
+         WHERE r.app_id = $1 AND r.token_hash = $2 AND r.used_at IS NULL \
+         AND s.revoked_at IS NULL AND s.expires_at > now()",
         SESSION_COLUMNS.split(", ").map(|c| format!("s.{c}")).collect::<Vec<_>>().join(", ")
     ))
     .bind(app_id)

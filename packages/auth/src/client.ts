@@ -51,6 +51,19 @@ export interface User {
   last_sign_in_at: string | null;
 }
 
+/**
+ * What anyone may know about the signed-in person, from their access token.
+ * Safe to send to the browser: no metadata, no account details.
+ */
+export interface Profile {
+  id: string;
+  email: string | null;
+  emailVerified: boolean;
+  username: string | null;
+  name: string | null;
+  imageUrl: string | null;
+}
+
 export interface Session {
   id: string;
   user_id: string;
@@ -161,6 +174,24 @@ export class Auth {
       body: new URLSearchParams({ token: refreshToken, client_id: this.clientId }),
     });
     if (!response.ok) throw await this.failure(response);
+  }
+
+  /** The signed-in person's public profile, read with their access token. Needs no secret key. */
+  async profile(accessToken: string): Promise<Profile> {
+    const response = await this.fetcher(`${this.issuer}/oauth/userinfo`, {
+      headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+    });
+    if (!response.ok) throw await this.failure(response);
+    const info = (await response.json()) as Record<string, unknown>;
+    const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+    return {
+      id: String(info.sub),
+      email: text(info.email),
+      emailVerified: info.email_verified === true,
+      username: text(info.preferred_username),
+      name: text(info.name),
+      imageUrl: text(info.picture),
+    };
   }
 
   /** Check an access token and return its claims. Throws `AuthError` if it isn't valid. */

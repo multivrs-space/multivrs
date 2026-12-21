@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, currentUser, issuer, paths } from "@/lib/auth";
+import { LiveSession } from "./live-session";
 
 const when = (value: string | number | null | undefined) => {
   if (value === null || value === undefined) return "—";
@@ -58,6 +59,7 @@ export default async function Dashboard() {
               </div>
             </div>
           </section>
+          <LiveSession />
           <section className="card">
             <h2>Session</h2>
             <dl>

@@ -14,6 +14,9 @@ import { createData, type Data, type DataOptions } from "@multivrs/data";
 export * from "@multivrs/data";
 
 /** A database client that acts as this person (or as nobody, when null). */
-export function dataAs(session: AuthState | null, options: Omit<DataOptions, "token">): Data {
+export function dataAs(
+  session: Pick<AuthState, "token"> | null,
+  options: Omit<DataOptions, "token">,
+): Data {
   return createData({ ...options, token: () => session?.token ?? null });
 }

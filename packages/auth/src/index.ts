@@ -2,6 +2,7 @@ export {
   Auth,
   type AuthConfig,
   createAuth,
+  type Profile,
   type Session,
   type SignInRequest,
   type Tokens,

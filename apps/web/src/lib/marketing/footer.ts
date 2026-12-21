@@ -66,10 +66,10 @@ export const FOOTER_GROUPS_PRIMARY: NavColumn[] = [
   {
     heading: "SDKs",
     links: [
-      { title: "AI SDK", href: "/docs" },
-      { title: "Workflow SDK", href: "/docs" },
-      { title: "Chat SDK", href: "/docs" },
-      { title: "Queues SDK", href: "/docs" },
+      { title: "swift-rust", href: "/docs/swift-rust/auth" },
+      { title: "Next.js", href: "/docs/nextjs/auth" },
+      { title: "Multivrs CLI", href: "/docs/products/cli" },
+      { title: "All SDKs", href: "/docs/sdks" },
     ],
   },
 ];

@@ -19,11 +19,14 @@ import {
   AGAIN,
   type CookieScope,
   cookieOptions,
+  crossSite,
   first,
   hostOf,
+  NO_STORE,
   PENDING,
   safePath,
   scopeFor,
+  sessionBody,
   sharedDomain,
   stale,
   THIRTY_DAYS,
@@ -278,6 +281,15 @@ export function createWebAuth(options: WebAuthOptions = {}) {
         clearPending(),
         ...tokenCookies(request, tokens),
       ]);
+    }
+
+    if (action === "session") {
+      if (crossSite(request.headers)) return new Response("Forbidden", { status: 403 });
+      const { state, cookies } = await session(request);
+      const body = await sessionBody(auth, state, url.searchParams.get("profile") !== "0");
+      const headers = new Headers(NO_STORE);
+      for (const cookie of cookies) headers.append("set-cookie", cookie);
+      return new Response(JSON.stringify(body), { headers });
     }
 
     return new Response("Not found", { status: 404 });
