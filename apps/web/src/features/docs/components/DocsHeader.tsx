@@ -87,7 +87,7 @@ export function DocsHeader({
       <header className="sticky top-0 z-50 w-full border-b border-border bg-card backdrop-blur-md">
         <div className="w-full flex h-16 items-center">
           {/* Left: Branding Block with exact matching width & border-r to align seamlessly with sidebar */}
-          <div className="w-72 lg:w-80 xl:w-[320px] shrink-0 h-full border-r border-border flex items-center justify-between px-4 sm:px-5">
+          <div className="shrink-0 h-full lg:w-80 xl:w-[320px] lg:border-r border-border flex items-center justify-between gap-3 px-4 sm:px-5">
             <Link
               href="/docs"
               className="flex items-center gap-3 group shrink-0"
@@ -120,9 +120,10 @@ export function DocsHeader({
           </div>
 
           {/* Right: Cloudflare-style Nav Links + Search + Icons + Dashboard */}
-          <div className="flex-1 flex h-full items-center justify-between px-6 sm:px-8 min-w-0">
+          <div className="flex-1 flex h-full items-center justify-between gap-6 px-4 sm:px-8 min-w-0">
             {/* Header Nav Links */}
-            <nav className="hidden md:flex items-center gap-6 text-[13.5px] text-muted-foreground font-medium shrink-0">
+            {/* Only where they fit beside the tools. */}
+            <nav className="hidden xl:flex items-center gap-6 text-[13.5px] text-muted-foreground font-medium shrink-0">
               <Link
                 href="/docs"
                 className="hover:text-foreground transition-colors"
@@ -157,16 +158,17 @@ export function DocsHeader({
             </nav>
 
             {/* Right Tools: Search + Bell + Monitor + Dashboard Button */}
-            <div className="flex items-center gap-3 sm:gap-4 ml-auto">
+            <div className="flex items-center gap-2 sm:gap-4 ml-auto shrink-0">
               {/* Search Trigger */}
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
-                className="flex items-center gap-3 px-3.5 py-2 rounded-lg bg-muted hover:bg-accent border border-border text-muted-foreground text-sm transition-all cursor-pointer shadow-sm group"
+                aria-label="Search documentation"
+                className="flex items-center gap-3 px-2.5 sm:px-3.5 py-2 rounded-lg bg-muted hover:bg-accent border border-border text-muted-foreground text-sm transition-all cursor-pointer shadow-sm group"
               >
                 <Search className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
-                <span className="text-muted-foreground text-sm font-normal">Search</span>
-                <div className="flex items-center gap-1 ml-2">
+                <span className="hidden sm:inline text-muted-foreground text-sm font-normal">Search</span>
+                <div className="hidden lg:flex items-center gap-1 ml-2">
                   <kbd className="px-1.5 py-0.5 rounded bg-muted/90 border border-border text-[11px] font-mono text-muted-foreground">
                     ⌘
                   </kbd>
@@ -186,7 +188,7 @@ export function DocsHeader({
               </Link>
 
               {/* Theme Toggle Component */}
-              <div className="flex items-center">
+              <div className="hidden sm:flex items-center">
                 <ThemeToggle />
               </div>
 
@@ -194,7 +196,8 @@ export function DocsHeader({
               <div className="h-5 w-px bg-muted hidden sm:block mx-1" />
 
               {/* Dashboard Button */}
-              <Link href="/account/settings">
+              {/* Phones have no room for it beside the logo and search. */}
+              <Link href="/dashboard" className="hidden sm:block">
                 <SpecularButton
                   size="sm"
                   radius={9999}

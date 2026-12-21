@@ -22,6 +22,21 @@ export const docCategoryType = defineType({
       validation: (Rule) => Rule.required(),
     }),
     defineField({
+      name: "section",
+      title: "Sidebar Section",
+      type: "string",
+      description:
+        "Which sidebar tab the whole category sits under. Leave on Guides unless every page in it is reference.",
+      options: {
+        list: [
+          { title: "Guides", value: "guides" },
+          { title: "Reference", value: "reference" },
+        ],
+        layout: "radio",
+      },
+      initialValue: "guides",
+    }),
+    defineField({
       name: "description",
       title: "Description",
       type: "text",

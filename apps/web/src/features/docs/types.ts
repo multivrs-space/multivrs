@@ -6,6 +6,8 @@ export type DocsBadge =
   | "Popular"
   | "Soon";
 
+export type DocsSection = "guides" | "reference";
+
 export interface DocSubItem {
   id: string;
   title: string;
@@ -26,6 +28,8 @@ export interface DocItem {
   badge?: DocsBadge;
   hasChevron?: boolean;
   order: number;
+  /** Which sidebar tab the page sits under. */
+  section: DocsSection;
   children?: DocSubItem[];
 }
 

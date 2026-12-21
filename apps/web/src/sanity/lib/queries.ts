@@ -156,6 +156,7 @@ export const docsNavigationQuery = defineQuery(`
     "slug": slug.current,
     icon,
     order,
+    section,
     description,
     "items": *[_type == "docPage" && references(^._id) && !defined(parent)] | order(order asc) {
       _id,
@@ -166,6 +167,7 @@ export const docsNavigationQuery = defineQuery(`
       badge,
       order,
       icon,
+      section,
       summary,
       "children": *[_type == "docPage" && parent._ref == ^._id] | order(order asc) {
         _id,
@@ -237,4 +239,3 @@ export const languagesQuery = defineQuery(`
     "iconUrlDark": iconImageDark.asset->url
   }
 `);
-

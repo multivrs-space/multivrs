@@ -1,17 +1,39 @@
 "use client";
 
-import { Check, Copy, ExternalLink, Info, Sparkles, AlertTriangle, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  Info,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import Link from "next/link";
+import {
+  PortableText,
+  type PortableTextComponents,
+  stegaClean,
+} from "next-sanity";
 import { useState } from "react";
-import { PortableText, type PortableTextComponents } from "next-sanity";
-import { SupportedLanguagesGrid } from "./SupportedLanguagesGrid";
 import type { SanityLanguage } from "@/sanity/lib/languages.service";
+import { DocsCardGrid } from "./DocsCardGrid";
+import { DocsSdkCode } from "./DocsSdkCode";
+import { SupportedLanguagesGrid } from "./SupportedLanguagesGrid";
 
-function CodeBlockRenderer({ value }: { value: any }) {
+export function CodeBlockRenderer({
+  value,
+  label,
+}: {
+  value: any;
+  /** Shown beside the copy button, such as the SDK the code is for. */
+  label?: React.ReactNode;
+}) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(value?.code || "");
+    // Draft previews hide editing marks in strings; keep them out of the clipboard.
+    navigator.clipboard.writeText(stegaClean(value?.code) || "");
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -22,24 +44,29 @@ function CodeBlockRenderer({ value }: { value: any }) {
         <span className="text-foreground font-medium">
           {value?.filename || value?.language || "Code"}
         </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="flex items-center gap-1.5 px-2 py-1 rounded bg-muted hover:bg-muted text-foreground hover:text-foreground transition-colors cursor-pointer"
-          title="Copy code"
-        >
-          {copied ? (
-            <>
-              <Check className="size-3.5 text-emerald-400" />
-              <span className="text-[11px] text-emerald-400 font-sans">Copied!</span>
-            </>
-          ) : (
-            <>
-              <Copy className="size-3.5" />
-              <span className="text-[11px] font-sans">Copy</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-3">
+          {label}
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="flex items-center gap-1.5 px-2 py-1 rounded bg-muted hover:bg-muted text-foreground hover:text-foreground transition-colors cursor-pointer"
+            title="Copy code"
+          >
+            {copied ? (
+              <>
+                <Check className="size-3.5 text-emerald-400" />
+                <span className="text-[11px] text-emerald-400 font-sans">
+                  Copied!
+                </span>
+              </>
+            ) : (
+              <>
+                <Copy className="size-3.5" />
+                <span className="text-[11px] font-sans">Copy</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
       <pre className="p-4 sm:p-5 overflow-x-auto text-[12.5px] font-mono leading-relaxed text-foreground bg-card">
         <code>{value?.code}</code>
@@ -70,7 +97,9 @@ function CalloutRenderer({ value }: { value: any }) {
   }
 
   return (
-    <div className={`p-4 rounded-xl border ${borderClass} backdrop-blur-md flex items-start gap-3 my-3`}>
+    <div
+      className={`p-4 rounded-xl border ${borderClass} backdrop-blur-md flex items-start gap-3 my-3`}
+    >
       {icon}
       <div className="flex flex-col gap-1 text-xs sm:text-sm">
         {value?.title && (
@@ -85,7 +114,12 @@ function CalloutRenderer({ value }: { value: any }) {
 export const docPortableTextComponents: PortableTextComponents = {
   block: {
     h2: ({ children }) => {
-      const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : "";
+      const text =
+        typeof children === "string"
+          ? children
+          : Array.isArray(children)
+            ? children.join("")
+            : "";
       const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       return (
         <h2
@@ -97,7 +131,12 @@ export const docPortableTextComponents: PortableTextComponents = {
       );
     },
     h3: ({ children }) => {
-      const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : "";
+      const text =
+        typeof children === "string"
+          ? children
+          : Array.isArray(children)
+            ? children.join("")
+            : "";
       const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       return (
         <h3
@@ -114,9 +153,7 @@ export const docPortableTextComponents: PortableTextComponents = {
       </h4>
     ),
     normal: ({ children }) => (
-      <p className="text-[15px] text-foreground leading-relaxed">
-        {children}
-      </p>
+      <p className="text-[15px] text-foreground leading-relaxed">{children}</p>
     ),
     blockquote: ({ children }) => (
       <blockquote className="border-l-2 border-purple-500/70 pl-4 py-1 text-muted-foreground italic">
@@ -182,6 +219,8 @@ export const docPortableTextComponents: PortableTextComponents = {
   },
   types: {
     codeBlock: CodeBlockRenderer,
+    cardGrid: DocsCardGrid,
+    sdkCode: DocsSdkCode,
     callout: CalloutRenderer,
   },
 };
@@ -199,30 +238,11 @@ export function DocPortableText({
     ...docPortableTextComponents,
     types: {
       ...docPortableTextComponents.types,
-      quickstartEmbed: () => (
-        <SupportedLanguagesGrid languages={languages} />
-      ),
+      quickstartEmbed: () => <SupportedLanguagesGrid languages={languages} />,
     },
   };
 
-  const hasQuickstartEmbed =
-    Array.isArray(value) && value.some((b: any) => b._type === "quickstartEmbed");
-  const hasQuickstartHeading =
-    Array.isArray(value) &&
-    value.some(
-      (b: any) =>
-        b._type === "block" &&
-        b.style === "h2" &&
-        b.children?.some((c: any) => c.text?.toLowerCase().includes("quickstart")),
-    );
-
-  return (
-    <>
-      <PortableText value={value} components={components} />
-      {/* If the Sanity document has a Quickstart section but author has not placed the quickstartEmbed block yet */}
-      {!hasQuickstartEmbed && hasQuickstartHeading && languages.length > 0 && (
-        <SupportedLanguagesGrid languages={languages} />
-      )}
-    </>
-  );
+  // Only where a page places it: a grid added under every "Quickstart"
+  // heading also showed on pages it didn't belong to.
+  return <PortableText value={value} components={components} />;
 }
