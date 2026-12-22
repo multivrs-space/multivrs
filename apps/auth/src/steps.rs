@@ -4,12 +4,13 @@
 
 use serde_json::json;
 
-use crate::apps::App;
+use crate::apps::{App, SignUpMode};
+use crate::providers::{Profile, Provider};
 use crate::ratelimit::{MINUTE, TEN_MINUTES};
 use crate::sessions::{self, Session};
 use crate::users::{self, User, normalize_email};
 use crate::verify::{self, Ask, Checked, Purpose, Started};
-use crate::{Client, State, audit, crypto, email, restrictions, second_factor};
+use crate::{Client, State, audit, crypto, email, invitations, restrictions, second_factor};
 
 /// Who is signing in to what.
 #[derive(Clone, Copy)]
@@ -219,6 +220,8 @@ pub struct SignUp<'a> {
     pub password: &'a str,
     pub name: Option<&'a str>,
     pub username: Option<&'a str>,
+    /// They ticked the box about the app's terms.
+    pub accepts_terms: bool,
 }
 
 pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
@@ -231,6 +234,9 @@ pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
     } = cx;
     if !app.settings.methods.password {
         return refused("Sign up by email instead.");
+    }
+    if app.settings.legal.required && !new.accepts_terms {
+        return refused("Agree to the terms to create an account.");
     }
     let Some(email) = normalize_email(new.email) else {
         return refused("Enter a valid email address.");
@@ -283,6 +289,9 @@ pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
             let mut tx = state.db.begin().await?;
             users::set_password(&mut tx, &app.id, &user.id, &hash).await?;
             tx.commit().await?;
+            if new.accepts_terms {
+                users::accept_terms(&state.db, &user.id).await?;
+            }
             if let Some(username) = &username {
                 users::set_username(&state.db, &app.id, &user.id, username).await?;
             }
@@ -296,6 +305,7 @@ pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
                 name: new.name,
                 username: username.as_deref(),
                 password_hash: Some(&hash),
+                accepts_terms: new.accepts_terms,
             };
             let user = create_user(state, app, &email, made).await?;
             let data = json!({ "method": "password" });
@@ -449,47 +459,236 @@ pub async fn reset_password(
     })
 }
 
+// ------------------------------------------------------- other providers
+
+/// Where someone a provider vouched for ends up.
+pub enum Entered {
+    In(Box<User>),
+    /// The app lets people in a few at a time, and they're on its list now.
+    Waiting,
+    /// New here, and the provider gave no address we can trust.
+    NeedsEmail(Box<Profile>),
+    /// For them to read.
+    Refused(&'static str),
+}
+
+/// Let in someone a provider says this is. `email` is an address proved to be
+/// theirs, by the provider or by a code we sent.
+pub async fn enter(
+    state: &State,
+    app: &App,
+    client: &Client,
+    provider: &Provider,
+    profile: &Profile,
+    email: Option<String>,
+) -> anyhow::Result<Entered> {
+    let db = &state.db;
+    let (kind, subject) = (provider.id(), profile.subject.as_str());
+    if let Some(user) = users::by_provider(db, &app.id, kind, subject).await? {
+        if user.banned {
+            return Ok(Entered::Refused("This account can't sign in."));
+        }
+        sqlx::query("UPDATE identities SET last_used_at = now() WHERE app_id = $1 AND kind = $2 AND provider_subject = $3")
+            .bind(&app.id)
+            .bind(kind)
+            .bind(subject)
+            .execute(db)
+            .await?;
+        return Ok(Entered::In(Box::new(user)));
+    }
+    let Some(email) = email else {
+        return Ok(Entered::NeedsEmail(Box::new(Profile {
+            subject: profile.subject.clone(),
+            email: profile.email.clone(),
+            email_verified: false,
+            name: profile.name.clone(),
+            image_url: profile.image_url.clone(),
+        })));
+    };
+    let (user, action, data) = match users::by_email(db, &app.id, &email).await? {
+        Some(user) if user.banned => return Ok(Entered::Refused("This account can't sign in.")),
+        Some(user) => {
+            // Same proved address: the same person. If the account was never
+            // verified, its password may be someone else's, so it goes.
+            if !user.email_verified {
+                claim_unverified(state, app, &user.id).await?;
+            }
+            let mut tx = db.begin().await?;
+            users::link_provider(&mut tx, &app.id, &user.id, kind, subject, Some(&email)).await?;
+            tx.commit().await?;
+            let data = json!({ "provider": kind, "automatic": true });
+            (user, "identity.linked", data)
+        }
+        None => {
+            if let Some(reason) = restrictions::refusal(db, app, &email).await? {
+                // They've just proved who they are, so put them on the list.
+                if app.settings.restrictions.mode == SignUpMode::Waitlist
+                    && restrictions::blocked(&app.settings, &email).is_none()
+                {
+                    if invitations::ask(db, &app.id, &email).await? {
+                        let data = json!({ "email": email });
+                        audit::log(db, &app.id, None, "waitlist.joined", client, data).await;
+                    }
+                    return Ok(Entered::Waiting);
+                }
+                return Ok(Entered::Refused(reason));
+            }
+            let mut tx = db.begin().await?;
+            let (name, image) = (profile.name.as_deref(), profile.image_url.as_deref());
+            let user = users::create(&mut tx, &app.id, &email, true, name, image).await?;
+            users::link_provider(&mut tx, &app.id, &user.id, kind, subject, Some(&email)).await?;
+            tx.commit().await?;
+            (user, "user.created", json!({ "method": kind }))
+        }
+    };
+    audit::log(db, &app.id, Some(&user.id), action, client, data).await;
+    Ok(Entered::In(Box::new(user)))
+}
+
+/// Send a code to an address someone typed after signing in with a provider
+/// that gave none. The answer never says whether it has an account already.
+pub async fn send_provider_code(
+    cx: Context<'_>,
+    typed: &str,
+) -> anyhow::Result<Result<String, String>> {
+    let Context { state, app, .. } = cx;
+    let Some(email) = normalize_email(typed) else {
+        return Ok(Err("Enter a valid email address.".into()));
+    };
+    if too_many_codes(cx, &email) {
+        return Ok(Err(
+            "Too many codes requested. Wait a few minutes and try again.".into(),
+        ));
+    }
+    if let Some(reason) = restrictions::blocked(&app.settings, &email) {
+        return Ok(Err(reason.into()));
+    }
+    let purpose = Purpose::ProviderEmail;
+    send_code(state, app, purpose, &email, "", cx.return_to).await?;
+    Ok(Ok(email))
+}
+
+/// What's wrong with a code from `send_provider_code`, for them to read.
+pub async fn check_provider_code(
+    cx: Context<'_>,
+    email: &str,
+    code: &str,
+) -> anyhow::Result<Option<&'static str>> {
+    if too_many_tries(cx) {
+        return Ok(Some("Too many attempts. Wait a minute and try again."));
+    }
+    let Context { state, app, .. } = cx;
+    let secret = &state.config.code_secret;
+    let purpose = Purpose::ProviderEmail;
+    let result = verify::check(&state.db, secret, &app.id, purpose, email, code).await?;
+    Ok((!matches!(result, Checked::Ok(_))).then(|| code_message(&result)))
+}
+
 // ------------------------------------------------------------ the second step
 
-/// The first factor was right. No session yet: keep the half-finished sign-in
-/// for ten minutes, and return the token that picks it up again.
+/// What a half-finished sign-in is waiting for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// The first factor was right: their second.
+    Second,
+    /// Everything was right: the app's terms.
+    Terms,
+    /// A guest who left for a provider's page: whoever they come back as.
+    Guest,
+    /// A link or code the app's own server made: whoever opens it.
+    Token,
+    /// Someone connecting a provider from inside the app.
+    Connect,
+}
+
+impl Stage {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Second => "second",
+            Self::Terms => "terms",
+            Self::Guest => "guest",
+            Self::Token => "token",
+            Self::Connect => "connect",
+        }
+    }
+}
+
+/// What the tokens our customers' servers make start with.
+pub const SIGN_IN_TOKEN: &str = "sit_";
+
+/// Keep a sign-in that isn't finished, and return the token that picks it up
+/// again. One kept at one stage is no good at another.
 pub async fn hold(
     state: &State,
     app: &App,
-    user: &User,
-    method: &str,
-    return_to: &str,
+    stage: Stage,
+    held: &Held,
+    minutes: i32,
 ) -> sqlx::Result<String> {
-    let token = crypto::random_token(32);
+    let start = if stage == Stage::Token {
+        SIGN_IN_TOKEN
+    } else {
+        ""
+    };
+    let token = format!("{start}{}", crypto::random_token(32));
     sqlx::query(
-        "INSERT INTO pending_sign_ins (token_hash, app_id, user_id, method, return_to, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, now() + interval '10 minutes')",
+        "INSERT INTO pending_sign_ins (token_hash, app_id, user_id, method, return_to, second, stage, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(mins => $8))",
     )
     .bind(crypto::sha256(token.as_bytes()))
     .bind(&app.id)
-    .bind(&user.id)
-    .bind(method)
-    .bind(return_to)
+    .bind(&held.user_id)
+    .bind(&held.method)
+    .bind(&held.return_to)
+    .bind(&held.second)
+    .bind(stage.as_str())
+    .bind(minutes)
     .execute(&state.db)
     .await?;
     Ok(token)
 }
 
 /// A half-finished sign-in.
-#[derive(sqlx::FromRow)]
+#[derive(Default, sqlx::FromRow)]
 pub struct Held {
     pub user_id: String,
     pub method: String,
     pub return_to: String,
+    /// The second step they've passed already.
+    pub second: Option<String>,
 }
 
-pub async fn held(state: &State, app: &App, token: &str) -> sqlx::Result<Option<Held>> {
+pub async fn held(
+    state: &State,
+    app: &App,
+    stage: Stage,
+    token: &str,
+) -> sqlx::Result<Option<Held>> {
     sqlx::query_as(
-        "SELECT user_id, method, return_to FROM pending_sign_ins \
-         WHERE token_hash = $1 AND app_id = $2 AND expires_at > now()",
+        "SELECT user_id, method, return_to, second FROM pending_sign_ins \
+         WHERE token_hash = $1 AND app_id = $2 AND stage = $3 AND expires_at > now()",
     )
     .bind(crypto::sha256(token.as_bytes()))
     .bind(&app.id)
+    .bind(stage.as_str())
+    .fetch_optional(&state.db)
+    .await
+}
+
+/// Take a half-finished sign-in, which nobody can then take again.
+pub async fn spend(
+    state: &State,
+    app: &App,
+    stage: Stage,
+    token: &str,
+) -> sqlx::Result<Option<Held>> {
+    sqlx::query_as(
+        "DELETE FROM pending_sign_ins WHERE token_hash = $1 AND app_id = $2 AND stage = $3 AND expires_at > now() \
+         RETURNING user_id, method, return_to, second",
+    )
+    .bind(crypto::sha256(token.as_bytes()))
+    .bind(&app.id)
+    .bind(stage.as_str())
     .fetch_optional(&state.db)
     .await
 }
@@ -519,7 +718,7 @@ pub async fn second_step(
             "Too many attempts. Wait a minute and try again.",
         ));
     }
-    let Some(held) = held(state, app, token).await? else {
+    let Some(held) = held(state, app, Stage::Second, token).await? else {
         return Ok(SecondStep::Expired);
     };
     let checked = second_factor::check(state, &app.id, &held.user_id, code, backup).await?;
@@ -539,12 +738,8 @@ pub async fn second_step(
             }));
         }
     };
-    // Spend the half-finished sign-in, so it makes one session at most.
-    let spent = sqlx::query("DELETE FROM pending_sign_ins WHERE token_hash = $1")
-        .bind(crypto::sha256(token.as_bytes()))
-        .execute(&state.db)
-        .await?;
-    if spent.rows_affected() != 1 {
+    // Spent, so it makes one session at most.
+    if spend(state, app, Stage::Second, token).await?.is_none() {
         return Ok(SecondStep::Expired);
     }
     let user = users::by_id(&state.db, &app.id, &held.user_id)
@@ -628,13 +823,10 @@ pub async fn send_code(
             email::link(
                 app.display_name(),
                 verifies,
-                &email::Link {
-                    url: &format!(
-                        "{}/sign-in/link?token={token}",
-                        state.config.app_origin(&app.slug)
-                    ),
-                    color: app.brand_color(),
-                    ink: app.brand_ink(),
+                email::Link {
+                    url: format!("{}/sign-in/link?token={token}", app.origin(&state.config)),
+                    color: app.brand_color().into(),
+                    ink: app.brand_ink().into(),
                 },
                 (verifies || methods.email_code).then_some(code.as_str()),
             )
@@ -757,6 +949,7 @@ struct NewUser<'a> {
     name: Option<&'a str>,
     username: Option<&'a str>,
     password_hash: Option<&'a str>,
+    accepts_terms: bool,
 }
 
 impl Default for NewUser<'_> {
@@ -766,6 +959,7 @@ impl Default for NewUser<'_> {
             name: None,
             username: None,
             password_hash: None,
+            accepts_terms: false,
         }
     }
 }
@@ -788,6 +982,10 @@ async fn create_user(
     }
     if let Some(hash) = new.password_hash {
         users::set_password(&mut tx, &app.id, &user.id, hash).await?;
+    }
+    if new.accepts_terms {
+        users::accept_terms(&mut *tx, &user.id).await?;
+        user.legal_accepted_at = Some(chrono::Utc::now());
     }
     tx.commit().await?;
     Ok(user)

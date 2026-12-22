@@ -1,7 +1,12 @@
 // Multivrs Auth hosted pages: small enhancements on top of plain HTML forms.
-// Every page works without this file.
+// Pages work without this file, except where the app asks for proof that
+// someone isn't a bot, and for passkeys.
 (() => {
   document.documentElement.classList.add("js");
+
+  // The page's language, for the few things said from here.
+  const words = JSON.parse(document.getElementById("words")?.textContent || "{}");
+  const say = (english) => words[english] || english;
 
   const ready = (fn) =>
     document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn) : fn();
@@ -22,7 +27,7 @@
       body: JSON.stringify(body),
     });
     const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(answer.error || "Something went wrong. Try again.");
+    if (!response.ok) throw new Error(answer.error || say("Something went wrong. Try again."));
     return answer;
   };
 
@@ -108,13 +113,13 @@
         showError(form);
         busy(button, true);
         try {
-          if (!supported) throw new Error("This browser doesn't support passkeys.");
+          if (!supported) throw new Error(say("This browser doesn't support passkeys."));
           await addPasskey(form);
         } catch (error) {
           busy(button, false);
           delete form.dataset.busy;
           if (error.name === "InvalidStateError") {
-            showError(form, "This device already has a passkey for your account.");
+            showError(form, say("This device already has a passkey for your account."));
           } else if (!dismissed(error)) {
             showError(form, error.message);
           }
@@ -153,7 +158,57 @@
     }
   };
 
+  // Proof of work: find the number whose hash the server named. Nobody has to
+  // click anything; it takes a moment while the button shows its spinner.
+  const solve = async () => {
+    const response = await fetch("/challenge");
+    const { salt, target, numbers, signature } = await response.json();
+    const encoder = new TextEncoder();
+    const hex = (buffer) =>
+      Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const together = 1000;
+    for (let from = 0; from < numbers; from += together) {
+      const hashes = await Promise.all(
+        Array.from({ length: Math.min(together, numbers - from) }, (_, at) =>
+          crypto.subtle.digest("SHA-256", encoder.encode(salt + (from + at))),
+        ),
+      );
+      const at = hashes.findIndex((hash) => hex(hash) === target);
+      if (at >= 0) return JSON.stringify({ salt, number: from + at, signature });
+    }
+    return "";
+  };
+
+  const proofs = () => {
+    for (const input of document.querySelectorAll("[data-proof]")) {
+      const form = input.form;
+      let solving;
+      form.addEventListener("submit", (event) => {
+        if (input.value) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (solving) return;
+        const button = event.submitter || form.querySelector("[type=submit]");
+        button?.classList.add("is-loading");
+        solving = solve()
+          .catch(() => "")
+          .then((proof) => {
+            solving = undefined;
+            // Without one the server says what to do.
+            input.value = proof || "none";
+            form.requestSubmit(button);
+          });
+      });
+      // Each works once, so a page that comes back needs another.
+      window.addEventListener("pageshow", (event) => {
+        if (event.persisted) input.value = "";
+      });
+    }
+  };
+
   ready(() => {
+    proofs();
+
     // Show or hide a password.
     for (const button of document.querySelectorAll("[data-reveal]")) {
       const input = document.getElementById(button.dataset.reveal);
@@ -162,7 +217,7 @@
         const showing = input.type === "text";
         input.type = showing ? "password" : "text";
         button.setAttribute("aria-pressed", String(!showing));
-        button.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+        button.setAttribute("aria-label", showing ? say("Show password") : say("Hide password"));
         input.focus({ preventScroll: true });
       });
     }
@@ -283,9 +338,9 @@
       button.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(button.dataset.copy);
-          label.textContent = "Copied";
+          label.textContent = say("Copied");
         } catch {
-          label.textContent = "Couldn't copy";
+          label.textContent = say("Couldn't copy");
         }
         setTimeout(() => {
           label.textContent = original;

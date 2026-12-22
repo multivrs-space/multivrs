@@ -1,0 +1,401 @@
+en|fr|es|de|pt
+6 digits|6 chiffres|6 dígitos|6 Ziffern|6 dígitos
+A code from your phone, on top of how you sign in.|Un code de votre téléphone, en plus de votre connexion.|Un código de tu teléfono, además de tu forma de iniciar sesión.|Ein Code von Ihrem Telefon, zusätzlich zur Anmeldung.|Um código do seu celular, além da sua forma de entrar.
+A new code is on its way.|Un nouveau code est en route.|Te hemos enviado un código nuevo.|Ein neuer Code ist unterwegs.|Um novo código está a caminho.
+Account menu|Menu du compte|Menú de la cuenta|Kontomenü|Menu da conta
+Account menu for {name}|Menu du compte de {name}|Menú de la cuenta de {name}|Kontomenü für {name}|Menu da conta de {name}
+Add|Ajouter|Añadir|Hinzufügen|Adicionar
+Add another account|Ajouter un autre compte|Añadir otra cuenta|Weiteres Konto hinzufügen|Adicionar outra conta
+Agree and continue|Accepter et continuer|Aceptar y continuar|Zustimmen und weiter|Aceitar e continuar
+Already have an account?|Vous avez déjà un compte ?|¿Ya tienes una cuenta?|Sie haben schon ein Konto?|Já tem uma conta?
+At least {count} characters.|Au moins {count} caractères.|Al menos {count} caracteres.|Mindestens {count} Zeichen.|Pelo menos {count} caracteres.
+At least {count} characters|Au moins {count} caractères|Al menos {count} caracteres|Mindestens {count} Zeichen|Pelo menos {count} caracteres
+Back to sign in|Retour à la connexion|Volver a iniciar sesión|Zurück zur Anmeldung|Voltar para entrar
+Back to sign up|Retour à l'inscription|Volver al registro|Zurück zur Registrierung|Voltar para o cadastro
+Back to website|Retour au site|Volver al sitio web|Zurück zur Website|Voltar ao site
+Back to your account|Retour à votre compte|Volver a tu cuenta|Zurück zu Ihrem Konto|Voltar para sua conta
+Backup code|Code de secours|Código de respaldo|Backup-Code|Código de backup
+By continuing, you agree to the {documents}.|En continuant, vous acceptez : {documents}.|Al continuar, aceptas: {documents}.|Wenn Sie fortfahren, stimmen Sie zu: {documents}.|Ao continuar, você aceita: {documents}.
+By continuing you agree to our|En continuant, vous acceptez :|Al continuar, aceptas:|Wenn Sie fortfahren, stimmen Sie zu:|Ao continuar, você aceita:
+Can't scan it? Enter this key instead:|Impossible de le scanner ? Saisissez cette clé :|¿No puedes escanearlo? Introduce esta clave:|Scannen klappt nicht? Geben Sie diesen Schlüssel ein:|Não consegue escanear? Digite esta chave:
+Can't scan it?|Impossible de le scanner ?|¿No puedes escanearlo?|Scannen klappt nicht?|Não consegue escanear?
+Cancel|Annuler|Cancelar|Abbrechen|Cancelar
+Change|Modifier|Cambiar|Ändern|Alterar
+Check your email|Consultez vos e-mails|Revisa tu correo|Sehen Sie in Ihre E-Mails|Verifique seu e-mail
+Check your new email|Consultez votre nouvelle adresse e-mail|Revisa tu nuevo correo|Sehen Sie in Ihr neues Postfach|Verifique seu novo e-mail
+Choose a new password|Choisissez un nouveau mot de passe|Elige una contraseña nueva|Neues Passwort wählen|Escolha uma nova senha
+Code|Code|Código|Code|Código
+Connect|Associer|Conectar|Verbinden|Conectar
+Connect {provider}|Associer {provider}|Conectar {provider}|{provider} verbinden|Conectar {provider}
+Connected|Associé|Conectado|Verbunden|Conectado
+Continue|Continuer|Continuar|Weiter|Continuar
+Continue as a guest|Continuer en tant qu'invité|Continuar como invitado|Als Gast fortfahren|Continuar como convidado
+Continue with {provider}|Continuer avec {provider}|Continuar con {provider}|Weiter mit {provider}|Continuar com {provider}
+Continue with email|Continuer avec un e-mail|Continuar con el correo|Weiter mit E-Mail|Continuar com e-mail
+Copied|Copié|Copiado|Kopiert|Copiado
+Copy|Copier|Copiar|Kopieren|Copiar
+Copy key|Copier la clé|Copiar clave|Schlüssel kopieren|Copiar chave
+Couldn't copy|Copie impossible|No se pudo copiar|Kopieren fehlgeschlagen|Não foi possível copiar
+Couldn't reach the server. Check your connection and try again.|Serveur injoignable. Vérifiez votre connexion et réessayez.|No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.|Server nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.|Não foi possível acessar o servidor. Verifique sua conexão e tente de novo.
+Create account|Créer le compte|Crear cuenta|Konto erstellen|Criar conta
+Create an account|Créer un compte|Crear una cuenta|Konto erstellen|Criar uma conta
+Create your account|Créez votre compte|Crea tu cuenta|Erstellen Sie Ihr Konto|Crie sua conta
+Current password|Mot de passe actuel|Contraseña actual|Aktuelles Passwort|Senha atual
+Delete|Supprimer|Eliminar|Löschen|Excluir
+Delete account|Supprimer le compte|Eliminar cuenta|Konto löschen|Excluir conta
+Delete my account|Supprimer mon compte|Eliminar mi cuenta|Mein Konto löschen|Excluir minha conta
+Development|Développement|Desarrollo|Entwicklung|Desenvolvimento
+Devices|Appareils|Dispositivos|Geräte|Dispositivos
+Disconnect|Dissocier|Desconectar|Trennen|Desconectar
+Disconnected.|Compte dissocié.|Cuenta desconectada.|Getrennt.|Conta desconectada.
+Unlinked.|Compte dissocié.|Cuenta desconectada.|Getrennt.|Conta desconectada.
+Download|Télécharger|Descargar|Herunterladen|Baixar
+Edit|Modifier|Editar|Bearbeiten|Editar
+Email|E-mail|Correo electrónico|E-Mail|E-mail
+Email address|Adresse e-mail|Correo electrónico|E-Mail-Adresse|Endereço de e-mail
+Email changed. Other devices were signed out.|E-mail modifié. Les autres appareils ont été déconnectés.|Correo cambiado. Se cerró la sesión en los demás dispositivos.|E-Mail geändert. Andere Geräte wurden abgemeldet.|E-mail alterado. Os outros dispositivos foram desconectados.
+Email me a code|M'envoyer un code|Enviarme un código|Code per E-Mail senden|Enviar um código
+Email me a code instead|Recevoir plutôt un code|Mejor envíame un código|Stattdessen Code per E-Mail|Prefiro receber um código
+Email me a link|M'envoyer un lien|Enviarme un enlace|Link per E-Mail senden|Enviar um link
+Email me a sign-in code|M'envoyer un code de connexion|Enviarme un código de acceso|Anmeldecode per E-Mail senden|Enviar um código de acesso
+Email me a sign-in link|M'envoyer un lien de connexion|Enviarme un enlace de acceso|Anmeldelink per E-Mail senden|Enviar um link de acesso
+Email or username|E-mail ou nom d'utilisateur|Correo o nombre de usuario|E-Mail oder Benutzername|E-mail ou nome de usuário
+Email or password is incorrect.|E-mail ou mot de passe incorrect.|El correo o la contraseña no son correctos.|E-Mail oder Passwort ist falsch.|E-mail ou senha incorretos.
+Email, username or password is incorrect.|E-mail, nom d'utilisateur ou mot de passe incorrect.|El correo, el usuario o la contraseña no son correctos.|E-Mail, Benutzername oder Passwort ist falsch.|E-mail, usuário ou senha incorretos.
+Enter a valid email address.|Saisissez une adresse e-mail valide.|Introduce un correo válido.|Geben Sie eine gültige E-Mail-Adresse ein.|Digite um e-mail válido.
+Enter one of the backup codes you saved. Each works once.|Saisissez l'un de vos codes de secours. Chacun ne sert qu'une fois.|Introduce uno de tus códigos de respaldo. Cada uno sirve una vez.|Geben Sie einen Ihrer Backup-Codes ein. Jeder gilt einmal.|Digite um dos seus códigos de backup. Cada um funciona uma vez.
+Enter the 6-digit code from your authenticator app.|Saisissez le code à 6 chiffres de votre application d'authentification.|Introduce el código de 6 dígitos de tu app de autenticación.|Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App ein.|Digite o código de 6 dígitos do seu app autenticador.
+Enter the six-digit code from your authenticator app.|Saisissez le code à six chiffres de votre application d'authentification.|Introduce el código de seis dígitos de tu app de autenticación.|Geben Sie den sechsstelligen Code aus Ihrer Authenticator-App ein.|Digite o código de seis dígitos do seu app autenticador.
+Enter the 6-digit code we sent to {email}.|Saisissez le code à 6 chiffres envoyé à {email}.|Introduce el código de 6 dígitos que enviamos a {email}.|Geben Sie den 6-stelligen Code ein, den wir an {email} gesendet haben.|Digite o código de 6 dígitos que enviamos para {email}.
+Enter the six-digit code we sent to|Saisissez le code à six chiffres envoyé à|Introduce el código de seis dígitos que enviamos a|Geben Sie den sechsstelligen Code ein, gesendet an|Digite o código de seis dígitos que enviamos para
+Enter your email address or username.|Saisissez votre e-mail ou nom d'utilisateur.|Introduce tu correo o nombre de usuario.|Geben Sie Ihre E-Mail-Adresse oder Ihren Benutzernamen ein.|Digite seu e-mail ou nome de usuário.
+Enter your email and we'll send you a code to choose a new password.|Saisissez votre e-mail : nous vous enverrons un code pour choisir un nouveau mot de passe.|Introduce tu correo y te enviaremos un código para elegir una contraseña nueva.|Geben Sie Ihre E-Mail ein. Wir senden Ihnen einen Code für ein neues Passwort.|Digite seu e-mail e enviaremos um código para escolher uma nova senha.
+Everything about you here goes, for good.|Tout ce qui vous concerne ici disparaît, définitivement.|Todo lo tuyo aquí se elimina para siempre.|Alles über Sie wird hier endgültig gelöscht.|Tudo sobre você aqui é apagado para sempre.
+For your safety, sign in again before you change this.|Par sécurité, reconnectez-vous avant de modifier ceci.|Por seguridad, vuelve a iniciar sesión antes de cambiar esto.|Melden Sie sich zur Sicherheit erneut an, bevor Sie das ändern.|Por segurança, entre de novo antes de alterar isto.
+Forgot password?|Mot de passe oublié ?|¿Olvidaste tu contraseña?|Passwort vergessen?|Esqueceu a senha?
+Get new backup codes|Obtenir de nouveaux codes de secours|Obtener nuevos códigos de respaldo|Neue Backup-Codes holen|Gerar novos códigos de backup
+Get started with {app} in under a minute.|Commencez avec {app} en moins d'une minute.|Empieza con {app} en menos de un minuto.|Starten Sie mit {app} in unter einer Minute.|Comece no {app} em menos de um minuto.
+Guest|Invité|Invitado|Gast|Convidado
+Hide password|Masquer le mot de passe|Ocultar contraseña|Passwort verbergen|Ocultar senha
+Show password|Afficher le mot de passe|Mostrar contraseña|Passwort anzeigen|Mostrar senha
+How you appear in {app}.|Comment vous apparaissez dans {app}.|Cómo apareces en {app}.|So erscheinen Sie in {app}.|Como você aparece no {app}.
+I agree to the {documents}|J'accepte : {documents}|Acepto: {documents}|Ich stimme zu: {documents}|Aceito: {documents}
+I agree to the|J'accepte :|Acepto:|Ich stimme zu:|Aceito:
+I've saved them|Je les ai enregistrés|Ya los guardé|Ich habe sie gespeichert|Já salvei
+If a code was due, a new one is on its way.|Si un code était attendu, un nouveau est en route.|Si tocaba un código, ya va uno nuevo en camino.|Falls ein Code fällig war, ist ein neuer unterwegs.|Se havia um código a enviar, um novo está a caminho.
+If {email} has an account, a code is on its way there.|Si {email} a un compte, un code est en route.|Si {email} tiene una cuenta, le hemos enviado un código.|Falls {email} ein Konto hat, ist ein Code unterwegs.|Se {email} tiver uma conta, um código está a caminho.
+Join the waitlist|Rejoindre la liste d'attente|Unirme a la lista de espera|Auf die Warteliste|Entrar na lista de espera
+Join the {app} waitlist|Rejoignez la liste d'attente de {app}|Únete a la lista de espera de {app}|Auf die Warteliste von {app}|Entre na lista de espera do {app}
+Last used|Dernière utilisation|Último usado|Zuletzt verwendet|Usado por último
+Leave your email and we'll let you know when you can sign up.|Laissez votre e-mail : nous vous préviendrons quand vous pourrez vous inscrire.|Deja tu correo y te avisaremos cuando puedas registrarte.|Hinterlassen Sie Ihre E-Mail. Wir melden uns, sobald Sie sich registrieren können.|Deixe seu e-mail e avisaremos quando você puder se cadastrar.
+Manage|Gérer|Gestionar|Verwalten|Gerenciar
+Manage account|Gérer le compte|Gestionar cuenta|Konto verwalten|Gerenciar conta
+Name|Nom|Nombre|Name|Nome
+New email|Nouvel e-mail|Correo nuevo|Neue E-Mail|Novo e-mail
+New email address|Nouvelle adresse e-mail|Correo electrónico nuevo|Neue E-Mail-Adresse|Novo endereço de e-mail
+New password|Nouveau mot de passe|Contraseña nueva|Neues Passwort|Nova senha
+New to {app}?|Nouveau sur {app} ?|¿Es tu primera vez en {app}?|Neu bei {app}?|Novo no {app}?
+No code?|Pas de code ?|¿No te llegó?|Kein Code?|Não recebeu?
+Not connected|Non associé|No conectado|Nicht verbunden|Não conectado
+Not set|Non défini|Sin definir|Nicht festgelegt|Não definido
+Not set. Add one to sign in without a code.|Non défini. Ajoutez-en un pour vous connecter sans code.|Sin definir. Añade una para entrar sin código.|Nicht festgelegt. Legen Sie eins fest, um sich ohne Code anzumelden.|Não definida. Crie uma para entrar sem código.
+Not set. Pick one to sign in with.|Non défini. Choisissez-en un pour vous connecter.|Sin definir. Elige uno para iniciar sesión.|Nicht festgelegt. Wählen Sie einen für die Anmeldung.|Não definido. Escolha um para entrar.
+Not verified|Non vérifié|Sin verificar|Nicht bestätigt|Não verificado
+Verified|Vérifié|Verificado|Bestätigt|Verificado
+Not you?|Ce n'est pas vous ?|¿No eres tú?|Nicht Sie?|Não é você?
+On|Activé|Activado|An|Ativado
+On. {count} backup codes left.|Activé. {count} codes de secours restants.|Activado. Quedan {count} códigos de respaldo.|An. Noch {count} Backup-Codes.|Ativado. Restam {count} códigos de backup.
+One moment…|Un instant…|Un momento…|Einen Moment…|Um momento…
+One more step|Encore une étape|Un paso más|Noch ein Schritt|Mais um passo
+One more thing|Encore une chose|Una cosa más|Noch etwas|Mais uma coisa
+Before you continue|Avant de continuer|Antes de continuar|Bevor es weitergeht|Antes de continuar
+Optional|Facultatif|Opcional|Optional|Opcional
+(optional)|(facultatif)|(opcional)|(optional)|(opcional)
+Other devices were signed out.|Les autres appareils ont été déconnectés.|Se cerró la sesión en los demás dispositivos.|Andere Geräte wurden abgemeldet.|Os outros dispositivos foram desconectados.
+Passkey|Clé d'accès|Llave de acceso|Passkey|Chave de acesso
+Passkeys|Clés d'accès|Llaves de acceso|Passkeys|Chaves de acesso
+Add a passkey|Ajouter une clé d'accès|Añadir una llave de acceso|Passkey hinzufügen|Adicionar uma chave de acesso
+Use a passkey|Utiliser une clé d'accès|Usar una llave de acceso|Passkey verwenden|Usar uma chave de acesso
+Passkey added. Use it next time you sign in.|Clé d'accès ajoutée. Utilisez-la à la prochaine connexion.|Llave de acceso añadida. Úsala la próxima vez.|Passkey hinzugefügt. Verwenden Sie ihn bei der nächsten Anmeldung.|Chave de acesso adicionada. Use-a na próxima vez.
+Passkey removed.|Clé d'accès supprimée.|Llave de acceso eliminada.|Passkey entfernt.|Chave de acesso removida.
+Passkey removed. You can delete it from your device too.|Clé d'accès supprimée. Vous pouvez aussi l'effacer de votre appareil.|Llave de acceso eliminada. También puedes borrarla de tu dispositivo.|Passkey entfernt. Sie können ihn auch auf Ihrem Gerät löschen.|Chave de acesso removida. Você também pode apagá-la do dispositivo.
+Password|Mot de passe|Contraseña|Passwort|Senha
+Password saved. Other devices were signed out.|Mot de passe enregistré. Les autres appareils ont été déconnectés.|Contraseña guardada. Se cerró la sesión en los demás dispositivos.|Passwort gespeichert. Andere Geräte wurden abgemeldet.|Senha salva. Os outros dispositivos foram desconectados.
+Permanently remove your account and everything in it.|Supprimer définitivement votre compte et tout son contenu.|Elimina para siempre tu cuenta y todo su contenido.|Ihr Konto und alle Inhalte endgültig löschen.|Remova sua conta e tudo nela para sempre.
+Picture address|Adresse de l'image|Dirección de la imagen|Bildadresse|Endereço da imagem
+Picture URL|URL de l'image|URL de la imagen|Bild-URL|URL da imagem
+Privacy Policy|Politique de confidentialité|Política de privacidad|Datenschutzerklärung|Política de Privacidade
+Profile|Profil|Perfil|Profil|Perfil
+Profile saved.|Profil enregistré.|Perfil guardado.|Profil gespeichert.|Perfil salvo.
+QR code for your authenticator app|QR code pour votre application d'authentification|Código QR para tu app de autenticación|QR-Code für Ihre Authenticator-App|QR code para seu app autenticador
+Remembered it?|Il vous est revenu ?|¿La recordaste?|Wieder eingefallen?|Lembrou?
+Remove|Supprimer|Quitar|Entfernen|Remover
+Reset code|Code de réinitialisation|Código de restablecimiento|Reset-Code|Código de redefinição
+Reset password|Réinitialiser le mot de passe|Restablecer contraseña|Passwort zurücksetzen|Redefinir senha
+Reset your password|Réinitialisez votre mot de passe|Restablece tu contraseña|Setzen Sie Ihr Passwort zurück|Redefina sua senha
+Running low|Bientôt épuisés|Quedan pocos|Wird knapp|Acabando
+Save|Enregistrer|Guardar|Speichern|Salvar
+Save and sign in|Enregistrer et se connecter|Guardar e iniciar sesión|Speichern und anmelden|Salvar e entrar
+Save changes|Enregistrer|Guardar cambios|Änderungen speichern|Salvar alterações
+Save password|Enregistrer le mot de passe|Guardar contraseña|Passwort speichern|Salvar senha
+Save username|Enregistrer le nom d'utilisateur|Guardar usuario|Benutzernamen speichern|Salvar usuário
+Save your backup codes|Enregistrez vos codes de secours|Guarda tus códigos de respaldo|Speichern Sie Ihre Backup-Codes|Salve seus códigos de backup
+Save these backup codes somewhere safe. Each signs you in once, without your phone.|Conservez ces codes de secours en lieu sûr. Chacun vous connecte une fois, sans votre téléphone.|Guarda estos códigos en un lugar seguro. Cada uno te deja entrar una vez, sin tu teléfono.|Bewahren Sie diese Backup-Codes sicher auf. Jeder meldet Sie einmal ohne Telefon an.|Guarde estes códigos em um lugar seguro. Cada um permite entrar uma vez, sem o celular.
+Scan this with your authenticator app, then enter the code it shows.|Scannez ceci avec votre application d'authentification, puis saisissez le code affiché.|Escanéalo con tu app de autenticación e introduce el código que muestre.|Scannen Sie dies mit Ihrer Authenticator-App und geben Sie den angezeigten Code ein.|Escaneie com seu app autenticador e digite o código exibido.
+Secured by|Sécurisé par|Protegido por|Gesichert durch|Protegido por
+Secured by Multivrs|Sécurisé par Multivrs|Protegido por Multivrs|Gesichert durch Multivrs|Protegido por Multivrs
+Send a code|Envoyer un code|Enviar un código|Code senden|Enviar um código
+Send a new code|Envoyer un nouveau code|Enviar un código nuevo|Neuen Code senden|Enviar um novo código
+Send a new link|Envoyer un nouveau lien|Enviar un enlace nuevo|Neuen Link senden|Enviar um novo link
+Send another|En envoyer un autre|Enviar otro|Noch einen senden|Enviar outro
+Send code|Envoyer le code|Enviar código|Code senden|Enviar código
+Send reset code|Envoyer le code|Enviar código|Code senden|Enviar código
+Set|Définir|Definir|Festlegen|Definir
+Set it up|Configurer|Configurar|Einrichten|Configurar
+Set up|Configurer|Configurar|Einrichten|Configurar
+Set up two-factor|Configurer la double authentification|Configurar la verificación en dos pasos|Zwei-Faktor einrichten|Configurar a verificação em duas etapas
+Set. Changing it signs out your other devices.|Défini. Le modifier déconnecte vos autres appareils.|Definida. Al cambiarla se cierra la sesión en los demás dispositivos.|Festgelegt. Eine Änderung meldet andere Geräte ab.|Definida. Alterá-la desconecta os outros dispositivos.
+Sign in|Se connecter|Iniciar sesión|Anmelden|Entrar
+Sign in again|Se reconnecter|Iniciar sesión de nuevo|Erneut anmelden|Entrar de novo
+Sign in another way|Se connecter autrement|Iniciar sesión de otra forma|Anders anmelden|Entrar de outra forma
+Sign in to {app}|Connexion à {app}|Inicia sesión en {app}|Bei {app} anmelden|Entrar no {app}
+Sign in with your fingerprint, face or screen lock.|Connectez-vous avec votre empreinte, votre visage ou le verrouillage de l'écran.|Entra con tu huella, tu cara o el bloqueo de pantalla.|Anmelden mit Fingerabdruck, Gesicht oder Bildschirmsperre.|Entre com sua digital, rosto ou bloqueio de tela.
+Sign in with your fingerprint, face or device PIN.|Connectez-vous avec votre empreinte, votre visage ou le code de l'appareil.|Entra con tu huella, tu cara o el PIN del dispositivo.|Anmelden mit Fingerabdruck, Gesicht oder Geräte-PIN.|Entre com sua digital, rosto ou PIN do dispositivo.
+Sign out|Se déconnecter|Cerrar sesión|Abmelden|Sair
+Sign out other devices|Déconnecter les autres appareils|Cerrar sesión en los demás dispositivos|Andere Geräte abmelden|Desconectar outros dispositivos
+Sign out of all other devices|Déconnecter tous les autres appareils|Cerrar sesión en todos los demás dispositivos|Alle anderen Geräte abmelden|Desconectar todos os outros dispositivos
+Sign-in|Connexion|Inicio de sesión|Anmeldung|Acesso
+Sign-in codes on|Codes activés|Códigos activados|Anmeldecodes an|Códigos ativados
+Sign-in links on|Liens activés|Enlaces activados|Anmeldelinks an|Links ativados
+Sign-in methods|Méthodes de connexion|Métodos de inicio de sesión|Anmeldemethoden|Formas de entrar
+Sign-in isn't working right now. Try again in a moment.|La connexion ne fonctionne pas pour l'instant. Réessayez dans un moment.|El inicio de sesión no funciona ahora mismo. Inténtalo en un momento.|Die Anmeldung funktioniert gerade nicht. Versuchen Sie es gleich noch einmal.|O acesso não está funcionando agora. Tente de novo em instantes.
+Sign-in took too long or was already used. Try again.|La connexion a pris trop de temps ou a déjà servi. Réessayez.|El inicio de sesión tardó demasiado o ya se usó. Inténtalo de nuevo.|Die Anmeldung dauerte zu lange oder wurde schon verwendet. Versuchen Sie es erneut.|O acesso demorou demais ou já foi usado. Tente de novo.
+Sign-in took too long. Start again.|La connexion a pris trop de temps. Recommencez.|El inicio de sesión tardó demasiado. Empieza de nuevo.|Die Anmeldung dauerte zu lange. Beginnen Sie neu.|O acesso demorou demais. Comece de novo.
+Sign-in was interrupted. Try again.|La connexion a été interrompue. Réessayez.|Se interrumpió el inicio de sesión. Inténtalo de nuevo.|Die Anmeldung wurde unterbrochen. Versuchen Sie es erneut.|O acesso foi interrompido. Tente de novo.
+Signed in|Connecté|Sesión iniciada|Angemeldet|Conectado
+Six-digit code|Code à six chiffres|Código de seis dígitos|Sechsstelliger Code|Código de seis dígitos
+Something went wrong.|Une erreur s'est produite.|Algo salió mal.|Etwas ist schiefgelaufen.|Algo deu errado.
+Something went wrong. Try again.|Une erreur s'est produite. Réessayez.|Algo salió mal. Inténtalo de nuevo.|Etwas ist schiefgelaufen. Versuchen Sie es erneut.|Algo deu errado. Tente de novo.
+Start again|Recommencer|Empezar de nuevo|Neu beginnen|Começar de novo
+Terms|Conditions|Términos|Nutzungsbedingungen|Termos
+Terms of Service|Conditions d'utilisation|Términos del servicio|Nutzungsbedingungen|Termos de Serviço
+That device was signed out.|Cet appareil a été déconnecté.|Se cerró la sesión en ese dispositivo.|Das Gerät wurde abgemeldet.|Esse dispositivo foi desconectado.
+That backup code is incorrect or already used.|Ce code de secours est incorrect ou déjà utilisé.|Ese código de respaldo no es correcto o ya se usó.|Dieser Backup-Code ist falsch oder schon verwendet.|Esse código de backup está incorreto ou já foi usado.
+That code has expired or been used too many times. Send a new one.|Ce code a expiré ou a été trop essayé. Demandez-en un nouveau.|Ese código caducó o se usó demasiadas veces. Pide uno nuevo.|Dieser Code ist abgelaufen oder wurde zu oft versucht. Fordern Sie einen neuen an.|Esse código expirou ou foi usado vezes demais. Peça um novo.
+That code is incorrect. Check it and try again.|Ce code est incorrect. Vérifiez-le et réessayez.|Ese código no es correcto. Revísalo e inténtalo de nuevo.|Dieser Code ist falsch. Prüfen Sie ihn und versuchen Sie es erneut.|Esse código está incorreto. Confira e tente de novo.
+That code is incorrect. Use the newest one in your app.|Ce code est incorrect. Utilisez le plus récent de votre application.|Ese código no es correcto. Usa el más reciente de tu app.|Dieser Code ist falsch. Verwenden Sie den neuesten aus Ihrer App.|Esse código está incorreto. Use o mais recente do seu app.
+That email address can't be used.|Cette adresse e-mail ne peut pas être utilisée.|Ese correo no se puede usar.|Diese E-Mail-Adresse kann nicht verwendet werden.|Esse e-mail não pode ser usado.
+That passkey isn't recognised. Sign in another way.|Cette clé d'accès n'est pas reconnue. Connectez-vous autrement.|No reconocemos esa llave de acceso. Entra de otra forma.|Dieser Passkey ist unbekannt. Melden Sie sich anders an.|Chave de acesso não reconhecida. Entre de outra forma.
+That passkey couldn't be added. Try again.|Impossible d'ajouter cette clé d'accès. Réessayez.|No se pudo añadir esa llave de acceso. Inténtalo de nuevo.|Der Passkey konnte nicht hinzugefügt werden. Versuchen Sie es erneut.|Não foi possível adicionar essa chave de acesso. Tente de novo.
+This browser doesn't support passkeys.|Ce navigateur ne prend pas en charge les clés d'accès.|Este navegador no admite llaves de acceso.|Dieser Browser unterstützt keine Passkeys.|Este navegador não oferece suporte a chaves de acesso.
+This device already has a passkey for your account.|Cet appareil a déjà une clé d'accès pour votre compte.|Este dispositivo ya tiene una llave de acceso para tu cuenta.|Dieses Gerät hat schon einen Passkey für Ihr Konto.|Este dispositivo já tem uma chave de acesso para sua conta.
+That sign-in link has expired or was already used.|Ce lien de connexion a expiré ou a déjà servi.|Ese enlace de acceso caducó o ya se usó.|Dieser Anmeldelink ist abgelaufen oder wurde schon verwendet.|Esse link de acesso expirou ou já foi usado.
+That username is taken. Try another.|Ce nom d'utilisateur est pris. Essayez-en un autre.|Ese usuario ya existe. Prueba con otro.|Dieser Benutzername ist vergeben. Versuchen Sie einen anderen.|Esse nome de usuário já existe. Tente outro.
+That's already your email address.|C'est déjà votre adresse e-mail.|Ese ya es tu correo.|Das ist bereits Ihre E-Mail-Adresse.|Esse já é o seu e-mail.
+That's already your username.|C'est déjà votre nom d'utilisateur.|Ese ya es tu usuario.|Das ist bereits Ihr Benutzername.|Esse já é o seu nome de usuário.
+The ways you can get into your account.|Vos moyens d'accéder à votre compte.|Las formas de entrar en tu cuenta.|So kommen Sie in Ihr Konto.|As formas de entrar na sua conta.
+This account can't sign in.|Ce compte ne peut pas se connecter.|Esta cuenta no puede iniciar sesión.|Dieses Konto kann sich nicht anmelden.|Esta conta não pode entrar.
+This device|Cet appareil|Este dispositivo|Dieses Gerät|Este dispositivo
+This email address can't be used to sign up.|Cette adresse e-mail ne peut pas servir à s'inscrire.|No puedes registrarte con este correo.|Mit dieser E-Mail-Adresse ist keine Registrierung möglich.|Este e-mail não pode ser usado para cadastro.
+This password has appeared in a data breach. Choose a different one.|Ce mot de passe figure dans une fuite de données. Choisissez-en un autre.|Esta contraseña apareció en una filtración de datos. Elige otra.|Dieses Passwort tauchte in einem Datenleck auf. Wählen Sie ein anderes.|Esta senha apareceu em um vazamento de dados. Escolha outra.
+Checked against known breaches|Vérifié dans les fuites connues|Comprobada en filtraciones conocidas|Gegen bekannte Datenlecks geprüft|Verificada em vazamentos conhecidos
+To use {app}, agree to the {documents}.|Pour utiliser {app}, acceptez : {documents}.|Para usar {app}, acepta: {documents}.|Um {app} zu nutzen, stimmen Sie zu: {documents}.|Para usar o {app}, aceite: {documents}.
+{app} asks everyone to agree to this first.|{app} demande à chacun d'accepter ceci d'abord.|{app} pide a todos aceptar esto primero.|{app} bittet alle, dem zuerst zuzustimmen.|{app} pede que todos aceitem isto primeiro.
+Agree to the terms to create an account.|Acceptez les conditions pour créer un compte.|Acepta los términos para crear una cuenta.|Stimmen Sie den Bedingungen zu, um ein Konto zu erstellen.|Aceite os termos para criar uma conta.
+Too many attempts. Wait a few minutes and try again.|Trop de tentatives. Patientez quelques minutes et réessayez.|Demasiados intentos. Espera unos minutos e inténtalo de nuevo.|Zu viele Versuche. Warten Sie ein paar Minuten und versuchen Sie es erneut.|Tentativas demais. Espere alguns minutos e tente de novo.
+Too many attempts. Wait a minute and try again.|Trop de tentatives. Patientez une minute et réessayez.|Demasiados intentos. Espera un minuto e inténtalo de nuevo.|Zu viele Versuche. Warten Sie eine Minute und versuchen Sie es erneut.|Tentativas demais. Espere um minuto e tente de novo.
+Too many codes requested. Wait a few minutes and try again.|Trop de codes demandés. Patientez quelques minutes et réessayez.|Pediste demasiados códigos. Espera unos minutos e inténtalo de nuevo.|Zu viele Codes angefordert. Warten Sie ein paar Minuten und versuchen Sie es erneut.|Códigos demais solicitados. Espere alguns minutos e tente de novo.
+Too many wrong codes. Wait 15 minutes and try again.|Trop de codes erronés. Patientez 15 minutes et réessayez.|Demasiados códigos incorrectos. Espera 15 minutos e inténtalo de nuevo.|Zu viele falsche Codes. Warten Sie 15 Minuten und versuchen Sie es erneut.|Códigos errados demais. Espere 15 minutos e tente de novo.
+Too many requests from this network. Wait a few minutes and try again.|Trop de demandes depuis ce réseau. Patientez quelques minutes et réessayez.|Demasiadas solicitudes desde esta red. Espera unos minutos e inténtalo de nuevo.|Zu viele Anfragen aus diesem Netzwerk. Warten Sie ein paar Minuten.|Solicitações demais desta rede. Espere alguns minutos e tente de novo.
+Too many sign-ups from this network. Wait a few minutes and try again.|Trop d'inscriptions depuis ce réseau. Patientez quelques minutes et réessayez.|Demasiados registros desde esta red. Espera unos minutos e inténtalo de nuevo.|Zu viele Registrierungen aus diesem Netzwerk. Warten Sie ein paar Minuten.|Cadastros demais desta rede. Espere alguns minutos e tente de novo.
+Try again|Réessayer|Intentar de nuevo|Erneut versuchen|Tentar de novo
+Turn off two-factor|Désactiver la double authentification|Desactivar la verificación en dos pasos|Zwei-Faktor ausschalten|Desativar a verificação em duas etapas
+Turn on|Activer|Activar|Einschalten|Ativar
+Turn on two-factor|Activer la double authentification|Activar la verificación en dos pasos|Zwei-Faktor einschalten|Ativar a verificação em duas etapas
+Two-factor|Double authentification|Verificación en dos pasos|Zwei-Faktor|Verificação em duas etapas
+Two-factor is off.|La double authentification est désactivée.|La verificación en dos pasos está desactivada.|Zwei-Faktor ist aus.|A verificação em duas etapas está desativada.
+Two-factor sign-in|Double authentification|Verificación en dos pasos|Zwei-Faktor-Anmeldung|Verificação em duas etapas
+Off. Asks for a code from your phone as well.|Désactivé. Demande aussi un code de votre téléphone.|Desactivado. Pide también un código de tu teléfono.|Aus. Fragt zusätzlich nach einem Code von Ihrem Telefon.|Desativado. Também pede um código do seu celular.
+Type|Saisissez|Escribe|Geben Sie|Digite
+to confirm|pour confirmer|para confirmar|zur Bestätigung ein|para confirmar
+Type {word} to confirm|Saisissez {word} pour confirmer|Escribe {word} para confirmar|Geben Sie {word} zur Bestätigung ein|Digite {word} para confirmar
+Type delete to confirm.|Saisissez delete pour confirmer.|Escribe delete para confirmar.|Geben Sie delete zur Bestätigung ein.|Digite delete para confirmar.
+Use a backup code|Utiliser un code de secours|Usar un código de respaldo|Backup-Code verwenden|Usar um código de backup
+Use a different account|Utiliser un autre compte|Usar otra cuenta|Anderes Konto verwenden|Usar outra conta
+Use a different email|Utiliser un autre e-mail|Usar otro correo|Andere E-Mail verwenden|Usar outro e-mail
+Use a password instead|Utiliser plutôt un mot de passe|Mejor usar una contraseña|Stattdessen Passwort verwenden|Usar uma senha
+Use a permanent email address, not a temporary one.|Utilisez une adresse e-mail permanente, pas temporaire.|Usa un correo permanente, no uno temporal.|Verwenden Sie eine dauerhafte E-Mail-Adresse, keine temporäre.|Use um e-mail permanente, não um temporário.
+Use your authenticator app|Utiliser l'application d'authentification|Usar la app de autenticación|Authenticator-App verwenden|Usar o app autenticador
+Use at least {count} characters.|Utilisez au moins {count} caractères.|Usa al menos {count} caracteres.|Verwenden Sie mindestens {count} Zeichen.|Use pelo menos {count} caracteres.
+Username|Nom d'utilisateur|Nombre de usuario|Benutzername|Nome de usuário
+Username saved.|Nom d'utilisateur enregistré.|Usuario guardado.|Benutzername gespeichert.|Nome de usuário salvo.
+Verify email|Vérifier l'e-mail|Verificar correo|E-Mail bestätigen|Verificar e-mail
+Verify your email|Vérifiez votre e-mail|Verifica tu correo|Bestätigen Sie Ihre E-Mail|Verifique seu e-mail
+We couldn't check that you're human. Reload the page and try again.|Nous n'avons pas pu vérifier que vous êtes humain. Rechargez la page et réessayez.|No pudimos comprobar que eres humano. Recarga la página e inténtalo de nuevo.|Wir konnten nicht prüfen, ob Sie ein Mensch sind. Laden Sie die Seite neu.|Não conseguimos confirmar que você é humano. Recarregue a página e tente de novo.
+We'll email you a code to choose a new one.|Nous vous enverrons un code pour en choisir un nouveau.|Te enviaremos un código para elegir una nueva.|Wir senden Ihnen einen Code für ein neues.|Enviaremos um código para você escolher uma nova.
+We'll email you when it's your turn. If you already have an account, check your inbox.|Nous vous écrirons quand ce sera votre tour. Si vous avez déjà un compte, consultez vos e-mails.|Te escribiremos cuando sea tu turno. Si ya tienes una cuenta, revisa tu correo.|Wir schreiben Ihnen, sobald Sie dran sind. Haben Sie schon ein Konto, sehen Sie in Ihre E-Mails.|Enviaremos um e-mail quando for sua vez. Se já tem uma conta, verifique seu e-mail.
+Welcome back. Choose how you'd like to continue.|Bon retour. Choisissez comment continuer.|Hola de nuevo. Elige cómo quieres continuar.|Willkommen zurück. Wie möchten Sie fortfahren?|Que bom ter você de volta. Escolha como continuar.
+Where you're signed in right now.|Où vous êtes connecté actuellement.|Dónde tienes la sesión iniciada.|Hier sind Sie gerade angemeldet.|Onde você está conectado agora.
+Active now|Actif maintenant|Activo ahora|Jetzt aktiv|Ativo agora
+Wrong address?|Mauvaise adresse ?|¿Correo equivocado?|Falsche Adresse?|Endereço errado?
+You're on the list|Vous êtes sur la liste|Ya estás en la lista|Sie stehen auf der Liste|Você está na lista
+Your account|Votre compte|Tu cuenta|Ihr Konto|Sua conta
+Your account was deleted.|Votre compte a été supprimé.|Tu cuenta se eliminó.|Ihr Konto wurde gelöscht.|Sua conta foi excluída.
+Your current password is incorrect.|Votre mot de passe actuel est incorrect.|Tu contraseña actual no es correcta.|Ihr aktuelles Passwort ist falsch.|Sua senha atual está incorreta.
+You need at least one other way to sign in first.|Il vous faut d'abord un autre moyen de connexion.|Antes necesitas otra forma de iniciar sesión.|Sie brauchen zuerst eine andere Anmeldemöglichkeit.|Primeiro você precisa de outra forma de entrar.
+and|et|y|und|e
+or|ou|o|oder|ou
+{app} asks everyone for a second step when they sign in. You'll sign in once more to set yours up.|{app} demande une deuxième étape à la connexion. Vous vous connecterez encore une fois pour la configurer.|{app} pide un segundo paso al iniciar sesión. Entrarás una vez más para configurarlo.|{app} verlangt einen zweiten Schritt bei der Anmeldung. Melden Sie sich noch einmal an, um ihn einzurichten.|{app} pede uma segunda etapa ao entrar. Você entrará mais uma vez para configurá-la.
+{provider} sign-in was cancelled.|La connexion avec {provider} a été annulée.|Se canceló el acceso con {provider}.|Die Anmeldung mit {provider} wurde abgebrochen.|O acesso com {provider} foi cancelado.
+{provider} didn't confirm the sign-in. Try again.|{provider} n'a pas confirmé la connexion. Réessayez.|{provider} no confirmó el acceso. Inténtalo de nuevo.|{provider} hat die Anmeldung nicht bestätigt. Versuchen Sie es erneut.|{provider} não confirmou o acesso. Tente de novo.
+{provider} is linked.|{provider} est associé.|{provider} está conectado.|{provider} ist verbunden.|{provider} está conectado.
+{count} minutes ago|Il y a {count} minutes|Hace {count} minutos|Vor {count} Minuten|Há {count} minutos
+{count} hours ago|Il y a {count} heures|Hace {count} horas|Vor {count} Stunden|Há {count} horas
+{count} days ago|Il y a {count} jours|Hace {count} días|Vor {count} Tagen|Há {count} dias
+Yesterday|Hier|Ayer|Gestern|Ontem
+{code} is your {app} sign-in code|{code} est votre code de connexion à {app}|{code} es tu código de acceso a {app}|{code} ist Ihr Anmeldecode für {app}|{code} é seu código de acesso ao {app}
+{code} is your {app} verification code|{code} est votre code de vérification {app}|{code} es tu código de verificación de {app}|{code} ist Ihr Bestätigungscode für {app}|{code} é seu código de verificação do {app}
+{code} is your {app} password reset code|{code} est votre code de réinitialisation {app}|{code} es tu código para restablecer la contraseña de {app}|{code} ist Ihr Passwort-Reset-Code für {app}|{code} é seu código para redefinir a senha do {app}
+{code} is your {app} email change code|{code} est votre code de changement d'e-mail {app}|{code} es tu código para cambiar el correo de {app}|{code} ist Ihr Code für die E-Mail-Änderung bei {app}|{code} é seu código para alterar o e-mail do {app}
+Your {app} sign-in link|Votre lien de connexion à {app}|Tu enlace de acceso a {app}|Ihr Anmeldelink für {app}|Seu link de acesso ao {app}
+Use this code to sign in.|Utilisez ce code pour vous connecter.|Usa este código para iniciar sesión.|Melden Sie sich mit diesem Code an.|Use este código para entrar.
+Use this code to verify your email address.|Utilisez ce code pour vérifier votre adresse e-mail.|Usa este código para verificar tu correo.|Bestätigen Sie mit diesem Code Ihre E-Mail-Adresse.|Use este código para verificar seu e-mail.
+Use this code to reset your password.|Utilisez ce code pour réinitialiser votre mot de passe.|Usa este código para restablecer tu contraseña.|Setzen Sie mit diesem Code Ihr Passwort zurück.|Use este código para redefinir sua senha.
+Use this code to make this your account's email address.|Utilisez ce code pour associer cette adresse à votre compte.|Usa este código para que este sea el correo de tu cuenta.|Machen Sie dies mit diesem Code zur E-Mail-Adresse Ihres Kontos.|Use este código para tornar este o e-mail da sua conta.
+Use this button to sign in.|Utilisez ce bouton pour vous connecter.|Usa este botón para iniciar sesión.|Melden Sie sich mit dieser Schaltfläche an.|Use este botão para entrar.
+Use this button to verify your email address. It only works in the browser you signed up in.|Utilisez ce bouton pour vérifier votre adresse e-mail. Il ne fonctionne que dans le navigateur de votre inscription.|Usa este botón para verificar tu correo. Solo funciona en el navegador donde te registraste.|Bestätigen Sie hiermit Ihre E-Mail-Adresse. Das geht nur im Browser, in dem Sie sich registriert haben.|Use este botão para verificar seu e-mail. Só funciona no navegador em que você se cadastrou.
+Or enter this code:|Ou saisissez ce code :|O introduce este código:|Oder geben Sie diesen Code ein:|Ou digite este código:
+Or enter this code: {code}|Ou saisissez ce code : {code}|O introduce este código: {code}|Oder geben Sie diesen Code ein: {code}|Ou digite este código: {code}
+It expires in 10 minutes.|Il expire dans 10 minutes.|Caduca en 10 minutos.|Er läuft in 10 Minuten ab.|Ele expira em 10 minutos.
+It works once, for the next 10 minutes.|Valable une fois, pendant 10 minutes.|Sirve una vez, durante los próximos 10 minutos.|Gilt einmal, für die nächsten 10 Minuten.|Funciona uma vez, nos próximos 10 minutos.
+If you did not ask for this, you can ignore this email.|Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.|Si no lo pediste, puedes ignorar este correo.|Falls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.|Se você não pediu isto, pode ignorar este e-mail.
+If you weren't expecting this, you can ignore this email.|Si vous n'attendiez pas cet e-mail, ignorez-le.|Si no lo esperabas, puedes ignorar este correo.|Falls Sie das nicht erwartet haben, ignorieren Sie diese E-Mail.|Se você não esperava isto, pode ignorar este e-mail.
+If this wasn't you, contact {app} straight away.|Si ce n'était pas vous, contactez {app} sans attendre.|Si no fuiste tú, contacta con {app} de inmediato.|Falls Sie das nicht waren, wenden Sie sich sofort an {app}.|Se não foi você, fale com {app} imediatamente.
+You're invited to {app}|Vous êtes invité sur {app}|Te invitaron a {app}|Sie sind zu {app} eingeladen|Você foi convidado para o {app}
+Your {app} account is ready to create|Vous pouvez créer votre compte {app}|Ya puedes crear tu cuenta de {app}|Sie können jetzt Ihr {app}-Konto erstellen|Você já pode criar sua conta no {app}
+You've been invited to join {app}. Use this button to create your account with this email address.|Vous êtes invité à rejoindre {app}. Utilisez ce bouton pour créer votre compte avec cette adresse.|Te han invitado a unirte a {app}. Usa este botón para crear tu cuenta con este correo.|Sie wurden zu {app} eingeladen. Erstellen Sie hiermit Ihr Konto mit dieser E-Mail-Adresse.|Você foi convidado para o {app}. Use este botão para criar sua conta com este e-mail.
+You asked to join {app}, and now you can. Use this button to create your account with this email address.|Vous aviez demandé à rejoindre {app} : c'est possible. Utilisez ce bouton pour créer votre compte avec cette adresse.|Pediste unirte a {app} y ya puedes. Usa este botón para crear tu cuenta con este correo.|Sie wollten zu {app}, jetzt ist es so weit. Erstellen Sie hiermit Ihr Konto mit dieser E-Mail-Adresse.|Você pediu para entrar no {app} e agora pode. Use este botão para criar sua conta com este e-mail.
+You already have a {app} account|Vous avez déjà un compte {app}|Ya tienes una cuenta de {app}|Sie haben bereits ein {app}-Konto|Você já tem uma conta no {app}
+Someone tried to create an account with this email address, but you already have one. Sign in instead, or reset your password if you have forgotten it.|Quelqu'un a essayé de créer un compte avec cette adresse, mais vous en avez déjà un. Connectez-vous, ou réinitialisez votre mot de passe si vous l'avez oublié.|Alguien intentó crear una cuenta con este correo, pero ya tienes una. Inicia sesión o restablece tu contraseña si la olvidaste.|Jemand wollte mit dieser E-Mail-Adresse ein Konto erstellen, aber Sie haben schon eins. Melden Sie sich an oder setzen Sie Ihr Passwort zurück.|Alguém tentou criar uma conta com este e-mail, mas você já tem uma. Entre ou redefina sua senha se a esqueceu.
+A passkey was added|Une clé d'accès a été ajoutée|Se añadió una clave de acceso|Ein Passkey wurde hinzugefügt|Uma chave de acesso foi adicionada
+Account|Compte|Cuenta|Konto|Conta
+An account with this email already exists. Sign in instead.|Un compte existe déjà avec cet e-mail. Connectez-vous plutôt.|Ya existe una cuenta con este correo. Inicia sesión.|Zu dieser E-Mail-Adresse gibt es schon ein Konto. Melde dich an.|Já existe uma conta com este e-mail. Entre nela.
+Backup code used|Code de secours utilisé|Código de respaldo usado|Backup-Code verwendet|Código de backup usado
+Changed your mind?|Vous avez changé d'avis ?|¿Cambiaste de idea?|Anders überlegt?|Mudou de ideia?
+Choose a username from 3 to 30 characters.|Choisissez un nom d'utilisateur de 3 à 30 caractères.|Elige un nombre de usuario de 3 a 30 caracteres.|Wähle einen Benutzernamen mit 3 bis 30 Zeichen.|Escolha um nome de usuário de 3 a 30 caracteres.
+Confirm|Confirmez que|Confirma que|Bestätige, dass|Confirme que
+is yours.|est à vous.|es tuyo.|dir gehört.|é seu.
+Continuing as a guest is turned off for this app.|L'accès invité est désactivé pour cette application.|El acceso como invitado está desactivado en esta aplicación.|Der Gastzugang ist für diese App ausgeschaltet.|O acesso como convidado está desativado neste app.
+Create an account first.|Créez d'abord un compte.|Primero crea una cuenta.|Erstelle zuerst ein Konto.|Crie uma conta primeiro.
+Didn't ask for this? You can close this page.|Vous n'avez rien demandé ? Vous pouvez fermer cette page.|¿No lo pediste? Puedes cerrar esta página.|Nicht angefordert? Du kannst diese Seite schließen.|Não pediu isto? Pode fechar esta página.
+Emails from {app} now come from this address.|Les e-mails de {app} partent désormais de cette adresse.|Los correos de {app} ahora salen de esta dirección.|E-Mails von {app} kommen jetzt von dieser Adresse.|Os e-mails de {app} agora saem deste endereço.
+{app} can send email|{app} peut envoyer des e-mails|{app} puede enviar correos|{app} kann E-Mails senden|{app} pode enviar e-mails
+to confirm it's yours.|pour confirmer qu'elle est à vous.|para confirmar que es tuyo.|gesendet haben, um zu bestätigen, dass sie dir gehört.|para confirmar que é seu.
+to sign in.|pour vous connecter.|para iniciar sesión.|gesendet haben, um dich anzumelden.|para entrar.
+. Your email changes as soon as you do.|. Votre e-mail change aussitôt.|. Tu correo cambia en cuanto lo hagas.|gesendet haben. Danach wird deine E-Mail-Adresse sofort geändert.|. Seu e-mail muda assim que você fizer isso.
+Enter your email address and we'll send it there.|Entrez votre adresse e-mail et nous l'enverrons là.|Escribe tu correo y lo enviaremos ahí.|Gib deine E-Mail-Adresse ein, dann schicken wir ihn dorthin.|Digite seu e-mail e enviaremos para lá.
+Go back, reload the page and try again.|Revenez en arrière, rechargez la page et réessayez.|Vuelve atrás, recarga la página e inténtalo de nuevo.|Geh zurück, lade die Seite neu und versuche es noch einmal.|Volte, recarregue a página e tente de novo.
+Google's prompt is turned off for this app.|L'invite de Google est désactivée pour cette application.|El aviso de Google está desactivado en esta aplicación.|Die Google-Eingabeaufforderung ist für diese App ausgeschaltet.|O aviso do Google está desativado neste app.
+If|Si|Si|Falls es zu|Se
+has an account, a reset code is on its way.|a un compte, un code de réinitialisation est en route.|tiene una cuenta, un código para restablecerla va en camino.|ein Konto gibt, ist ein Code zum Zurücksetzen unterwegs.|tiver uma conta, um código de redefinição está a caminho.
+If you lose your phone, each one signs you in once. We can't show them again.|Si vous perdez votre téléphone, chacun vous connecte une fois. Nous ne pourrons plus les afficher.|Si pierdes el teléfono, cada uno te permite entrar una vez. No podremos mostrarlos de nuevo.|Wenn du dein Handy verlierst, kannst du dich mit jedem einmal anmelden. Wir können sie nicht noch einmal zeigen.|Se perder o celular, cada um permite entrar uma vez. Não podemos mostrá-los de novo.
+It took too long or was already used. Go back to the app and try again.|Cela a pris trop de temps ou a déjà servi. Revenez à l'application et réessayez.|Tardó demasiado o ya se usó. Vuelve a la aplicación e inténtalo de nuevo.|Es hat zu lange gedauert oder wurde schon benutzt. Geh zurück zur App und versuche es noch einmal.|Demorou demais ou já foi usado. Volte ao app e tente de novo.
+Link expired|Lien expiré|Enlace caducado|Link abgelaufen|Link expirado
+Links work once, for 10 minutes. Ask for a new one and open the latest email.|Un lien fonctionne une fois, pendant 10 minutes. Demandez-en un nouveau et ouvrez le dernier e-mail.|Los enlaces funcionan una vez, durante 10 minutos. Pide uno nuevo y abre el último correo.|Links funktionieren einmal, 10 Minuten lang. Fordere einen neuen an und öffne die neueste E-Mail.|Os links funcionam uma vez, por 10 minutos. Peça um novo e abra o e-mail mais recente.
+Make new codes|Créer de nouveaux codes|Crear códigos nuevos|Neue Codes erstellen|Criar novos códigos
+Missing or invalid credentials.|Identifiants absents ou incorrects.|Faltan las credenciales o no son válidas.|Zugangsdaten fehlen oder sind ungültig.|Credenciais ausentes ou inválidas.
+New accounts on {app} are by invitation.|Les nouveaux comptes sur {app} se font sur invitation.|Las cuentas nuevas en {app} son por invitación.|Neue Konten bei {app} gibt es nur auf Einladung.|Novas contas em {app} são por convite.
+New passkey|Nouvelle clé d'accès|Nueva clave de acceso|Neuer Passkey|Nova chave de acesso
+Not available|Indisponible|No disponible|Nicht verfügbar|Indisponível
+Not found|Introuvable|No encontrado|Nicht gefunden|Não encontrado
+Not found.|Introuvable.|No encontrado.|Nicht gefunden.|Não encontrado.
+There is no app at this address.|Il n'y a pas d'application à cette adresse.|No hay ninguna aplicación en esta dirección.|Unter dieser Adresse gibt es keine App.|Não há nenhum app neste endereço.
+Not set up|Pas configuré|Sin configurar|Nicht eingerichtet|Não configurado
+Not your account? Close this page.|Ce n'est pas votre compte ? Fermez cette page.|¿No es tu cuenta? Cierra esta página.|Nicht dein Konto? Schließe diese Seite.|Não é sua conta? Feche esta página.
+Open it where you started|Ouvrez-le là où vous avez commencé|Ábrelo donde empezaste|Öffne ihn dort, wo du begonnen hast|Abra onde você começou
+Open this where you started|Ouvrez ceci là où vous avez commencé|Abre esto donde empezaste|Öffne dies dort, wo du begonnen hast|Abra isto onde você começou
+Open the link in the email to sign in.|Ouvrez le lien dans l'e-mail pour vous connecter.|Abre el enlace del correo para iniciar sesión.|Öffne den Link in der E-Mail, um dich anzumelden.|Abra o link no e-mail para entrar.
+Open the link we sent to|Ouvrez le lien envoyé à|Abre el enlace que enviamos a|Öffne den Link, den wir geschickt haben an|Abra o link que enviamos para
+in this browser, or enter the six-digit code here.|dans ce navigateur, ou entrez ici le code à six chiffres.|en este navegador, o escribe aquí el código de seis dígitos.|in diesem Browser, oder gib hier den sechsstelligen Code ein.|neste navegador ou digite aqui o código de seis dígitos.
+to sign in. It works once, for 10 minutes.|pour vous connecter. Il fonctionne une fois, pendant 10 minutes.|para iniciar sesión. Funciona una vez, durante 10 minutos.|, um dich anzumelden. Er funktioniert einmal, 10 Minuten lang.|para entrar. Funciona uma vez, por 10 minutos.
+, or enter the six-digit code here.|, ou entrez ici le code à six chiffres.|, o escribe aquí el código de seis dígitos.|, oder gib hier den sechsstelligen Code ein.|, ou digite aqui o código de seis dígitos.
+Page expired|Page expirée|Página caducada|Seite abgelaufen|Página expirada
+Passkeys are turned off for this app.|Les clés d'accès sont désactivées pour cette application.|Las claves de acceso están desactivadas en esta aplicación.|Passkeys sind für diese App ausgeschaltet.|As chaves de acesso estão desativadas neste app.
+Password sign-in is turned off for this app.|La connexion par mot de passe est désactivée pour cette application.|El acceso con contraseña está desactivado en esta aplicación.|Die Anmeldung mit Passwort ist für diese App ausgeschaltet.|O acesso com senha está desativado neste app.
+Scan this with an authenticator app, such as the one in your phone's password manager.|Scannez ceci avec une application d'authentification, comme celle du gestionnaire de mots de passe de votre téléphone.|Escanéalo con una aplicación de autenticación, como la del gestor de contraseñas de tu teléfono.|Scanne dies mit einer Authenticator-App, etwa der im Passwortmanager deines Handys.|Escaneie com um app autenticador, como o do gerenciador de senhas do seu celular.
+Sign in again to add a passkey.|Reconnectez-vous pour ajouter une clé d'accès.|Inicia sesión de nuevo para añadir una clave de acceso.|Melde dich erneut an, um einen Passkey hinzuzufügen.|Entre de novo para adicionar uma chave de acesso.
+Sign in again to change your email.|Reconnectez-vous pour changer votre e-mail.|Inicia sesión de nuevo para cambiar tu correo.|Melde dich erneut an, um deine E-Mail-Adresse zu ändern.|Entre de novo para mudar seu e-mail.
+Sign in again to connect another account.|Reconnectez-vous pour associer un autre compte.|Inicia sesión de nuevo para conectar otra cuenta.|Melde dich erneut an, um ein weiteres Konto zu verbinden.|Entre de novo para conectar outra conta.
+Sign in again to delete your account.|Reconnectez-vous pour supprimer votre compte.|Inicia sesión de nuevo para eliminar tu cuenta.|Melde dich erneut an, um dein Konto zu löschen.|Entre de novo para excluir sua conta.
+Sign in again to get new backup codes.|Reconnectez-vous pour obtenir de nouveaux codes de secours.|Inicia sesión de nuevo para obtener códigos de respaldo nuevos.|Melde dich erneut an, um neue Backup-Codes zu erhalten.|Entre de novo para obter novos códigos de backup.
+Sign in again to set a password.|Reconnectez-vous pour définir un mot de passe.|Inicia sesión de nuevo para crear una contraseña.|Melde dich erneut an, um ein Passwort festzulegen.|Entre de novo para definir uma senha.
+Sign in again to set up two-factor.|Reconnectez-vous pour configurer la double authentification.|Inicia sesión de nuevo para configurar la verificación en dos pasos.|Melde dich erneut an, um die Zwei-Faktor-Anmeldung einzurichten.|Entre de novo para configurar a verificação em duas etapas.
+Sign in again to turn off two-factor.|Reconnectez-vous pour désactiver la double authentification.|Inicia sesión de nuevo para desactivar la verificación en dos pasos.|Melde dich erneut an, um die Zwei-Faktor-Anmeldung auszuschalten.|Entre de novo para desativar a verificação em duas etapas.
+Sign up by email instead.|Inscrivez-vous plutôt par e-mail.|Regístrate con tu correo.|Registriere dich stattdessen per E-Mail.|Cadastre-se por e-mail.
+Sign-in was interrupted|La connexion a été interrompue|El inicio de sesión se interrumpió|Die Anmeldung wurde unterbrochen|O acesso foi interrompido
+Signing in by email is turned off for this app.|La connexion par e-mail est désactivée pour cette application.|El acceso por correo está desactivado en esta aplicación.|Die Anmeldung per E-Mail ist für diese App ausgeschaltet.|O acesso por e-mail está desativado neste app.
+Someone signed in with a backup code|Quelqu'un s'est connecté avec un code de secours|Alguien inició sesión con un código de respaldo|Jemand hat sich mit einem Backup-Code angemeldet|Alguém entrou com um código de backup
+Someone tried to move their account to this email address, but you already have an account with it. Nothing was changed. If it was you, sign in to this account and delete it, or change its email, then try again.|Quelqu'un a essayé de rattacher son compte à cette adresse e-mail, mais vous avez déjà un compte avec elle. Rien n'a changé. Si c'était vous, connectez-vous à ce compte, supprimez-le ou changez son e-mail, puis réessayez.|Alguien intentó mover su cuenta a este correo, pero ya tienes una cuenta con él. No cambió nada. Si fuiste tú, inicia sesión en esta cuenta y elimínala, o cambia su correo, e inténtalo de nuevo.|Jemand wollte sein Konto auf diese E-Mail-Adresse umstellen, aber du hast damit schon ein Konto. Es wurde nichts geändert. Wenn du es warst, melde dich bei diesem Konto an, lösche es oder ändere seine E-Mail-Adresse und versuche es erneut.|Alguém tentou mudar a conta para este e-mail, mas você já tem uma conta com ele. Nada mudou. Se foi você, entre nesta conta e exclua-a, ou mude o e-mail dela, e tente de novo.
+Something went wrong|Un problème est survenu|Algo salió mal|Etwas ist schiefgelaufen|Algo deu errado
+Start the email change again.|Recommencez le changement d'e-mail.|Empieza de nuevo el cambio de correo.|Beginne die Änderung der E-Mail-Adresse noch einmal.|Comece de novo a mudança de e-mail.
+That device is already signed out.|Cet appareil est déjà déconnecté.|Ese dispositivo ya cerró sesión.|Dieses Gerät ist schon abgemeldet.|Esse dispositivo já saiu.
+That link has expired or was already used. Ask for a new one.|Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.|Ese enlace caducó o ya se usó. Pide uno nuevo.|Dieser Link ist abgelaufen oder wurde schon benutzt. Fordere einen neuen an.|Esse link expirou ou já foi usado. Peça um novo.
+That return address isn't on one of this app's sites.|Cette adresse de retour n'appartient pas à un site de cette application.|Esa dirección de regreso no es de un sitio de esta aplicación.|Diese Rücksprungadresse gehört zu keiner Website dieser App.|Esse endereço de retorno não é de um site deste app.
+That sign-in method is not turned on for this app.|Ce mode de connexion n'est pas activé pour cette application.|Ese método de acceso no está activado en esta aplicación.|Diese Anmeldemethode ist für diese App nicht eingeschaltet.|Esse método de acesso não está ativado neste app.
+That username isn't available.|Ce nom d'utilisateur n'est pas disponible.|Ese nombre de usuario no está disponible.|Dieser Benutzername ist nicht verfügbar.|Esse nome de usuário não está disponível.
+That {provider} account is already linked to another user.|Ce compte {provider} est déjà associé à un autre utilisateur.|Esa cuenta de {provider} ya está vinculada a otro usuario.|Dieses {provider}-Konto ist schon mit einem anderen Nutzer verknüpft.|Essa conta {provider} já está vinculada a outro usuário.
+The email address on your {app} account was changed to {email}. You can't sign in with this address any more.|L'adresse e-mail de votre compte {app} a été remplacée par {email}. Vous ne pouvez plus vous connecter avec cette adresse.|El correo de tu cuenta de {app} cambió a {email}. Ya no puedes iniciar sesión con esta dirección.|Die E-Mail-Adresse deines {app}-Kontos wurde auf {email} geändert. Mit dieser Adresse kannst du dich nicht mehr anmelden.|O e-mail da sua conta {app} mudou para {email}. Você não pode mais entrar com este endereço.
+The old ones no longer work. Each of these signs you in once, and we can't show them again.|Les anciens ne fonctionnent plus. Chacun de ceux-ci vous connecte une fois, et nous ne pourrons plus les afficher.|Los anteriores ya no funcionan. Cada uno de estos te permite entrar una vez y no podremos mostrarlos de nuevo.|Die alten funktionieren nicht mehr. Mit jedem von diesen kannst du dich einmal anmelden, und wir können sie nicht noch einmal zeigen.|Os antigos não funcionam mais. Cada um destes permite entrar uma vez, e não podemos mostrá-los de novo.
+This address already has a {app} account|Cette adresse a déjà un compte {app}|Esta dirección ya tiene una cuenta de {app}|Zu dieser Adresse gibt es schon ein {app}-Konto|Este endereço já tem uma conta {app}
+This app doesn't accept that email address.|Cette application n'accepte pas cette adresse e-mail.|Esta aplicación no acepta ese correo.|Diese App akzeptiert diese E-Mail-Adresse nicht.|Este app não aceita esse e-mail.
+This app doesn't use two-factor.|Cette application n'utilise pas la double authentification.|Esta aplicación no usa la verificación en dos pasos.|Diese App nutzt keine Zwei-Faktor-Anmeldung.|Este app não usa verificação em duas etapas.
+This app doesn't use usernames.|Cette application n'utilise pas de noms d'utilisateur.|Esta aplicación no usa nombres de usuario.|Diese App nutzt keine Benutzernamen.|Este app não usa nomes de usuário.
+This app has no waitlist. Sign up instead.|Cette application n'a pas de liste d'attente. Inscrivez-vous.|Esta aplicación no tiene lista de espera. Regístrate.|Diese App hat keine Warteliste. Registriere dich einfach.|Este app não tem lista de espera. Cadastre-se.
+This app requires two-factor.|Cette application exige la double authentification.|Esta aplicación exige la verificación en dos pasos.|Diese App verlangt die Zwei-Faktor-Anmeldung.|Este app exige verificação em duas etapas.
+This is the app's development version, and it's full. Use the live one instead.|C'est la version de développement de l'application, et elle est complète. Utilisez la version en ligne.|Esta es la versión de desarrollo y está llena. Usa la versión en línea.|Das ist die Entwicklungsversion der App, und sie ist voll. Nutze die Live-Version.|Esta é a versão de desenvolvimento do app e está cheia. Use a versão no ar.
+This link has expired|Ce lien a expiré|Este enlace caducó|Dieser Link ist abgelaufen|Este link expirou
+This link only works in the browser that asked for it. Open it there, or type the code from the same email into that page.|Ce lien ne fonctionne que dans le navigateur qui l'a demandé. Ouvrez-le là, ou tapez dans cette page le code du même e-mail.|Este enlace solo funciona en el navegador que lo pidió. Ábrelo ahí o escribe en esa página el código del mismo correo.|Dieser Link funktioniert nur in dem Browser, der ihn angefordert hat. Öffne ihn dort oder gib auf der Seite den Code aus derselben E-Mail ein.|Este link só funciona no navegador que o pediu. Abra-o lá ou digite naquela página o código do mesmo e-mail.
+This link only works in the browser that asked for it. Open the email there instead.|Ce lien ne fonctionne que dans le navigateur qui l'a demandé. Ouvrez plutôt l'e-mail là.|Este enlace solo funciona en el navegador que lo pidió. Abre el correo ahí.|Dieser Link funktioniert nur in dem Browser, der ihn angefordert hat. Öffne die E-Mail dort.|Este link só funciona no navegador que o pediu. Abra o e-mail lá.
+This page expired. Reload it and try again.|Cette page a expiré. Rechargez-la et réessayez.|Esta página caducó. Recárgala e inténtalo de nuevo.|Diese Seite ist abgelaufen. Lade sie neu und versuche es noch einmal.|Esta página expirou. Recarregue e tente de novo.
+This sign-in method has no credentials yet.|Ce mode de connexion n'a pas encore d'identifiants.|Este método de acceso aún no tiene credenciales.|Für diese Anmeldemethode fehlen noch die Zugangsdaten.|Este método de acesso ainda não tem credenciais.
+This sign-in method is not set up.|Ce mode de connexion n'est pas configuré.|Este método de acceso no está configurado.|Diese Anmeldemethode ist nicht eingerichtet.|Este método de acesso não está configurado.
+Too many guests from this network. Wait a few minutes and try again.|Trop d'invités depuis ce réseau. Attendez quelques minutes et réessayez.|Demasiados invitados desde esta red. Espera unos minutos e inténtalo de nuevo.|Zu viele Gäste aus diesem Netzwerk. Warte ein paar Minuten und versuche es noch einmal.|Muitos convidados nesta rede. Espere alguns minutos e tente de novo.
+Too many requests. Try again shortly.|Trop de demandes. Réessayez dans un instant.|Demasiadas solicitudes. Inténtalo en un momento.|Zu viele Anfragen. Versuche es gleich noch einmal.|Muitos pedidos. Tente de novo em instantes.
+Unavailable|Indisponible|No disponible|Nicht verfügbar|Indisponível
+Try again in a moment.|Réessayez dans un instant.|Inténtalo en un momento.|Versuche es gleich noch einmal.|Tente de novo em instantes.
+Two-factor is off|La double authentification est désactivée|La verificación en dos pasos está desactivada|Die Zwei-Faktor-Anmeldung ist aus|A verificação em duas etapas está desativada
+Two-factor is on|La double authentification est activée|La verificación en dos pasos está activada|Die Zwei-Faktor-Anmeldung ist an|A verificação em duas etapas está ativada
+Two-factor is on already.|La double authentification est déjà activée.|La verificación en dos pasos ya está activada.|Die Zwei-Faktor-Anmeldung ist schon an.|A verificação em duas etapas já está ativada.
+Two-factor is on. Save these codes|Double authentification activée. Enregistrez ces codes|Verificación en dos pasos activada. Guarda estos códigos|Zwei-Faktor-Anmeldung ist an. Speichere diese Codes|Verificação em duas etapas ativada. Salve estes códigos
+Two-factor isn't on.|La double authentification n'est pas activée.|La verificación en dos pasos no está activada.|Die Zwei-Faktor-Anmeldung ist nicht an.|A verificação em duas etapas não está ativada.
+Two-factor was turned off|La double authentification a été désactivée|Se desactivó la verificación en dos pasos|Die Zwei-Faktor-Anmeldung wurde ausgeschaltet|A verificação em duas etapas foi desativada
+Two-factor was turned on|La double authentification a été activée|Se activó la verificación en dos pasos|Die Zwei-Faktor-Anmeldung wurde eingeschaltet|A verificação em duas etapas foi ativada
+Use an https:// address for the picture.|Utilisez une adresse https:// pour l'image.|Usa una dirección https:// para la imagen.|Nimm für das Bild eine https://-Adresse.|Use um endereço https:// para a imagem.
+Use letters, numbers, dots, dashes and underscores, starting and ending with a letter or number.|Utilisez des lettres, chiffres, points, tirets et tirets bas, en commençant et finissant par une lettre ou un chiffre.|Usa letras, números, puntos, guiones y guiones bajos, empezando y terminando con una letra o un número.|Nutze Buchstaben, Zahlen, Punkte, Binde- und Unterstriche. Am Anfang und Ende steht ein Buchstabe oder eine Zahl.|Use letras, números, pontos, hífens e sublinhados, começando e terminando com letra ou número.
+We'll email you when you can create your {app} account. Already have one, or an invitation? Check your inbox now.|Nous vous écrirons quand vous pourrez créer votre compte {app}. Vous en avez déjà un, ou une invitation ? Regardez vos e-mails.|Te escribiremos cuando puedas crear tu cuenta de {app}. ¿Ya tienes una, o una invitación? Revisa tu correo.|Wir schreiben dir, sobald du dein {app}-Konto erstellen kannst. Du hast schon eins oder eine Einladung? Schau in dein Postfach.|Avisaremos quando você puder criar sua conta {app}. Já tem uma, ou um convite? Veja sua caixa de entrada.
+You'll be signed in as|Vous serez connecté en tant que|Iniciarás sesión como|Du wirst angemeldet als|Você vai entrar como
+You're on the list.|Vous êtes sur la liste.|Estás en la lista.|Du bist auf der Liste.|Você está na lista.
+Your Google account has no verified email address. Sign in another way.|Votre compte Google n'a pas d'adresse e-mail vérifiée. Connectez-vous autrement.|Tu cuenta de Google no tiene un correo verificado. Inicia sesión de otra forma.|Dein Google-Konto hat keine bestätigte E-Mail-Adresse. Melde dich anders an.|Sua conta do Google não tem e-mail verificado. Entre de outra forma.
+Your new backup codes|Vos nouveaux codes de secours|Tus nuevos códigos de respaldo|Deine neuen Backup-Codes|Seus novos códigos de backup
+Your {app} email address was changed|Votre adresse e-mail {app} a été modifiée|Se cambió tu correo de {app}|Deine E-Mail-Adresse bei {app} wurde geändert|Seu e-mail em {app} foi alterado
+Your {provider} account will sign in to|Votre compte {provider} permettra de se connecter à|Tu cuenta de {provider} iniciará sesión en|Dein {provider}-Konto meldet sich an bei|Sua conta {provider} vai entrar em
+on {app}.|sur {app}.|en {app}.|in {app}.|em {app}.
+Add an account by hand with this key:|Ajoutez un compte à la main avec cette clé :|Añade una cuenta a mano con esta clave:|Füge mit diesem Schlüssel von Hand ein Konto hinzu:|Adicione uma conta manualmente com esta chave:
+Then enter the code it shows|Puis entrez le code affiché|Luego escribe el código que muestra|Gib dann den angezeigten Code ein|Depois digite o código exibido
+Authenticator app|Application d'authentification|Aplicación de autenticación|Authenticator-App|App autenticador
+You'll scan a QR code, then save ten backup codes. Your other devices are signed out.|Vous scannerez un QR code, puis enregistrerez dix codes de secours. Vos autres appareils seront déconnectés.|Escanearás un código QR y guardarás diez códigos de respaldo. Se cerrará la sesión en tus otros dispositivos.|Du scannst einen QR-Code und speicherst dann zehn Backup-Codes. Deine anderen Geräte werden abgemeldet.|Você vai escanear um QR code e salvar dez códigos de backup. Seus outros dispositivos vão sair.
+New codes|Nouveaux codes|Códigos nuevos|Neue Codes|Novos códigos
+New codes replace the ones you saved before.|Les nouveaux codes remplacent ceux que vous aviez enregistrés.|Los códigos nuevos sustituyen a los que guardaste.|Neue Codes ersetzen die, die du gespeichert hast.|Os novos códigos substituem os que você salvou.
+A second step, so a stolen password isn't enough.|Une deuxième étape, pour qu'un mot de passe volé ne suffise pas.|Un segundo paso, para que no baste con robar la contraseña.|Ein zweiter Schritt, damit ein gestohlenes Passwort nicht reicht.|Uma segunda etapa, para que uma senha roubada não baste.
+Delete…|Supprimer…|Eliminar…|Löschen…|Excluir…
+Two-factor was turned on on your {app} account.|La double authentification a été activée sur votre compte {app}.|Se activó la verificación en dos pasos en tu cuenta de {app}.|Die Zwei-Faktor-Anmeldung wurde eingeschaltet in deinem {app}-Konto.|A verificação em duas etapas foi ativada na sua conta {app}.
+Two-factor is on on your {app} account|Double authentification activée sur votre compte {app}|Verificación en dos pasos activada en tu cuenta de {app}|Zwei-Faktor-Anmeldung an in deinem {app}-Konto|Verificação em duas etapas ativada na sua conta {app}
+Two-factor was turned off on your {app} account.|La double authentification a été désactivée sur votre compte {app}.|Se desactivó la verificación en dos pasos en tu cuenta de {app}.|Die Zwei-Faktor-Anmeldung wurde ausgeschaltet in deinem {app}-Konto.|A verificação em duas etapas foi desativada na sua conta {app}.
+Two-factor is off on your {app} account|Double authentification désactivée sur votre compte {app}|Verificación en dos pasos desactivada en tu cuenta de {app}|Zwei-Faktor-Anmeldung aus in deinem {app}-Konto|Verificação em duas etapas desativada na sua conta {app}
+New passkey on your {app} account|Nouvelle clé d'accès sur votre compte {app}|Nueva clave de acceso en tu cuenta de {app}|Neuer Passkey in deinem {app}-Konto|Nova chave de acesso na sua conta {app}
+A passkey was added on your {app} account.|Une clé d'accès a été ajoutée sur votre compte {app}.|Se añadió una clave de acceso en tu cuenta de {app}.|Ein Passkey wurde hinzugefügt in deinem {app}-Konto.|Uma chave de acesso foi adicionada na sua conta {app}.
+Backup code used on your {app} account|Code de secours utilisé sur votre compte {app}|Código de respaldo usado en tu cuenta de {app}|Backup-Code verwendet in deinem {app}-Konto|Código de backup usado na sua conta {app}
+Someone signed in with a backup code on your {app} account.|Quelqu'un s'est connecté avec un code de secours sur votre compte {app}.|Alguien inició sesión con un código de respaldo en tu cuenta de {app}.|Jemand hat sich mit einem Backup-Code angemeldet in deinem {app}-Konto.|Alguém entrou com um código de backup na sua conta {app}.
+Email me a sign-in code instead|M'envoyer plutôt un code de connexion|Prefiero un código de acceso por correo|Schick mir stattdessen einen Anmeldecode|Prefiro um código de acesso por e-mail
+Browser|Navigateur|Navegador|Browser|Navegador
+Close|Fermer|Cerrar|Schließen|Fechar

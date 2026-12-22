@@ -10,6 +10,7 @@ const user = {
   username: null,
   name: "Ada Lovelace",
   imageUrl: null,
+  isGuest: false,
 };
 const page = (initial: InitialSession | null | undefined, props: UserButtonProps = {}) =>
   renderToString(

@@ -1,3 +1,4 @@
+import { isAuthDomain, serveAuthDomain } from "./auth-domain";
 import { platformError } from "./error-page";
 import { handleRealtime } from "./realtime";
 import { ResolutionNotFoundError } from "./resolution-cache";
@@ -22,6 +23,10 @@ export default {
       if (controlResponse) return controlResponse;
       const realtimeResponse = await handleRealtime(request, env);
       if (realtimeResponse) return realtimeResponse;
+      if (isAuthDomain(request)) {
+        const signIn = await serveAuthDomain(request, env);
+        if (signIn) return signIn;
+      }
       const served = await serveDeployment(request, env, context);
       if (served.analyticsEnabled) {
         recordRequest(
@@ -36,6 +41,10 @@ export default {
       return served.response;
     } catch (error: unknown) {
       const notFound = error instanceof ResolutionNotFoundError;
+      if (notFound && !request.bodyUsed) {
+        const signIn = await serveAuthDomain(request, env).catch(() => null);
+        if (signIn) return signIn;
+      }
       if (!notFound) console.error("deployment resolution failed", error);
       const response = platformError(
         request,

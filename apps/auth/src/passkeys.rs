@@ -38,9 +38,9 @@ pub struct Started {
 }
 
 fn webauthn(state: &State, app: &App) -> anyhow::Result<Webauthn> {
-    let origin = Url::parse(&state.config.app_origin(&app.slug))?;
-    let host = format!("{}.{}", app.slug, state.config.base_domain);
-    Ok(WebauthnBuilder::new(&host, &origin)?
+    let origin = Url::parse(&app.origin(&state.config))?;
+    let host = origin.host_str().context("app address")?;
+    Ok(WebauthnBuilder::new(host, &origin)?
         .rp_name(app.display_name())
         .build()?)
 }

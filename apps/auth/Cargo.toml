@@ -24,6 +24,7 @@ p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 sha1 = "0.10"

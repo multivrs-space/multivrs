@@ -5,7 +5,7 @@ mod support;
 
 use multivrs_auth::second_factor::{STEP_SECONDS, code_at};
 use serde_json::{Value, json};
-use support::{Harness, REDIRECT, TestApp, default_settings};
+use support::{Harness, REDIRECT, TestApp, decode_base32, default_settings};
 
 const PASSWORD: &str = "tangerine-orbit-42";
 
@@ -221,23 +221,6 @@ async fn two_factor_is_asked_for_in_the_apps_own_form() {
     assert_eq!(again.1["error"]["code"], json!("expired"));
 }
 
-fn decode_base32(text: &str) -> Vec<u8> {
-    let (mut bits, mut held, mut out) = (0u32, 0, Vec::new());
-    for c in text.bytes() {
-        let value = match c {
-            b'A'..=b'Z' => c - b'A',
-            _ => c - b'2' + 26,
-        };
-        bits = (bits << 5) | u32::from(value);
-        held += 5;
-        if held >= 8 {
-            held -= 8;
-            out.push((bits >> held) as u8);
-        }
-    }
-    out
-}
-
 #[tokio::test]
 async fn only_the_app_itself_may_use_its_sign_in_api() {
     let h = Harness::start().await;
@@ -316,14 +299,15 @@ async fn a_google_button_in_the_app_goes_straight_to_google() {
     assert_eq!(back.query("state").as_deref(), Some("st-9"));
 
     // What goes wrong is told to the app, not shown on a page of ours.
-    h.fake.set_next(
-        "google",
-        json!({ "sub": "u-2", "email": email("sam"), "email_verified": false }),
-    );
+    sqlx::query("UPDATE users SET banned = true WHERE app_id = $1")
+        .bind(&app.id)
+        .execute(&h.db)
+        .await
+        .unwrap();
     let back = h.browser(&app).get(&start).await;
     assert!(back.url.starts_with(REDIRECT), "{}", back.url);
     assert_eq!(back.query("error").as_deref(), Some("access_denied"));
     let why = back.query("error_description").unwrap();
-    assert!(why.contains("no verified email"), "{why}");
+    assert!(why.contains("can't sign in"), "{why}");
     assert_eq!(back.query("state").as_deref(), Some("st-9"));
 }

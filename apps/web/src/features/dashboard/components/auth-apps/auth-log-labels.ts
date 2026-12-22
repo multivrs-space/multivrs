@@ -1,12 +1,10 @@
-import { AUTH_PROVIDER_LABEL } from "@/features/dashboard/components/auth-apps/AuthProviderMark";
-import type {
-  AuthLogEntry,
-  AuthProvider,
-} from "@/features/dashboard/types/auth-app.types";
+import { authProviderName } from "@/features/dashboard/components/auth-apps/AuthProviderMark";
+import type { AuthLogEntry } from "@/features/dashboard/types/auth-app.types";
 
 const LABELS: Record<string, string> = {
   "app.created": "App created",
   "app.updated": "App details changed",
+  "domain.changed": "Sign-in domain changed",
   "email.changed": "Email changed",
   "email.verified": "Email verified",
   "identity.linked": "Sign-in method connected",
@@ -21,12 +19,15 @@ const LABELS: Record<string, string> = {
   "password.reset": "Password reset",
   "provider.removed": "Provider credentials removed",
   "provider.saved": "Provider credentials saved",
+  "sender.removed": "Mail server removed",
+  "sender.saved": "Mail server saved",
   "session.created": "Signed in",
   "session.revoked": "Signed out",
   "session.revoked_all": "Signed out everywhere",
   "settings.copied": "Settings copied from the other environment",
   "settings.updated": "Settings changed",
   "sign_in.failed": "Sign-in failed",
+  "sign_in_token.made": "Sign-in link made",
   "signing_key.rotated": "Signing key rotated",
   "token.issued": "Sent back to your app",
   "two_factor.new_codes": "New backup codes made",
@@ -36,21 +37,33 @@ const LABELS: Record<string, string> = {
   "user.banned": "User banned",
   "user.created": "Signed up",
   "user.deleted": "User deleted",
+  "user.guest_became": "A guest made an account",
   "user.unbanned": "User unbanned",
   "username.changed": "Username changed",
   "waitlist.joined": "Joined the waitlist",
+  "webhook.added": "Webhook added",
+  "webhook.removed": "Webhook removed",
+  "webhook.secret_replaced": "Webhook secret replaced",
+  "webhook.secret_shown": "Webhook secret viewed",
+  "webhook.updated": "Webhook changed",
 };
 
 const SETTING_LABELS: Record<string, string> = {
   allowed_redirect_urls: "redirect URLs",
+  bot_protection: "bot protection",
   branding: "branding",
+  claims: "token claims",
   email_link_same_browser: "email links",
+  emails: "emails",
+  legal: "terms and privacy",
   methods: "sign-in methods",
   password: "password rules",
   require_email_verification: "email verification",
   restrictions: "who can join",
   session: "session length",
+  token_templates: "tokens for other services",
   two_factor: "two-factor",
+  wording: "wording",
 };
 
 export function authLogLabel(action: string): string {
@@ -74,8 +87,10 @@ export function authMethodLabel(method: string): string {
   if (method === "email_link") return "Email link";
   if (method === "email_verification") return "Verified email";
   if (method === "passkey") return "Passkey";
+  if (method === "guest") return "Guest";
+  if (method === "sign_in_token") return "Sign-in link";
   if (method === "two_factor") return "Second step";
-  return AUTH_PROVIDER_LABEL[method as AuthProvider] ?? method;
+  return authProviderName(method);
 }
 
 /** The part worth reading from an entry's data, in words. */
@@ -89,6 +104,8 @@ export function authLogDetail({ data }: AuthLogEntry): string | null {
     parts.push(`was ${data.from}`);
   }
   if (typeof data.name === "string") parts.push(data.name);
+  if (typeof data.domain === "string") parts.push(data.domain);
+  if (typeof data.url === "string") parts.push(data.url);
   if (typeof data.hint === "string") parts.push(`ending ${data.hint}`);
   if (Array.isArray(data.changed)) {
     parts.push(

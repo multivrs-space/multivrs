@@ -3,6 +3,7 @@
 import {
   type CSSProperties,
   type FormEvent,
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -11,8 +12,9 @@ import {
   useState,
 } from "react";
 import { useMultivrs, useSessionState } from "./provider";
-import type { FlowResult, FlowStep, FormOptions, Provider } from "./session";
+import type { FlowResult, FlowStep, FormOptions, ProviderButton } from "./session";
 import { FORM_CSS } from "./sign-in-styles";
+import { useWords, withParts } from "./words";
 
 interface FormProps {
   /**
@@ -38,7 +40,7 @@ export interface SignUpProps extends FormProps {
 
 /**
  * The sign-in form, on a page of yours. It offers what's turned on in your
- * Auth app: password, emailed codes, Google, GitHub, two-factor and
+ * Auth app: password, emailed codes, Google and other providers, two-factor and
  * forgotten passwords.
  *
  * It starts with the name, logo and colour from your dashboard. Change any of
@@ -60,13 +62,12 @@ type Mode = "sign-in" | "sign-up";
 type Screen =
   | { at: "start"; byCode?: boolean }
   | { at: "code"; email: string; verifies: boolean }
+  | { at: "terms"; step: string }
   | { at: "second"; step: string; backup: boolean }
   | { at: "set-up" }
   | { at: "forgot" }
   | { at: "reset"; email: string }
   | { at: "waiting" };
-
-const PROVIDERS: Record<Provider, string> = { google: "Google", github: "GitHub" };
 
 /** Only a path on this site, so a link can't send people elsewhere afterwards. */
 export function landing(redirectTo: string | undefined, search: string): string {
@@ -90,8 +91,9 @@ function Form({
   style,
 }: FormProps & { start: Mode; otherUrl?: string }) {
   const { source } = useMultivrs();
-  const { isLoaded, isSignedIn } = useSessionState();
+  const { isLoaded, isSignedIn, isGuest } = useSessionState();
   const [options, setOptions] = useState<FormOptions | null>(null);
+  const t = useWords(options?.phrases);
   const [unavailable, setUnavailable] = useState(false);
   const [mode, setMode] = useState<Mode>(start);
   const [screen, setScreen] = useState<Screen>({ at: "start" });
@@ -133,10 +135,13 @@ function Form({
   // Signed in already, so there's nothing to do here. Not when this is the
   // page they'd land on, or it would load over and over.
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
+    // A guest is here for an account, and some people for one more.
+    if (!isLoaded || !isSignedIn || isGuest) return;
+    const query = new URLSearchParams(window.location.search);
+    if (query.has("add_account") || query.has("fresh")) return;
     const to = new URL(landing(redirectTo, window.location.search), window.location.href);
     if (to.pathname !== window.location.pathname) leave();
-  }, [isLoaded, isSignedIn, leave, redirectTo]);
+  }, [isLoaded, isSignedIn, isGuest, leave, redirectTo]);
 
   function go(next: Screen) {
     setScreen(next);
@@ -158,7 +163,7 @@ function Form({
       setError(
         code && problem instanceof Error
           ? problem.message
-          : "Couldn't reach the server. Check your connection and try again.",
+          : t("Couldn't reach the server. Check your connection and try again."),
       );
     } finally {
       setBusy(null);
@@ -171,6 +176,7 @@ function Form({
       if (result.status === "signed_in") return leave();
       if (result.status === "second_factor")
         return go({ at: "second", step: result.step ?? "", backup: false });
+      if (result.status === "accept_terms") return go({ at: "terms", step: result.step ?? "" });
       if (result.status === "set_up_second_factor") return go({ at: "set-up" });
       if (result.status === "waiting") return go({ at: "waiting" });
       if (result.email) setEmail(result.email);
@@ -207,27 +213,32 @@ function Form({
       {body}
       {ready && (ready.badge || ready.development) && (
         <div className="mv-form-foot">
-          {ready.development && <span className="mv-form-dev">Development</span>}
-          {ready.badge && <span>Secured by Multivrs</span>}
+          {ready.development && <span className="mv-form-dev">{t("Development")}</span>}
+          {ready.badge && <span>{t("Secured by Multivrs")}</span>}
         </div>
       )}
     </div>
   );
 
   const signingUp = mode === "sign-up";
-  const app = ready ? ` to ${ready.name}` : "";
-  const heading = title ?? (signingUp ? "Create your account" : `Sign in${app}`);
+  const heading =
+    title ??
+    (signingUp
+      ? t("Create your account")
+      : ready
+        ? t("Sign in to {app}", { app: ready.name })
+        : t("Sign in"));
 
   if (unavailable) {
     return shell(
-      title ?? "Sign in",
+      title ?? t("Sign in"),
       null,
       <>
         <p className="mv-form-error" role="alert">
-          Sign-in isn't working right now. Try again in a moment.
+          {t("Sign-in isn't working right now. Try again in a moment.")}
         </p>
         <button className="mv-form-main" onClick={load} type="button">
-          Try again
+          {t("Try again")}
         </button>
       </>,
     );
@@ -244,19 +255,35 @@ function Form({
     );
   }
 
+  const documents = [
+    ready.termsUrl && { label: t("Terms"), url: ready.termsUrl },
+    ready.privacyUrl && { label: t("Privacy Policy"), url: ready.privacyUrl },
+  ].filter((one) => !!one);
+  const legal = (english: string) =>
+    withParts(t(english, { app: ready.name }), {
+      documents: documents.map(({ label, url }, at) => (
+        <Fragment key={url}>
+          {at > 0 && ` ${t("and")} `}
+          <a href={url} rel="noopener" target="_blank">
+            {label}
+          </a>
+        </Fragment>
+      )),
+    });
+
   const back = (
     <button className="mv-form-link" onClick={() => go({ at: "start" })} type="button">
-      {signingUp ? "Back to sign up" : "Back to sign in"}
+      {signingUp ? t("Back to sign up") : t("Back to sign in")}
     </button>
   );
 
   if (screen.at === "code") {
     const again = screen.verifies ? "email/resend" : "code";
     return shell(
-      "Check your email",
-      <>
-        Enter the 6-digit code we sent to <strong>{screen.email}</strong>.
-      </>,
+      t("Check your email"),
+      withParts(t("Enter the 6-digit code we sent to {email}."), {
+        email: <strong>{screen.email}</strong>,
+      }),
       <Fields
         links={
           <>
@@ -266,19 +293,19 @@ function Form({
               onClick={() =>
                 run(again, async () => {
                   await source.form.step(again, { email: screen.email });
-                  setNote("If a code was due, a new one is on its way.");
+                  setNote(t("If a code was due, a new one is on its way."));
                 })
               }
               type="button"
             >
-              Send a new code
+              {t("Send a new code")}
             </button>
             {back}
           </>
         }
         busy={busy === "code/verify" || busy === "email/verify"}
         key={`code ${screen.email}`}
-        label="Continue"
+        label={t("Continue")}
         onSend={(form) =>
           send(
             screen.verifies ? "email/verify" : "code/verify",
@@ -292,13 +319,30 @@ function Form({
     );
   }
 
+  if (screen.at === "terms") {
+    const { step } = screen;
+    return shell(
+      t("One more thing"),
+      legal("To use {app}, agree to the {documents}."),
+      <Fields
+        busy={busy === "terms"}
+        key="terms"
+        label={t("Agree and continue")}
+        links={back}
+        onSend={() => send("terms", { step }, () => screen)}
+      >
+        {null}
+      </Fields>,
+    );
+  }
+
   if (screen.at === "second") {
     const { step, backup } = screen;
     return shell(
-      "Two-factor sign-in",
+      t("Two-factor sign-in"),
       backup
-        ? "Enter one of the backup codes you saved. Each works once."
-        : "Enter the 6-digit code from your authenticator app.",
+        ? t("Enter one of the backup codes you saved. Each works once.")
+        : t("Enter the 6-digit code from your authenticator app."),
       <Fields
         links={
           <>
@@ -307,18 +351,18 @@ function Form({
               onClick={() => go({ at: "second", step, backup: !backup })}
               type="button"
             >
-              {backup ? "Use your authenticator app" : "Use a backup code"}
+              {backup ? t("Use your authenticator app") : t("Use a backup code")}
             </button>
             {back}
           </>
         }
         busy={busy === "second-factor"}
         key={backup ? "backup" : "app"}
-        label="Continue"
+        label={t("Continue")}
         onSend={(form) => send("second-factor", { step, backup, code: form.code }, () => screen)}
       >
         {backup ? (
-          <Field autoComplete="off" autoFocus label="Backup code" name="code" required />
+          <Field autoComplete="off" autoFocus label={t("Backup code")} name="code" required />
         ) : (
           <Code />
         )}
@@ -328,8 +372,11 @@ function Form({
 
   if (screen.at === "set-up") {
     return shell(
-      "Set up two-factor",
-      `${ready.name} asks everyone for a second step when they sign in. You'll sign in once more to set yours up.`,
+      t("Set up two-factor"),
+      t(
+        "{app} asks everyone for a second step when they sign in. You'll sign in once more to set yours up.",
+        { app: ready.name },
+      ),
       <button
         className="mv-form-main"
         disabled={busy !== null}
@@ -338,20 +385,20 @@ function Form({
         }
         type="button"
       >
-        Set it up
+        {t("Set it up")}
       </button>,
     );
   }
 
   if (screen.at === "forgot") {
     return shell(
-      "Reset your password",
-      "We'll email you a code to choose a new one.",
+      t("Reset your password"),
+      t("We'll email you a code to choose a new one."),
       <Fields
         links={back}
         busy={busy === "forgot"}
         key="forgot"
-        label="Send code"
+        label={t("Send code")}
         onSend={(form) =>
           send("forgot", { email: form.email }, (r) => ({
             at: "reset",
@@ -363,7 +410,7 @@ function Form({
           autoComplete="email"
           autoFocus
           defaultValue={email}
-          label="Email"
+          label={t("Email")}
           name="email"
           required
           type="email"
@@ -374,15 +421,15 @@ function Form({
 
   if (screen.at === "reset") {
     return shell(
-      "Choose a new password",
-      <>
-        If <strong>{screen.email}</strong> has an account, a code is on its way there.
-      </>,
+      t("Choose a new password"),
+      withParts(t("If {email} has an account, a code is on its way there."), {
+        email: <strong>{screen.email}</strong>,
+      }),
       <Fields
         links={back}
         busy={busy === "reset"}
         key="reset"
-        label="Save and sign in"
+        label={t("Save and sign in")}
         onSend={(form) =>
           send(
             "reset",
@@ -392,25 +439,29 @@ function Form({
         }
       >
         <Code />
-        <Password isNew min={ready.minPasswordLength} label="New password" />
+        <Password isNew min={ready.minPasswordLength} label={t("New password")} />
       </Fields>,
     );
   }
 
   if (screen.at === "waiting") {
     return shell(
-      "You're on the list",
-      "We'll email you when it's your turn. If you already have an account, check your inbox.",
+      t("You're on the list"),
+      t("We'll email you when it's your turn. If you already have an account, check your inbox."),
       null,
     );
   }
 
   // ------------------------------------------------------------ the first screen
 
-  const other = signingUp ? "Sign in" : ready.waitlist ? "Join the waitlist" : "Create an account";
+  const other = signingUp
+    ? t("Sign in")
+    : ready.waitlist
+      ? t("Join the waitlist")
+      : t("Create an account");
   const swap = (
     <p className="mv-form-swap">
-      {signingUp ? "Already have an account?" : `New to ${ready.name}?`}{" "}
+      {signingUp ? t("Already have an account?") : t("New to {app}?", { app: ready.name })}{" "}
       {otherUrl ? (
         <a className="mv-form-link" href={otherHref}>
           {other}
@@ -432,19 +483,19 @@ function Form({
 
   if (signingUp && ready.waitlist) {
     return shell(
-      title ?? `Join the ${ready.name} waitlist`,
-      "Leave your email and we'll let you know when you can sign up.",
+      title ?? t("Join the {app} waitlist", { app: ready.name }),
+      t("Leave your email and we'll let you know when you can sign up."),
       <>
         <Fields
           busy={busy === "waitlist"}
           key="waitlist"
-          label="Join the waitlist"
+          label={t("Join the waitlist")}
           onSend={(form) => send("waitlist", { email: form.email }, () => ({ at: "waiting" }))}
         >
           <Field
             autoComplete="email"
             defaultValue={email}
-            label="Email"
+            label={t("Email")}
             name="email"
             required
             type="email"
@@ -462,32 +513,32 @@ function Form({
     heading,
     null,
     <>
-      {ready.providers.length > 0 && (
+      {ready.providerButtons.length > 0 && (
         <div className="mv-form-providers">
-          {ready.providers.map((provider) => (
+          {ready.providerButtons.map((provider) => (
             <button
               className="mv-form-provider"
               disabled={busy !== null}
-              key={provider}
+              key={provider.id}
               onClick={() =>
-                run(provider, () =>
-                  source.form.provider(provider, landing(redirectTo, window.location.search)),
+                run(provider.id, () =>
+                  source.form.provider(provider.id, landing(redirectTo, window.location.search)),
                 )
               }
               type="button"
             >
               <Mark provider={provider} />
-              Continue with {PROVIDERS[provider]}
+              {t("Continue with {provider}", { provider: provider.label })}
             </button>
           ))}
         </div>
       )}
-      {ready.providers.length > 0 && typed && <div className="mv-form-or">or</div>}
+      {ready.providerButtons.length > 0 && typed && <div className="mv-form-or">{t("or")}</div>}
       {typed && (
         <Fields
           busy={busy === "password" || busy === "code" || busy === "sign-up"}
           key={`${mode} ${byCode}`}
-          label={byCode ? "Email me a code" : signingUp ? "Create account" : "Sign in"}
+          label={t(byCode ? "Email me a code" : signingUp ? "Create account" : "Sign in")}
           onSend={(form) => {
             const who = String(form.email ?? "");
             setEmail(who);
@@ -503,18 +554,20 @@ function Form({
               verifies: true,
             });
             return signingUp
-              ? send("sign-up", form, verify)
+              ? send("sign-up", { ...form, accepts_terms: !!form.accepts_terms }, verify)
               : send("password", { identifier: who, password: form.password }, verify);
           }}
         >
-          {signingUp && !byCode && <Field autoComplete="name" label="Name" name="name" optional />}
+          {signingUp && !byCode && (
+            <Field autoComplete="name" label={t("Name")} name="name" optional />
+          )}
           {signingUp && !byCode && ready.username && (
-            <Field autoComplete="username" label="Username" name="username" required />
+            <Field autoComplete="username" label={t("Username")} name="username" required />
           )}
           <Field
             autoComplete={signingUp ? "email" : "username"}
             defaultValue={email}
-            label={usernames ? "Email or username" : "Email"}
+            label={usernames ? t("Email or username") : t("Email")}
             name="email"
             required
             type={usernames ? "text" : "email"}
@@ -532,14 +585,20 @@ function Form({
                     }}
                     type="button"
                   >
-                    Forgot password?
+                    {t("Forgot password?")}
                   </button>
                 )
               }
               isNew={signingUp}
-              label="Password"
+              label={t("Password")}
               min={ready.minPasswordLength}
             />
+          )}
+          {signingUp && !byCode && ready.termsRequired && (
+            <label className="mv-form-check">
+              <input name="accepts_terms" required type="checkbox" value="1" />
+              <span>{legal("I agree to the {documents}")}</span>
+            </label>
           )}
         </Fields>
       )}
@@ -549,17 +608,30 @@ function Form({
           onClick={() => go({ at: "start", byCode: !byCode })}
           type="button"
         >
-          {byCode ? "Use a password instead" : "Email me a code instead"}
+          {byCode ? t("Use a password instead") : t("Email me a code instead")}
+        </button>
+      )}
+      {ready.guest && !isGuest && (
+        <button
+          className="mv-form-link mv-form-center"
+          disabled={busy !== null}
+          onClick={() => void send("guest", {}, () => screen)}
+          type="button"
+        >
+          {t("Continue as a guest")}
         </button>
       )}
       {swap}
+      {documents.length > 0 && !(signingUp && !byCode && ready.termsRequired) && (
+        <p className="mv-form-legal">{legal("By continuing, you agree to the {documents}.")}</p>
+      )}
     </>,
   );
 }
 
 // ---------------------------------------------------------------- parts
 
-function Fields({
+export function Fields({
   children,
   label,
   busy,
@@ -573,6 +645,7 @@ function Fields({
   busy: boolean;
   onSend(values: Record<string, unknown>): Promise<void>;
 }) {
+  const t = useWords();
   return (
     <form
       className="mv-form-fields"
@@ -585,7 +658,7 @@ function Fields({
     >
       {children}
       <button className="mv-form-main" disabled={busy} type="submit">
-        {busy ? "One moment…" : label}
+        {busy ? t("One moment…") : label}
       </button>
       {links && <div className="mv-form-links">{links}</div>}
     </form>
@@ -612,8 +685,9 @@ type FieldProps = {
   | "type"
 >;
 
-function Field({ label, aside, hint, optional, autoFocus, ...input }: FieldProps) {
+export function Field({ label, aside, hint, optional, autoFocus, ...input }: FieldProps) {
   const id = useId();
+  const t = useWords();
   const box = useRef<HTMLInputElement>(null);
   // A new step replaces the field they were in, so carry the focus over.
   useEffect(() => {
@@ -623,7 +697,7 @@ function Field({ label, aside, hint, optional, autoFocus, ...input }: FieldProps
     <div className="mv-form-field">
       <div className="mv-form-label">
         <label htmlFor={id}>{label}</label>
-        {optional && <span className="mv-form-hint">Optional</span>}
+        {optional && <span className="mv-form-hint">{t("Optional")}</span>}
         {aside}
       </div>
       <input
@@ -645,49 +719,62 @@ function Field({ label, aside, hint, optional, autoFocus, ...input }: FieldProps
   );
 }
 
-function Password({
+export function Password({
   label,
-  min,
+  min = 8,
   isNew,
   aside,
+  name = "password",
 }: {
   label: string;
-  min: number;
+  name?: string;
+  min?: number;
   isNew?: boolean;
   aside?: ReactNode;
 }) {
+  const t = useWords();
   return (
     <Field
       aside={aside}
       autoComplete={isNew ? "new-password" : "current-password"}
-      hint={isNew ? `At least ${min} characters.` : undefined}
+      hint={isNew ? t("At least {count} characters.", { count: min }) : undefined}
       label={label}
       minLength={isNew ? min : undefined}
-      name="password"
+      name={name}
       required
       type="password"
     />
   );
 }
 
-function Code() {
+export function Code() {
+  const t = useWords();
   return (
     <Field
       autoComplete="one-time-code"
       autoFocus
       inputMode="numeric"
-      label="Code"
+      label={t("Code")}
       maxLength={7}
       name="code"
       pattern="[0-9 ]*"
       required
-      title="6 digits"
+      title={t("6 digits")}
     />
   );
 }
 
-function Mark({ provider }: { provider: Provider }) {
-  return provider === "google" ? (
+export function Mark({ provider: { id, icon, iconUrl } }: { provider: ProviderButton }) {
+  if (icon) {
+    return (
+      <svg aria-hidden="true" height="18" viewBox={icon.box} width="18">
+        <path d={icon.path} fill={icon.color ?? "currentColor"} />
+      </svg>
+    );
+  }
+  if (iconUrl) return <img alt="" height="18" src={iconUrl} width="18" />;
+  if (id !== "google" && id !== "github") return null;
+  return id === "google" ? (
     <svg aria-hidden="true" height="18" viewBox="0 0 24 24" width="18">
       <path
         d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1Z"

@@ -5,6 +5,7 @@ export type AuthErrorCode =
   | "invalid_grant"
   | "invalid_client"
   | "invalid_state"
+  | "invalid_webhook"
   | "unauthorized"
   | "not_found"
   | "request_failed"

@@ -12,9 +12,11 @@
 // Set MULTIVRS_AUTH_COOKIE_DOMAIN=example.com on every site to share one login
 // between example.com and its subdomains.
 
+import { ADDING, handleAccounts, type Kept, keptAfterSignIn, readKept } from "./accounts";
 import { Auth, type AuthConfig, type Tokens, type User } from "./client";
 import { AuthError } from "./errors";
 import {
+  guestTokenFor,
   handleFlow,
   NOTICE,
   ownPages,
@@ -40,8 +42,9 @@ import {
   stale,
   THIRTY_DAYS,
 } from "./shared";
+import { ASKED, handleShare, linkedSites, type SitesOptions, shouldAsk } from "./sites";
 
-export interface WebAuthOptions extends Partial<AuthConfig>, SignInPages {
+export interface WebAuthOptions extends Partial<AuthConfig>, SignInPages, SitesOptions {
   /** Where the sign-in routes live. Default `/api/auth`. */
   basePath?: string;
   /** Paths that need a signed-in user: prefixes, or a function. */
@@ -171,6 +174,11 @@ export function createWebAuth(options: WebAuthOptions = {}) {
     pages ??= ownPages(options);
     return pages;
   };
+  let linked: ReturnType<typeof linkedSites> | undefined;
+  const getSites = () => {
+    linked ??= linkedSites(options);
+    return linked;
+  };
   // Signing in never needs signing in, however wide `protect` is.
   const isProtected = (pathname: string) =>
     pathname !== getPages().signIn && pathname !== getPages().signUp && guarded(pathname);
@@ -194,7 +202,7 @@ export function createWebAuth(options: WebAuthOptions = {}) {
   // A cookie only goes away when it is deleted with the domain it was set with.
   const clearingChanges = (request: Request): CookieChange[] => {
     const scope = scopeOf(request);
-    return [scope.access, scope.refresh].map((name) => ({
+    return [scope.access, scope.refresh, scope.others].map((name) => ({
       name,
       value: "",
       settings: { maxAge: 0, domain: scope.domain },
@@ -205,12 +213,40 @@ export function createWebAuth(options: WebAuthOptions = {}) {
   const tokenCookies = (request: Request, tokens: Tokens) =>
     serialize(tokenChanges(request, tokens));
   const clearingCookies = (request: Request) => serialize(clearingChanges(request));
+  /** What this browser holds now. */
+  const held = (request: Request) => {
+    const scope = scopeOf(request);
+    const cookies = readCookies(request);
+    return {
+      access: cookies.get(scope.access),
+      refresh: cookies.get(scope.refresh),
+      kept: readKept(cookies.get(scope.others)),
+      adding: cookies.has(ADDING),
+    };
+  };
+  const keptCookie = (request: Request, kept: Kept[]) => {
+    const scope = scopeOf(request);
+    const age = kept.length ? THIRTY_DAYS : 0;
+    const settings = { ...cookieOptions(isSecure(request), age), domain: scope.domain };
+    return serializeCookie(scope.others, kept.length ? JSON.stringify(kept) : "", settings);
+  };
+  /** Someone has signed in, perhaps to one more account. */
+  const signedInCookies = async (request: Request, tokens: Tokens): Promise<string[]> => {
+    const before = held(request);
+    const cookies = tokenCookies(request, tokens);
+    if (!before.adding && !before.kept.length) return cookies;
+    cookies.push(keptCookie(request, await keptAfterSignIn(getClient(), tokens, before)));
+    if (before.adding) cookies.push(serializeCookie(ADDING, "", { maxAge: 0, path: basePath }));
+    return cookies;
+  };
   const clearPending = () => serializeCookie(PENDING, "", { maxAge: 0, path: basePath });
 
   /** The address of the sign-in page, coming back to `returnTo` afterwards. */
   function signInUrl(request: Request, returnTo?: string): string {
     const own = getPages().signIn;
-    if (own) return pageUrl(own, originOf(request), returnTo && safePath(returnTo));
+    // Another site asks the main one first, on the way there.
+    if (own && !getSites().main)
+      return pageUrl(own, originOf(request), returnTo && safePath(returnTo));
     const url = new URL(`${basePath}/sign-in`, originOf(request));
     if (returnTo) url.searchParams.set("return_to", safePath(returnTo));
     return url.toString();
@@ -231,11 +267,21 @@ export function createWebAuth(options: WebAuthOptions = {}) {
 
     if (action === "flow" && ["GET", "POST"].includes(request.method)) {
       const notice = readCookies(request).get(NOTICE);
-      const reply = await handleFlow(auth, request, origin, notice, body);
+      const { refresh } = held(request);
+      const reply = await handleFlow(auth, request, origin, notice, body, refresh);
       const headers = new Headers(reply.headers);
-      const cookies = reply.tokens ? tokenCookies(request, reply.tokens) : [];
+      const cookies = reply.tokens ? await signedInCookies(request, reply.tokens) : [];
       if (reply.noticeRead)
         cookies.push(serializeCookie(NOTICE, "", { maxAge: 0, path: basePath }));
+      for (const cookie of cookies) headers.append("set-cookie", cookie);
+      return new Response(reply.body, { status: reply.status, headers });
+    }
+
+    if (action === "accounts" && ["GET", "POST"].includes(request.method)) {
+      const reply = await handleAccounts(auth, request, origin, held(request));
+      const headers = new Headers(NO_STORE);
+      const cookies = reply.tokens ? tokenCookies(request, reply.tokens) : [];
+      if (reply.kept) cookies.push(keptCookie(request, reply.kept));
       for (const cookie of cookies) headers.append("set-cookie", cookie);
       return new Response(reply.body, { status: reply.status, headers });
     }
@@ -245,8 +291,10 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       // Only this site's own pages may sign people out.
       const from = request.headers.get("origin");
       if (from && from !== origin) return new Response("Forbidden", { status: 403 });
-      const refreshToken = readCookies(request).get(scopeOf(request).refresh);
-      if (refreshToken) await auth.revoke(refreshToken).catch(() => undefined);
+      // Every account signed in here: someone may be leaving a shared computer.
+      const { refresh, kept } = held(request);
+      const tokens = [refresh, ...kept.map((one) => one.token)].filter((token) => !!token);
+      await Promise.all(tokens.map((token) => auth.revoke(token as string).catch(() => undefined)));
       return redirect(
         new URL(safePath(options.afterSignOut), origin).toString(),
         clearingCookies(request),
@@ -257,17 +305,60 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       return new Response("Not found", { status: 404 });
     }
 
+    if (action === "share" || action === "shared") {
+      let renewed: string[] = [];
+      const share = await handleShare(auth, action, {
+        ...getSites(),
+        origin,
+        basePath,
+        params: url.searchParams,
+        asked: readCookies(request).get(ASKED),
+        headers: request.headers,
+        who: async () => {
+          const { state, cookies } = await session(request);
+          renewed = cookies;
+          return state;
+        },
+      });
+      if (!share) return new Response("Not found", { status: 404 });
+      const cookies = share.tokens ? await signedInCookies(request, share.tokens) : renewed;
+      if (share.cookie) {
+        const { value, maxAge } = share.cookie;
+        cookies.push(serializeCookie(ASKED, value, cookieOptions(secure, maxAge, basePath)));
+      }
+      return redirect(share.url, cookies);
+    }
+
     if (action === "sign-in" || action === "sign-up") {
+      const asked = readCookies(request).get(ASKED);
+      if (action === "sign-in" && shouldAsk(getSites().main, origin, url.searchParams, asked)) {
+        const ask = new URL(`${basePath}/share?sign_in=1`, origin);
+        ask.searchParams.set("return_to", safePath(url.searchParams.get("return_to")));
+        return redirect(ask.toString());
+      }
       const returnTo = safePath(url.searchParams.get("return_to"));
       const provider = providerOf(url.searchParams);
       const own = action === "sign-up" ? getPages().signUp : getPages().signIn;
+      const { access, refresh, adding: already } = held(request);
+      const adding = url.searchParams.has("add");
+      const fresh = url.searchParams.has("fresh");
+      const mark = adding
+        ? [serializeCookie(ADDING, "1", cookieOptions(secure, 600, basePath))]
+        : [];
       if (own && !provider && !wantsHosted(url.searchParams))
-        return redirect(pageUrl(own, origin, returnTo));
+        return redirect(
+          pageUrl(own, origin, returnTo, adding ? "add_account" : fresh ? "fresh" : undefined),
+          mark,
+        );
       const redirectUri = options.redirectUri ?? `${origin}${basePath}/callback`;
       const started = await auth.signIn({
         redirectUri,
         signUp: action === "sign-up",
         provider,
+        // One more account, or proof it's them: not the sign-in Auth remembers.
+        forceLogin: adding || fresh || (already && !provider),
+        guestToken: await guestTokenFor(auth, access, refresh),
+        language: url.searchParams.get("language") ?? undefined,
         state: url.searchParams.has("again") ? `${AGAIN}${crypto.randomUUID()}` : undefined,
       });
       const pending = JSON.stringify({
@@ -279,6 +370,7 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       });
       return redirect(started.url, [
         serializeCookie(PENDING, pending, cookieOptions(secure, 600, basePath)),
+        ...mark,
       ]);
     }
 
@@ -309,7 +401,7 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       const iss = params.get("iss");
       if (iss && iss !== auth.issuer) return fail("wrong_issuer");
       const code = params.get("code");
-      // Google or GitHub didn't work out: back to the form, to say why.
+      // The provider didn't work out: back to the form, to say why.
       if (!code && pending.from) {
         const notice = params.get("error_description") ?? "Sign-in was cancelled. Try again.";
         return redirect(pageUrl(safePath(pending.from), origin, safePath(pending.returnTo)), [
@@ -326,7 +418,7 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       }
       return redirect(new URL(safePath(pending.returnTo), origin).toString(), [
         clearPending(),
-        ...tokenCookies(request, tokens),
+        ...(await signedInCookies(request, tokens)),
       ]);
     }
 

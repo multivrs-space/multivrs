@@ -19,8 +19,22 @@ export interface DashboardAuthApp {
   project: { id: string; name: string; slug: string } | null;
 }
 
-export const AUTH_PROVIDERS = ["google", "github"] as const;
-export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
+/** A provider of the developer's own, as the Auth service stores it. */
+export interface AuthCustomProvider {
+  /** Starts with `custom_`. */
+  id: string;
+  name: string;
+  icon_url: string | null;
+  /** Where the addresses were read from, for OpenID Connect. */
+  issuer: string | null;
+  authorize_url: string;
+  token_url: string;
+  userinfo_url: string;
+  scopes: string;
+  basic_auth: boolean;
+  /** Every address it gives counts as proved. */
+  trust_email: boolean;
+}
 
 /** As the Auth service stores them, so one shape travels end to end. */
 export interface AuthAppSettings {
@@ -30,9 +44,18 @@ export interface AuthAppSettings {
     | "email_link"
     | "passkey"
     | "username"
-    | AuthProvider,
+    | "google"
+    | "github",
     boolean
-  >;
+  > & {
+    /** The other providers that are on, by id. */
+    social?: string[];
+    /** Google's own prompt, on the app's pages. */
+    google_one_tap?: boolean;
+    /** People can start without an account. */
+    guest?: boolean;
+  };
+  custom_providers?: AuthCustomProvider[];
   require_email_verification: boolean;
   /** Sign-in links open only in the browser that asked for them. */
   email_link_same_browser: boolean;
@@ -58,9 +81,78 @@ export interface AuthAppSettings {
     tagline?: string | null;
     home_url?: string | null;
     hide_badge: boolean;
+    custom_css?: string | null;
+  };
+  legal?: {
+    terms_url: string | null;
+    privacy_url: string | null;
+    required: boolean;
+  };
+  bot_protection?: boolean;
+  /** Added to every access token. */
+  claims?: Record<string, unknown>;
+  token_templates?: AuthTokenTemplate[];
+  /** The app's own words, by language and then by the English. */
+  wording?: AuthWording;
+  emails?: {
+    from_name: string | null;
+    reply_to: string | null;
+    templates: Partial<Record<AuthEmailKind, AuthEmailTemplate>>;
   };
   /** Set by billing: past the plan's emails, sign-in codes pause. */
   limits?: { sign_in_emails_paused: boolean };
+}
+
+export type AuthWording = Record<string, Record<string, string>>;
+
+/** A token for another service, such as a database that checks it. */
+export interface AuthTokenTemplate {
+  name: string;
+  audience: string;
+  seconds: number;
+  claims: Record<string, unknown>;
+}
+
+export const AUTH_EMAIL_KINDS = [
+  "sign_in",
+  "verify_email",
+  "reset_password",
+  "change_email",
+  "invitation",
+] as const;
+export type AuthEmailKind = (typeof AUTH_EMAIL_KINDS)[number];
+
+export interface AuthEmailTemplate {
+  subject: string;
+  body: string;
+}
+
+/** The app's own mail server. Its password never leaves the Auth service. */
+export interface AuthEmailSender {
+  host: string;
+  port: number;
+  username: string;
+  from_address: string;
+  /** The last time it refused an email, and why. */
+  failed_at: string | null;
+  failure: string | null;
+}
+
+/** The app's own address for its sign-in pages, and what it still needs. */
+export interface AuthDomain {
+  domain: string | null;
+  active: boolean;
+  records: {
+    type: string;
+    /** What goes in the DNS host's name field. */
+    host: string;
+    value: string;
+    done: boolean;
+  }[];
+  /** Where those records go, when we can tell, such as Cloudflare. */
+  dnsHost: string | null;
+  /** Why it isn't working yet, beyond a missing record. */
+  problem: string | null;
 }
 
 /** How the hosted sign-in pages are laid out. */
@@ -68,6 +160,14 @@ export const AUTH_LAYOUTS = ["centered", "split", "cover"] as const;
 export type AuthLayout = (typeof AUTH_LAYOUTS)[number];
 
 export interface AuthProviderSetup {
+  /** `google`, or `custom_…` for one of the developer's own. */
+  id: string;
+  label: string;
+  icon: { box: string; path: string; color: string | null } | null;
+  iconUrl: string | null;
+  /** What it asks for besides an ID and a secret, such as Apple's team ID. */
+  needs: string[];
+  options: Record<string, string>;
   /** The app's own credentials, Multivrs's development ones, or neither. */
   source: "own" | "shared" | "none";
   clientId: string | null;
@@ -81,7 +181,8 @@ export interface AuthAppDetail
   /** The other environment's id, if there is one. */
   siblingId: string | null;
   settings: AuthAppSettings;
-  providers: Record<AuthProvider, AuthProviderSetup>;
+  /** Every provider it could offer, in the order people see them. */
+  providers: AuthProviderSetup[];
   canEdit: boolean;
   /** Owners and admins only: deleting takes every user with it. */
   canDelete: boolean;
@@ -179,7 +280,8 @@ export interface AuthUserDetail {
   };
   identities: {
     id: string;
-    kind: "password" | AuthProvider;
+    /** `password`, or a provider. */
+    kind: string;
     email: string | null;
     created_at: string;
     last_used_at: string | null;
@@ -234,4 +336,28 @@ export interface CreatedAuthApp {
   development: AuthEnvironmentKeys;
   /** Production's variables were saved to the linked project. */
   savedToProject: boolean;
+}
+
+export interface AuthWebhook {
+  id: string;
+  url: string;
+  /** Empty for every event. */
+  events: string[];
+  enabled: boolean;
+  created_at: string;
+  /** Events from the last day that haven't arrived. */
+  failing: number;
+}
+
+export interface AuthWebhookDelivery {
+  id: string;
+  event: string;
+  data: Record<string, unknown>;
+  created_at: string;
+  attempts: number;
+  /** When it's tried next; null once it arrived or we gave up. */
+  next_attempt_at: string | null;
+  delivered_at: string | null;
+  last_status: number | null;
+  last_error: string | null;
 }

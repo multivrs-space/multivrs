@@ -757,6 +757,39 @@ html:not(.js) .meter {
 .panel > form + .passkey {
   margin-top: 4px;
 }
+.panel > * + .guest {
+  margin-top: 4px;
+}
+.legal {
+  margin: 16px 0 0;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+.legal a,
+.check a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--brand);
+}
 a.text-button:hover {
   text-decoration: none;
 }

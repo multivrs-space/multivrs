@@ -4,16 +4,22 @@
 //! pages there; its servers get short-lived ES256 tokens through the OAuth
 //! 2.1 code flow with PKCE, and check them against the app's public keys.
 
+pub mod account;
 pub mod activity;
 pub mod apps;
 pub mod audit;
+pub mod challenge;
+pub mod claims;
 pub mod config;
 pub mod crypto;
 pub mod email;
 pub mod error;
+pub mod google;
+pub mod guests;
 pub mod html;
 pub mod invitations;
 pub mod keys;
+pub mod outside;
 pub mod passkeys;
 pub mod providers;
 pub mod ratelimit;
@@ -25,6 +31,8 @@ pub mod steps;
 pub mod users;
 pub mod verify;
 pub mod views;
+pub mod webhooks;
+pub mod words;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -51,6 +59,9 @@ pub struct AppState {
     pub mailer: Mailer,
     pub limiter: RateLimiter,
     pub http: reqwest::Client,
+    /// For addresses customers choose.
+    pub outside: reqwest::Client,
+    pub google_keys: google::Keys,
 }
 
 pub type State = Arc<AppState>;
@@ -67,12 +78,15 @@ pub async fn build_state(config: Config) -> anyhow::Result<State> {
         .user_agent("multivrs-auth")
         .timeout(Duration::from_secs(10))
         .build()?;
+    let outside = outside::client(config.allow_local_urls)?;
     Ok(Arc::new(AppState {
         db,
         config,
         mailer,
         limiter: RateLimiter::default(),
         http,
+        outside,
+        google_keys: google::Keys::default(),
     }))
 }
 
@@ -81,22 +95,38 @@ pub fn router(state: State) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .merge(routes::hosted::router())
         .merge(routes::email_links::router())
+        .merge(routes::entry::router())
+        .merge(routes::account::router())
+        .merge(routes::social::router())
         .merge(routes::passkeys::router())
         .merge(routes::waitlist::router())
         .merge(routes::two_factor::router())
-        .merge(routes::oidc::router().layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            routes::oidc::browser_access,
-        )))
-        .merge(routes::embedded::router().layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            routes::oidc::browser_access,
-        )))
+        .merge(
+            routes::oidc::router().layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                routes::oidc::browser_access,
+            )),
+        )
+        .merge(
+            routes::embedded::router().layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                routes::oidc::browser_access,
+            )),
+        )
+        .merge(
+            routes::me::router().layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                routes::oidc::browser_access,
+            )),
+        )
         .merge(routes::server::router())
         .merge(routes::admin::router())
         .merge(routes::admin_activity::router())
         .merge(routes::admin_invitations::router())
+        .merge(routes::admin_webhooks::router())
+        .merge(routes::admin_sender::router())
         .merge(routes::assets::router())
+        .layer(axum::middleware::from_fn(words::speak))
         .layer(axum::middleware::map_response(security_headers))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -143,6 +173,8 @@ pub async fn sweep(db: &PgPool) -> sqlx::Result<()> {
     for table in [
         "oauth_states",
         "pending_sign_ins",
+        "pending_profiles",
+        "spent_proofs",
         "passkey_challenges",
         "verifications",
     ] {
@@ -152,6 +184,13 @@ pub async fn sweep(db: &PgPool) -> sqlx::Result<()> {
         .execute(db)
         .await?;
     }
+    sqlx::query(&format!(
+        "DELETE FROM webhook_deliveries WHERE created_at < now() - interval '{} days'",
+        webhooks::KEEP_DAYS
+    ))
+    .execute(db)
+    .await?;
+    guests::sweep(db).await?;
     // Long enough for a year of monthly charts and the month before. Sign-ups
     // stay: the all-time totals count them.
     sqlx::query(&format!(
@@ -174,6 +213,7 @@ pub async fn sweep(db: &PgPool) -> sqlx::Result<()> {
 pub const KEEP_ACTIVITY_DAYS: i32 = 400;
 
 pub async fn serve(state: State, listener: tokio::net::TcpListener) -> std::io::Result<()> {
+    tokio::spawn(webhooks::run(state.clone()));
     axum::serve(
         listener,
         router(state).into_make_service_with_connect_info::<SocketAddr>(),
@@ -192,6 +232,15 @@ impl FromRequestParts<State> for Client {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut Parts, state: &State) -> Result<Self, Self::Rejection> {
+        // Our own edge has already worked out who it is.
+        if let Some(ip) = from_edge(parts, state, "x-multivrs-client-ip")
+            .and_then(|ip| ip.parse::<std::net::IpAddr>().ok())
+        {
+            return Ok(Self {
+                ip: Some(ip.to_string()),
+                user_agent: user_agent(parts),
+            });
+        }
         // A proxy adds to the end of a list, so the last entry is the one it
         // saw itself; anything before that came from the visitor.
         let forwarded = state
@@ -209,13 +258,24 @@ impl FromRequestParts<State> for Client {
             .map(|info| info.0.ip().to_string());
         Ok(Self {
             ip: forwarded.or(peer),
-            user_agent: parts
-                .headers
-                .get(header::USER_AGENT)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_string),
+            user_agent: user_agent(parts),
         })
     }
+}
+
+fn user_agent(parts: &Parts) -> Option<String> {
+    let value = parts.headers.get(header::USER_AGENT)?;
+    value.to_str().ok().map(str::to_string)
+}
+
+/// What our edge says about a request it passed on. From anyone else, nothing.
+fn from_edge<'a>(parts: &'a Parts, state: &State, name: &str) -> Option<&'a str> {
+    let secret = &state.config.proxy_secret;
+    let shown = parts.headers.get("x-multivrs-proxy")?;
+    if !crypto::equal(shown.as_bytes(), secret.as_bytes()) {
+        return None;
+    }
+    parts.headers.get(name)?.to_str().ok()
 }
 
 impl Client {
@@ -231,23 +291,33 @@ impl FromRequestParts<State> for HostApp {
     type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, state: &State) -> Result<Self, Self::Rejection> {
-        let host = parts
-            .headers
-            .get(header::HOST)
-            .and_then(|value| value.to_str().ok())
+        let host = from_edge(parts, state, "x-multivrs-host")
+            .or_else(|| parts.headers.get(header::HOST)?.to_str().ok())
             .unwrap_or_default();
         let not_found = || {
             (
                 StatusCode::NOT_FOUND,
+                // For our edge, which has its own page for this.
+                [("x-multivrs-no-app", "1")],
                 html::plain_error("Not found", "There is no app at this address."),
             )
                 .into_response()
         };
-        let Some(slug) = state.config.slug_from_host(host) else {
-            return Err(not_found());
+        let slug = state.config.slug_from_host(host);
+        let found = match &slug {
+            Some(slug) => apps::by_slug(&state.db, slug).await,
+            None => {
+                let name = host.split(':').next().unwrap_or_default();
+                apps::by_domain(&state.db, &name.to_ascii_lowercase()).await
+            }
         };
-        match apps::by_slug(&state.db, &slug).await {
-            Ok(Some(app)) => Ok(Self(app.with_limits())),
+        match found {
+            Ok(Some(app)) => {
+                let mut app = app.with_limits();
+                app.on_domain = Some(slug.is_none());
+                words::choose(&app);
+                Ok(Self(app))
+            }
             Ok(None) => Err(not_found()),
             Err(error) => {
                 tracing::error!(?error, "load app");

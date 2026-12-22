@@ -13,6 +13,7 @@ import {
   SettingsCardFooter,
 } from "@/features/dashboard/components/settings/SettingsCard";
 import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
+import { AuthCustomCss } from "./AuthCustomCss";
 import { AuthLayoutPicker } from "./AuthLayoutPicker";
 import { AuthSignInPreview } from "./AuthSignInPreview";
 import { useAuthSettings } from "./auth-api";
@@ -244,6 +245,7 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
             title="“Secured by Multivrs”"
           />
         </SettingsCard>
+        <AuthCustomCss app={app} />
       </div>
       <AuthSignInPreview
         badge={!stored.hide_badge}
@@ -255,6 +257,7 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
         layout={layout}
         logoUrl={logoOk ? logo.trim() : ""}
         methods={app.settings.methods}
+        providers={app.providers}
         name={name.trim() || app.name}
         tagline={tagline.trim()}
       />

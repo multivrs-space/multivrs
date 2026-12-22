@@ -24,6 +24,8 @@ export interface ArtifactManifest {
 }
 
 export interface Env {
+  /** Shows Auth that a request for an app's own domain comes from us. */
+  AUTH_PROXY_SECRET?: string;
   ANALYTICS?: AnalyticsEngineDataset;
   ARTIFACTS: R2Bucket;
   BLOB_SIGNING_SECRET?: string;

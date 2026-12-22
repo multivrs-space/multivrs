@@ -17,6 +17,7 @@ import {
   type SessionSource,
   type SessionState,
 } from "./session";
+import type { Words } from "./words";
 
 export interface MultivrsProviderProps {
   children?: ReactNode;
@@ -44,6 +45,10 @@ export interface MultivrsProviderProps {
    * first paint already knows. `null` means nobody.
    */
   initialSession?: ServerSessionOptions["initial"];
+  /** The language for sign-in, such as `fr`. Default: your page's `lang`. */
+  language?: string;
+  /** Your own words, by the English ones: `{ "Sign in": "Log in" }`. */
+  localization?: Words;
   /** Your database's address and public key, for `useData()`. */
   data?: Omit<DataOptions, "token">;
 }
@@ -51,6 +56,7 @@ export interface MultivrsProviderProps {
 interface Multivrs {
   source: SessionSource;
   data?: Omit<DataOptions, "token">;
+  words: Words;
 }
 
 const Context = createContext<Multivrs | null>(null);
@@ -74,16 +80,37 @@ function sourceFor(props: MultivrsProviderProps): SessionSource {
 /** Wrap your app once, near the top. */
 export function MultivrsProvider(props: MultivrsProviderProps) {
   // Created once; the options are read when the app starts.
-  const [source] = useState(() =>
-    typeof window === "undefined"
-      ? new ServerSession({ basePath: props.basePath, initial: props.initialSession })
-      : sourceFor(props),
-  );
+  const [source] = useState(() => {
+    if (typeof window === "undefined")
+      return new ServerSession({ basePath: props.basePath, initial: props.initialSession });
+    const made = sourceFor(props);
+    made.language = props.language || document.documentElement.lang || "en";
+    return made;
+  });
+  const [translated, setTranslated] = useState<Words>({});
+  useEffect(() => {
+    source.language = props.language || document.documentElement.lang || "en";
+    // The words are written in English, so only another language needs any.
+    if (!source.language || /^en\b/i.test(source.language)) return setTranslated({});
+    let gone = false;
+    source.phrases().then(
+      (found) => !gone && setTranslated(found),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [source, props.language]);
   useEffect(() => {
     // A failed check leaves the state loading; getToken() asks again.
     void source.load().catch(() => undefined);
   }, [source]);
-  return <Context.Provider value={{ source, data: props.data }}>{props.children}</Context.Provider>;
+  const words = { ...translated, ...props.localization };
+  return (
+    <Context.Provider value={{ source, data: props.data, words }}>
+      {props.children}
+    </Context.Provider>
+  );
 }
 
 export function useMultivrs(): Multivrs {

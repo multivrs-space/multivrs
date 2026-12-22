@@ -10,13 +10,14 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
 use super::hosted::{
-    ASK_COOKIE, csrf, csrf_failed, csrf_ok, finish_sign_in, limited, safe_return, server_error,
-    with_jar,
+    ASK_COOKIE, csrf, csrf_failed, csrf_ok, finish_sign_in, limited, open_session, safe_return,
+    server_error, with_jar,
 };
 use crate::apps::App;
 use crate::html::q;
 use crate::ratelimit::MINUTE;
-use crate::steps::{user_for_email, verified_user};
+use crate::steps::{self, SIGN_IN_TOKEN, SignedIn, Stage, user_for_email, verified_user};
+use crate::users;
 use crate::verify::{self, Link};
 use crate::views::{self, Ctx, LinkPage};
 use crate::{Client, HostApp, State};
@@ -56,6 +57,9 @@ async fn page(
     jar: CookieJar,
     Query(params): Query<LinkParams>,
 ) -> Response {
+    if params.token.starts_with(SIGN_IN_TOKEN) {
+        return token_page(&state, &app, jar, &params.token).await;
+    }
     let link = match find(&state, &app, &jar, &params.token).await {
         Ok(link) => link,
         Err(error) => return server_error(error.into()),
@@ -102,6 +106,9 @@ async fn open(
     if limited(&state, format!("verify:ip:{}", client.key()), 30, MINUTE) {
         return fail("Too many attempts. Wait a minute and try again.");
     }
+    if form.token.starts_with(SIGN_IN_TOKEN) {
+        return use_token(&state, &app, &client, jar, &form.token).await;
+    }
     let link = match find(&state, &app, &jar, &form.token).await {
         Ok(Some(link)) if usable(&app, &link) => link,
         Ok(_) => return fail("That link has expired or was already used. Ask for a new one."),
@@ -124,6 +131,78 @@ async fn open(
     match found {
         Ok(Ok(user)) => finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await,
         Ok(Err(reason)) => fail(reason),
+        Err(error) => server_error(error),
+    }
+}
+
+/// A link the app's own server made for someone. Opening it only says who for:
+/// previews and scanners open links too.
+async fn token_page(state: &State, app: &App, jar: CookieJar, token: &str) -> Response {
+    let found = async {
+        anyhow::Ok(match steps::held(state, app, Stage::Token, token).await? {
+            Some(held) => users::by_id(&state.db, &app.id, &held.user_id).await?,
+            None => None,
+        })
+    };
+    let user = match found.await {
+        Ok(user) => user.filter(|user| !user.banned),
+        Err(error) => return server_error(error),
+    };
+    let who = user.as_ref().map(|user| {
+        user.email
+            .as_deref()
+            .or(user.username.as_deref())
+            .unwrap_or(&user.id)
+    });
+    let view = match who {
+        Some(email) => LinkPage::Ready {
+            token,
+            email,
+            verifies: false,
+            at_once: false,
+        },
+        None => LinkPage::Gone,
+    };
+    let (jar, csrf) = csrf(state, jar);
+    let ctx = Ctx {
+        app,
+        csrf: &csrf,
+        return_to: "/account",
+    };
+    with_jar(jar, views::link(&ctx, view))
+}
+
+async fn use_token(
+    state: &State,
+    app: &App,
+    client: &Client,
+    jar: CookieJar,
+    token: &str,
+) -> Response {
+    let gone = || {
+        let message = "That link has expired or was already used. Ask for a new one.";
+        Redirect::to(&format!("/sign-in?error={}", q(message))).into_response()
+    };
+    let held = match steps::spend(state, app, Stage::Token, token).await {
+        Ok(Some(held)) => held,
+        Ok(None) => return gone(),
+        Err(error) => return server_error(error.into()),
+    };
+    let user = match users::by_id(&state.db, &app.id, &held.user_id).await {
+        Ok(Some(user)) if !user.banned => user,
+        Ok(_) => return gone(),
+        Err(error) => return server_error(error.into()),
+    };
+    let signed_in = SignedIn {
+        user: &user,
+        method: "sign_in_token",
+        second: None,
+        // The app's server vouches for them.
+        two_factor: true,
+    };
+    match open_session(state, app, jar, client, signed_in).await {
+        // Checked when the link was made.
+        Ok(jar) => (jar, Redirect::to(&held.return_to)).into_response(),
         Err(error) => server_error(error),
     }
 }

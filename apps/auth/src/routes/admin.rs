@@ -10,13 +10,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::apps::{self, App, AppSettings, CreatedApp, Environment, NewApp};
+use crate::apps::{self, App, AppSettings, CreatedApp, CustomProvider, Environment, NewApp};
 use crate::error::{ApiError, ApiResult};
 use crate::providers::{self, Provider};
-use crate::{Client, State, audit, crypto, keys};
+use crate::{Client, State, audit, crypto, keys, outside};
 
 pub fn router() -> Router<State> {
     Router::new()
+        .route("/admin/words", get(words))
+        .route("/admin/apps/{id}/domain", axum::routing::put(set_domain))
         .route("/admin/apps", get(list_apps).post(create_app))
         .route(
             "/admin/apps/{id}",
@@ -130,12 +132,25 @@ async fn check_settings(
     settings
         .check()
         .map_err(|(code, message)| ApiError::BadRequest(code, message))?;
-    for provider in Provider::ALL {
-        let on = match provider {
-            Provider::Google => settings.methods.google,
-            Provider::GitHub => settings.methods.github,
-        };
-        if on && providers::source(state, app_id, environment, provider).await? == "none" {
+    // Our server calls these, so they can't point at our own network.
+    if !settings.custom_providers.iter().all(|custom| {
+        [&custom.token_url, &custom.userinfo_url]
+            .into_iter()
+            .all(|url| outside::url_ok(url, state.config.allow_local_urls))
+    }) {
+        return Err(ApiError::BadRequest(
+            "invalid_provider",
+            "Use public https addresses for the provider.".into(),
+        ));
+    }
+    let saved = match app_id {
+        Some(id) => providers::saved(state, id).await?,
+        None => Default::default(),
+    };
+    for provider in Provider::on(settings) {
+        if !saved.contains_key(provider.id())
+            && providers::shared(state, environment, &provider).is_none()
+        {
             return Err(ApiError::BadRequest(
                 "provider_not_set_up",
                 format!("Add {} credentials before turning it on.", provider.label()),
@@ -154,6 +169,8 @@ struct Owner {
 struct AppSummary {
     id: String,
     slug: String,
+    #[serde(skip)]
+    domain: Option<String>,
     name: String,
     project_id: Option<String>,
     created_at: DateTime<Utc>,
@@ -169,7 +186,7 @@ async fn list_apps(
     Query(Owner { owner }): Query<Owner>,
 ) -> ApiResult<Json<Value>> {
     let rows: Vec<AppSummary> = sqlx::query_as(
-        "SELECT a.id, a.slug, a.name, a.project_id, a.created_at, \
+        "SELECT a.id, a.slug, a.name, CASE WHEN a.domain_active THEN a.domain END AS domain, a.project_id, a.created_at, \
          (SELECT count(*) FROM users u WHERE u.app_id = a.id) AS users, \
          d.id AS development_id, \
          (SELECT count(*) FROM users u WHERE u.app_id = d.id) AS development_users \
@@ -183,7 +200,10 @@ async fn list_apps(
         .iter()
         .map(|row| {
             let mut value = json!(row);
-            value["issuer"] = json!(state.config.app_origin(&row.slug));
+            value["issuer"] = json!(match &row.domain {
+                Some(domain) => state.config.origin_at(domain),
+                None => state.config.app_origin(&row.slug),
+            });
             value
         })
         .collect();
@@ -263,7 +283,7 @@ fn address_taken(error: anyhow::Error) -> ApiError {
 fn created(state: &State, made: &CreatedApp) -> Value {
     json!({
         "app": made.app,
-        "issuer": state.config.app_origin(&made.app.slug),
+        "issuer": made.app.origin(&state.config),
         "client_id": made.app.id,
         "publishable_key": made.publishable_key,
         "secret_key": made.secret_key,
@@ -296,9 +316,10 @@ async fn free_development_slug(state: &State, slug: &str) -> ApiResult<String> {
 fn for_development(state: &State, production: &AppSettings) -> AppSettings {
     let mut settings = production.clone();
     settings.allowed_redirect_urls.clear();
-    let works = |provider| providers::shared(state, Environment::Development, provider).is_some();
-    settings.methods.google = works(Provider::Google);
-    settings.methods.github = works(Provider::GitHub);
+    for provider in Provider::all(production) {
+        let works = providers::shared(state, Environment::Development, &provider).is_some();
+        settings.methods.set(provider.id(), works);
+    }
     // An app with only Google or GitHub still needs a way in.
     if settings.clone().check().is_err() {
         settings.methods.email_code = true;
@@ -356,17 +377,20 @@ async fn copy_settings(
     settings.allowed_redirect_urls = to.settings.allowed_redirect_urls.clone();
     settings.branding.hide_badge = to.settings.branding.hide_badge;
     settings.limits = to.settings.limits.clone();
+    let saved = providers::saved(&state, &to.id).await?;
     let mut skipped = Vec::new();
-    for provider in Provider::ALL {
-        let ready =
-            providers::source(&state, Some(&to.id), to.environment, provider).await? != "none";
-        let method = match provider {
-            Provider::Google => &mut settings.methods.google,
-            Provider::GitHub => &mut settings.methods.github,
-        };
-        if *method && !ready {
-            *method = false;
-            skipped.push(provider.as_str());
+    for provider in Provider::on(&from.settings) {
+        let id = provider.id();
+        if !saved.contains_key(id) && providers::shared(&state, to.environment, &provider).is_none()
+        {
+            settings.methods.set(id, false);
+            skipped.push(id.to_string());
+        }
+    }
+    // The other side's own providers stay, with the people who use them.
+    for custom in &to.settings.custom_providers {
+        if !settings.custom_providers.iter().any(|c| c.id == custom.id) {
+            settings.custom_providers.push(custom.clone());
         }
     }
     check_settings(&state, Some(&to), &mut settings).await?;
@@ -393,26 +417,120 @@ async fn get_app(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let app = load(&state, &id).await?;
+    let saved = providers::saved(&state, &id).await?;
     let mut social = serde_json::Map::new();
-    for provider in Provider::ALL {
-        social.insert(
-            provider.as_str().into(),
-            json!({
-                // "own", "shared" (Multivrs's development credentials) or "none".
-                "source": providers::source(&state, Some(&id), app.environment, provider).await?,
-                "client_id": providers::own_client_id(&state, &id, provider).await?,
-                // What the developer pastes at the provider.
-                "callback_url": providers::own_callback(&state, &app.slug, provider),
-            }),
-        );
+    let mut order = Vec::new();
+    for provider in Provider::all(&app.settings) {
+        let own = saved.get(provider.id());
+        let mut value = provider.describe();
+        // "own", "shared" (Multivrs's development credentials) or "none".
+        value["source"] = json!(if own.is_some() {
+            "own"
+        } else if providers::shared(&state, app.environment, &provider).is_some() {
+            "shared"
+        } else {
+            "none"
+        });
+        value["client_id"] = json!(own.map(|(client_id, _)| client_id));
+        value["options"] = json!(own.map(|(_, options)| options));
+        // What else its form asks for.
+        value["needs"] = json!(providers::option_names(provider.id()));
+        // What the developer pastes at the provider.
+        value["callback_url"] = json!(providers::own_callback(&state, &app, &provider));
+        order.push(provider.id().to_string());
+        social.insert(provider.id().into(), value);
     }
     let sibling = apps::sibling(&state.db, &app).await?;
     Ok(Json(json!({
         "app": app,
-        "issuer": state.config.app_origin(&app.slug),
+        "issuer": app.origin(&state.config),
         "providers": social,
+        "provider_order": order,
         // The other environment's id, if there is one.
         "sibling_id": sibling.map(|app| app.id),
+    })))
+}
+
+async fn words(_: Admin) -> Json<Value> {
+    Json(json!({ "words": crate::words::ours() }))
+}
+
+#[derive(Deserialize)]
+struct SetDomain {
+    /// Null to go back to the address it started with.
+    domain: Option<String>,
+    /// Once the domain leads here with a certificate.
+    #[serde(default)]
+    active: bool,
+}
+
+/// `login.example.com`, never one of ours.
+fn domain_ok(config: &crate::config::Config, domain: &str) -> bool {
+    let labels: Vec<&str> = domain.split('.').collect();
+    let base = &config.base_domain;
+    domain.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+        && labels
+            .last()
+            .is_some_and(|last| last.parse::<u8>().is_err())
+        && domain != base
+        && !domain.ends_with(&format!(".{base}"))
+}
+
+/// The dashboard proves who owns a domain before it saves one here.
+async fn set_domain(
+    AxState(state): AxState<State>,
+    admin: Admin,
+    Path(id): Path<String>,
+    Json(body): Json<SetDomain>,
+) -> ApiResult<Json<Value>> {
+    load(&state, &id).await?;
+    let domain = body
+        .domain
+        .map(|domain| domain.trim().trim_end_matches('.').to_ascii_lowercase());
+    if domain
+        .as_deref()
+        .is_some_and(|domain| !domain_ok(&state.config, domain))
+    {
+        return Err(ApiError::BadRequest(
+            "invalid_domain",
+            "Enter a domain of yours, such as login.example.com.".into(),
+        ));
+    }
+    let active = body.active && domain.is_some();
+    let saved = sqlx::query("UPDATE apps SET domain = $2, domain_active = $3 WHERE id = $1")
+        .bind(&id)
+        .bind(&domain)
+        .bind(active)
+        .execute(&state.db)
+        .await;
+    if let Err(error) = saved {
+        let taken = error
+            .as_database_error()
+            .is_some_and(|error| error.is_unique_violation());
+        if taken {
+            return Err(ApiError::BadRequest(
+                "domain_taken",
+                "Another app already uses that domain.".into(),
+            ));
+        }
+        return Err(error.into());
+    }
+    let data = json!({ "domain": domain, "active": active });
+    admin.log(&state, &id, None, "domain.changed", data).await;
+    let app = load(&state, &id).await?;
+    Ok(Json(json!({
+        "domain": app.domain,
+        "active": app.domain_active,
+        "issuer": app.origin(&state.config),
     })))
 }
 
@@ -530,7 +648,14 @@ async fn patch_settings(
         return Err(ApiError::NotFound);
     };
     let mut merged = serde_json::to_value(&current.0).map_err(anyhow::Error::from)?;
-    merge(&mut merged, patch);
+    for (key, value) in fields.clone() {
+        // Lists of the app's own making: what's left out is taken away.
+        if ["wording", "claims", "emails"].contains(&key.as_str()) {
+            merged[key] = value;
+        } else {
+            merge(&mut merged[&key], value);
+        }
+    }
     let mut settings: AppSettings = serde_json::from_value(merged)
         .map_err(|error| ApiError::BadRequest("invalid_settings", error.to_string()))?;
     check_settings(&state, Some(&app), &mut settings).await?;
@@ -630,41 +755,102 @@ async fn rotate_signing_key(
 #[derive(Deserialize)]
 struct ProviderBody {
     client_id: String,
-    client_secret: String,
+    /// Left out: the one already saved stays.
+    client_secret: Option<String>,
+    #[serde(default)]
+    options: providers::Options,
+    /// What a provider of the developer's own is; its id is the one in the path.
+    custom: Option<CustomProvider>,
 }
 
-fn provider(name: &str) -> ApiResult<Provider> {
-    Provider::parse(name).ok_or_else(|| {
-        ApiError::BadRequest("unknown_provider", format!("{name} is not supported yet."))
-    })
+fn unknown_provider(name: &str) -> ApiError {
+    ApiError::BadRequest("unknown_provider", format!("{name} is not supported yet."))
 }
 
+/// Fill in what an issuer publishes about itself.
+async fn complete(state: &State, custom: &mut CustomProvider) -> ApiResult<()> {
+    let bad = |message: &str| ApiError::BadRequest("invalid_provider", message.into());
+    custom.name = custom.name.trim().to_string();
+    let Some(issuer) = custom
+        .issuer
+        .as_deref()
+        .map(str::trim)
+        .filter(|i| !i.is_empty())
+    else {
+        custom.issuer = None;
+        return Ok(());
+    };
+    if !outside::url_ok(issuer, state.config.allow_local_urls) {
+        return Err(bad("Use a public https address for the issuer."));
+    }
+    let found = providers::discover(state, issuer).await.map_err(|error| {
+        tracing::info!(?error, "provider discovery");
+        bad("We couldn't read that issuer's settings. Check the address, or enter its addresses yourself.")
+    })?;
+    custom.issuer = Some(issuer.trim_end_matches('/').to_string());
+    custom.authorize_url = found.authorize_url;
+    custom.token_url = found.token_url;
+    custom.userinfo_url = found.userinfo_url;
+    custom.basic_auth = found.basic_auth;
+    if custom.scopes.trim().is_empty() {
+        custom.scopes = "openid email profile".into();
+    }
+    Ok(())
+}
+
+/// Save a provider's credentials. One of the developer's own is described
+/// here too.
 async fn put_provider(
     AxState(state): AxState<State>,
     admin: Admin,
     Path((id, name)): Path<(String, String)>,
     Json(body): Json<ProviderBody>,
 ) -> ApiResult<StatusCode> {
-    load(&state, &id).await?;
-    let provider = provider(&name)?;
-    if body.client_id.trim().is_empty() || body.client_secret.trim().is_empty() {
-        return Err(ApiError::BadRequest(
-            "invalid_credentials",
-            "Enter both the client ID and the client secret.".into(),
-        ));
+    let app = load(&state, &id).await?;
+    let mut settings = app.settings.0.clone();
+    if let Some(mut custom) = body.custom {
+        custom.id = name.clone();
+        complete(&state, &mut custom).await?;
+        match settings.custom_providers.iter_mut().find(|c| c.id == name) {
+            Some(known) => *known = custom,
+            None => settings.custom_providers.push(custom),
+        }
+        check_settings(&state, Some(&app), &mut settings).await?;
     }
-    providers::save_credentials(&state, &id, provider, &body.client_id, &body.client_secret)
-        .await?;
-    admin
-        .log(
-            &state,
-            &id,
-            None,
-            "provider.saved",
-            json!({ "provider": provider.as_str() }),
-        )
-        .await;
+    let provider = Provider::find(&settings, &name).ok_or_else(|| unknown_provider(&name))?;
+    let save = providers::Save {
+        client_id: &body.client_id,
+        client_secret: body.client_secret.as_deref(),
+        options: body.options,
+    };
+    providers::save_credentials(&state, &id, &provider, save)
+        .await?
+        .map_err(|message| ApiError::BadRequest("invalid_credentials", message.into()))?;
+    if provider.custom().is_some() {
+        set_providers(&state.db, &id, &settings).await?;
+    }
+    let data = json!({ "provider": name });
+    admin.log(&state, &id, None, "provider.saved", data).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Store which providers there are and which are on, and nothing else, so a
+/// change to another setting at the same moment survives.
+async fn set_providers(
+    db: impl sqlx::PgExecutor<'_>,
+    app_id: &str,
+    settings: &AppSettings,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE apps SET settings = settings || jsonb_build_object('methods', $2::jsonb, 'custom_providers', $3::jsonb), \
+         updated_at = now() WHERE id = $1",
+    )
+    .bind(app_id)
+    .bind(json!(settings.methods))
+    .bind(json!(settings.custom_providers))
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Forget an app's own credentials. With no shared ones to fall back to, the
@@ -674,14 +860,12 @@ async fn delete_provider(
     admin: Admin,
     Path((id, name)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    let provider = provider(&name)?;
     let app = load(&state, &id).await?;
     let mut settings = app.settings.0;
-    if providers::shared(&state, app.environment, provider).is_none() {
-        match provider {
-            Provider::Google => settings.methods.google = false,
-            Provider::GitHub => settings.methods.github = false,
-        }
+    let provider = Provider::find(&settings, &name).ok_or_else(|| unknown_provider(&name))?;
+    if providers::shared(&state, app.environment, &provider).is_none() {
+        settings.methods.set(&name, false);
+        settings.custom_providers.retain(|custom| custom.id != name);
         settings
             .check()
             .map_err(|(code, message)| ApiError::BadRequest(code, message))?;
@@ -689,23 +873,12 @@ async fn delete_provider(
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM app_oauth_providers WHERE app_id = $1 AND provider = $2")
         .bind(&id)
-        .bind(provider.as_str())
+        .bind(&name)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE apps SET settings = jsonb_set(settings, '{methods}', $2), updated_at = now() WHERE id = $1")
-        .bind(&id)
-        .bind(json!(settings.methods))
-        .execute(&mut *tx)
-        .await?;
+    set_providers(&mut *tx, &id, &settings).await?;
     tx.commit().await?;
-    admin
-        .log(
-            &state,
-            &id,
-            None,
-            "provider.removed",
-            json!({ "provider": provider.as_str() }),
-        )
-        .await;
+    let data = json!({ "provider": name });
+    admin.log(&state, &id, None, "provider.removed", data).await;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -21,6 +21,7 @@ import {
 } from "@/features/dashboard/components/settings/SettingsCard";
 import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
 import { cn } from "@/lib/utils";
+import { AuthRules } from "./AuthRules";
 import { useAuthSettings } from "./auth-api";
 
 type Mode = AuthAppDetail["settings"]["restrictions"]["mode"];
@@ -178,6 +179,7 @@ export function AuthAccess({
             title="Block temporary email addresses"
           />
         </SettingsCard>
+        <AuthRules app={app} />
       </div>
     </div>
   );

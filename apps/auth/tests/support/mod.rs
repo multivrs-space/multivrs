@@ -16,7 +16,9 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
-use multivrs_auth::config::{Config, EmailConfig, ProviderCredentials, ProviderUrls};
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use multivrs_auth::config::{Config, EmailConfig, ProviderCredentials};
 use multivrs_auth::crypto;
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
@@ -24,6 +26,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
 pub const ADMIN_TOKEN: &str = "test-admin-token-0123456789abcdefghijklmnop";
+pub const PROXY_SECRET: &str = "test-edge-secret-0123456789-abcdefghij";
 pub const REDIRECT: &str = "http://localhost:3000/callback";
 pub const DEV_SECRET: &str = "dev-secret";
 
@@ -62,6 +65,7 @@ impl Harness {
             base_domain: "auth.localhost".into(),
             public_scheme: "http".into(),
             public_port: Some(addr.port()),
+            proxy_secret: PROXY_SECRET.into(),
             cookie_secure: false,
             client_ip_header: Some("x-forwarded-for".into()),
             code_secret: vec![7; 32],
@@ -76,7 +80,8 @@ impl Harness {
             dev_google: Some(dev.clone()),
             dev_github: Some(dev),
             shared_origin: format!("http://auth.localhost:{}", addr.port()),
-            provider_urls: ProviderUrls::fake(&format!("http://{}", fake.addr)),
+            test_providers: Some(format!("http://{}", fake.addr)),
+            allow_local_urls: true,
         };
         let state = multivrs_auth::build_state(config)
             .await
@@ -155,6 +160,10 @@ impl Harness {
             .redirect(Policy::none())
             .resolve(&format!("{}.auth.localhost", app.slug), self.addr)
             .resolve("auth.localhost", self.addr)
+            .resolve(
+                url::Url::parse(&app.origin).unwrap().host_str().unwrap(),
+                self.addr,
+            )
             .build()
             .unwrap();
         Browser {
@@ -162,6 +171,24 @@ impl Harness {
             origin: app.origin.clone(),
         }
     }
+}
+
+/// What an authenticator app does with the key it's given.
+pub fn decode_base32(text: &str) -> Vec<u8> {
+    let (mut bits, mut held, mut out) = (0u32, 0, Vec::new());
+    for c in text.bytes() {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            _ => c - b'2' + 26,
+        };
+        bits = (bits << 5) | u32::from(value);
+        held += 5;
+        if held >= 8 {
+            held -= 8;
+            out.push((bits >> held) as u8);
+        }
+    }
+    out
 }
 
 pub fn default_settings() -> Value {
@@ -508,14 +535,17 @@ pub struct FakeProvider {
 struct AuthorizeQuery {
     redirect_uri: String,
     state: String,
+    /// Some providers take none.
+    #[serde(default)]
     code_challenge: String,
 }
 
 #[derive(serde::Deserialize)]
 struct TokenForm {
     code: String,
+    #[serde(default)]
     code_verifier: String,
-    client_secret: String,
+    client_secret: Option<String>,
 }
 
 impl FakeProvider {
@@ -528,9 +558,13 @@ impl FakeProvider {
         let router = Router::new()
             .route("/{provider}/authorize", get(fake_authorize))
             .route("/{provider}/token", post(fake_token))
-            .route("/google/userinfo", get(fake_google_userinfo))
+            .route(
+                "/{provider}/userinfo",
+                get(fake_userinfo).post(fake_userinfo),
+            )
             .route("/github/api/user", get(fake_github_user))
             .route("/github/api/user/emails", get(fake_github_emails))
+            .route("/google/certs", get(fake_google_certs))
             .route("/range/{prefix}", get(fake_range))
             .with_state(fake.clone());
         tokio::spawn(async move { axum::serve(listener, router).await });
@@ -567,18 +601,28 @@ async fn fake_authorize(
 
 async fn fake_token(
     AxState(fake): AxState<FakeProvider>,
+    headers: HeaderMap,
     Form(form): Form<TokenForm>,
 ) -> Json<Value> {
     let Some((challenge, profile)) = fake.codes.lock().unwrap().remove(&form.code) else {
         return Json(json!({ "error": "bad_verification_code" }));
     };
-    if form.client_secret != DEV_SECRET || crypto::pkce_challenge(&form.code_verifier) != challenge
-    {
+    // The secret comes in the form or, for some providers, in a header.
+    let basic = STANDARD.encode(format!("own-client:{DEV_SECRET}"));
+    let known = match form.client_secret {
+        Some(secret) => secret == DEV_SECRET,
+        None => headers["authorization"] == format!("Basic {basic}"),
+    };
+    let proved = challenge.is_empty() || crypto::pkce_challenge(&form.code_verifier) == challenge;
+    if !known || !proved {
         return Json(json!({ "error": "invalid_grant" }));
     }
     let token = crypto::random_token(16);
+    // What a provider says in the token itself, unsigned: the service trusts
+    // it for having come straight from here.
+    let id_token = format!("h.{}.s", URL_SAFE_NO_PAD.encode(profile.to_string()));
     fake.tokens.lock().unwrap().insert(token.clone(), profile);
-    Json(json!({ "access_token": token, "token_type": "bearer" }))
+    Json(json!({ "access_token": token, "token_type": "bearer", "id_token": id_token }))
 }
 
 fn profile_for(fake: &FakeProvider, headers: &HeaderMap) -> Value {
@@ -595,10 +639,7 @@ fn profile_for(fake: &FakeProvider, headers: &HeaderMap) -> Value {
         .expect("known token")
 }
 
-async fn fake_google_userinfo(
-    AxState(fake): AxState<FakeProvider>,
-    headers: HeaderMap,
-) -> Json<Value> {
+async fn fake_userinfo(AxState(fake): AxState<FakeProvider>, headers: HeaderMap) -> Json<Value> {
     Json(profile_for(&fake, &headers))
 }
 
@@ -614,6 +655,12 @@ async fn fake_github_emails(
 }
 
 /// Breach range lookup: knows only that "password" has leaked.
+/// Google's public keys: whatever a test put there.
+async fn fake_google_certs(AxState(fake): AxState<FakeProvider>) -> Json<Value> {
+    let kept = fake.next.lock().unwrap().get("google-certs").cloned();
+    Json(kept.unwrap_or_else(|| json!({ "keys": [] })))
+}
+
 async fn fake_range(Path(prefix): Path<String>) -> String {
     if prefix == "5BAA6" {
         "1E4C9B93F3F0682250B6CF8331B7EE68FD8:3861493\r\n00000000000000000000000000000000000:0\r\n"

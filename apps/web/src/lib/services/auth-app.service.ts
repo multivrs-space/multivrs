@@ -17,7 +17,7 @@ import type {
   AuthLogKind,
   AuthLogPage,
   AuthOverviewBy,
-  AuthProvider,
+  AuthProviderSetup,
   AuthSecretKey,
   AuthUser,
   AuthUserDetail,
@@ -29,10 +29,12 @@ import { prisma } from "@/lib/prisma";
 import type {
   AuthAppSettingsPatch,
   authInvitationSearchSchema,
+  authProviderCredentialsSchema,
   authUserSearchSchema,
   createAuthAppSchema,
   updateAuthAppSchema,
 } from "@/lib/schemas/auth-app.schemas";
+import { releaseAuthDomain } from "@/lib/services/auth-domain-edge";
 import { resolveBillingEntitlements } from "@/lib/services/billing-entitlement.service";
 import { accountOwnerIdForSlug } from "@/lib/services/dashboard-scope.service";
 import { saveEnvironmentVariable } from "@/lib/services/environment-variable.service";
@@ -51,6 +53,8 @@ interface ServiceApp {
   environment: AuthEnvironment;
   settings: AuthAppSettings;
   created_at: string;
+  domain: string | null;
+  domain_active: boolean;
 }
 
 /** A new environment, as the Auth service returns it. */
@@ -65,13 +69,19 @@ interface ServiceAppDetail {
   issuer: string;
   sibling_id: string | null;
   providers: Record<
-    AuthProvider,
+    string,
     {
       source: "own" | "shared" | "none";
       client_id: string | null;
       callback_url: string;
+      label: string;
+      icon: AuthProviderSetup["icon"];
+      icon_url: string | null;
+      needs: string[];
+      options: Record<string, string> | null;
     }
   >;
+  provider_order: string[];
 }
 
 interface LinkedProject {
@@ -127,6 +137,15 @@ async function findApp(
     throw new NotFoundError("Auth app not found");
   }
   return { ...found, project };
+}
+
+/** Refuses, as not found, unless the viewer may do `action` on the app. */
+export async function requireAuthApp(
+  userId: string,
+  appId: string,
+  action: ProjectAction,
+): Promise<ServiceApp> {
+  return (await findApp(userId, appId, action)).app;
 }
 
 /** Every app in scope: the account's, or one project's. */
@@ -206,6 +225,7 @@ export const getAuthApp = cache(async function getAuthApp(
     issuer,
     project,
     providers,
+    provider_order: order,
     sibling_id: siblingId,
   } = await findApp(userId, appId, "read");
   const [canEdit, canDelete, canHideBadge] = await Promise.all([
@@ -213,11 +233,6 @@ export const getAuthApp = cache(async function getAuthApp(
     mayUse(userId, app, project, "delete"),
     mayHideBadge(app),
   ]);
-  const setup = (provider: AuthProvider) => ({
-    source: providers[provider].source,
-    clientId: canEdit ? providers[provider].client_id : null,
-    callbackUrl: providers[provider].callback_url,
-  });
   return {
     id: app.id,
     name: app.name,
@@ -238,7 +253,22 @@ export const getAuthApp = cache(async function getAuthApp(
             blocklist: [],
           },
         },
-    providers: { github: setup("github"), google: setup("google") },
+    providers: order.flatMap((id) => {
+      const setup = providers[id];
+      return setup
+        ? {
+            id,
+            label: setup.label,
+            icon: setup.icon,
+            iconUrl: setup.icon_url,
+            needs: setup.needs,
+            options: (canEdit && setup.options) || {},
+            source: setup.source,
+            clientId: canEdit ? setup.client_id : null,
+            callbackUrl: setup.callback_url,
+          }
+        : [];
+    }),
     canEdit,
     canDelete,
     canHideBadge,
@@ -342,12 +372,12 @@ export async function addAuthDevelopment(
 export async function copyAuthSettings(
   userId: string,
   appId: string,
-): Promise<{ skipped: AuthProvider[] }> {
+): Promise<{ skipped: string[] }> {
   await findApp(userId, appId, "update");
-  return authAdmin<{ skipped: AuthProvider[] }>(
-    `/apps/${appId}/settings/copy`,
-    { actor: userId, method: "POST" },
-  );
+  return authAdmin<{ skipped: string[] }>(`/apps/${appId}/settings/copy`, {
+    actor: userId,
+    method: "POST",
+  });
 }
 
 /**
@@ -402,7 +432,8 @@ export async function updateAuthApp(
 
 /** Deletes every user, session and key in it too. */
 export async function deleteAuthApp(userId: string, appId: string) {
-  await findApp(userId, appId, "delete");
+  const { app } = await findApp(userId, appId, "delete");
+  if (app.domain && app.domain_active) await releaseAuthDomain(app.domain);
   await authAdmin<void>(`/apps/${appId}`, { actor: userId, method: "DELETE" });
 }
 
@@ -427,8 +458,8 @@ export async function updateAuthAppSettings(
 export async function saveAuthProvider(
   userId: string,
   appId: string,
-  provider: AuthProvider,
-  credentials: { clientId: string; clientSecret: string },
+  provider: string,
+  credentials: z.infer<typeof authProviderCredentialsSchema>,
 ) {
   await findApp(userId, appId, "update");
   await authAdmin<void>(`/apps/${appId}/providers/${provider}`, {
@@ -436,6 +467,8 @@ export async function saveAuthProvider(
     body: {
       client_id: credentials.clientId,
       client_secret: credentials.clientSecret,
+      options: credentials.options,
+      custom: credentials.custom,
     },
     method: "PUT",
   });
@@ -445,7 +478,7 @@ export async function saveAuthProvider(
 export async function removeAuthProvider(
   userId: string,
   appId: string,
-  provider: AuthProvider,
+  provider: string,
 ): Promise<AuthAppSettings["methods"]> {
   await findApp(userId, appId, "update");
   await authAdmin<void>(`/apps/${appId}/providers/${provider}`, {

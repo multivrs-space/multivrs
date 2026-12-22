@@ -16,6 +16,8 @@ export const AGAIN = "again.";
  */
 export const SHARED_ACCESS = "mv_at_shared";
 export const SHARED_REFRESH = "mv_rt_shared";
+export const OTHERS = "mv_others";
+export const SHARED_OTHERS = "mv_others_shared";
 /** Where every subdomain is a different customer's app. */
 export const PUBLIC_DOMAINS = ["multivrs.app"];
 export const THIRTY_DAYS = 60 * 60 * 24 * 30;
@@ -63,10 +65,12 @@ export function sharedDomain(value: string | undefined): string | undefined {
 export interface CookieScope {
   access: string;
   refresh: string;
+  /** Other accounts signed in here. */
+  others: string;
   domain?: string;
 }
 
-export const HOST_ONLY: CookieScope = { access: ACCESS, refresh: REFRESH };
+export const HOST_ONLY: CookieScope = { access: ACCESS, refresh: REFRESH, others: OTHERS };
 
 /** The first entry of a forwarded header: the one nearest the browser. */
 export function first(value: string | null): string {
@@ -83,7 +87,7 @@ export function scopeFor(requestHeaders: Headers, domain: string | undefined): C
   if (!domain) return HOST_ONLY;
   const host = hostOf(requestHeaders).replace(/:\d+$/, "");
   return host === domain || host.endsWith(`.${domain}`)
-    ? { access: SHARED_ACCESS, refresh: SHARED_REFRESH, domain }
+    ? { access: SHARED_ACCESS, refresh: SHARED_REFRESH, others: SHARED_OTHERS, domain }
     : HOST_ONLY;
 }
 

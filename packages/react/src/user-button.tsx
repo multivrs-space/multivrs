@@ -1,14 +1,20 @@
 "use client";
 
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { useAuth, useUser } from "./hooks";
+import { useAccounts, useAuth, useUser } from "./hooks";
 import type { Profile } from "./session";
+import { UserProfile } from "./user-profile";
+import { useWords } from "./words";
 
 export interface UserButtonProps {
   /** Show their name beside the picture. */
   showName?: boolean;
   /** Your own links, between "Manage account" and "Sign out". */
   links?: { label: string; href: string }[];
+  /** Let people sign in to several accounts and switch between them. */
+  multipleAccounts?: boolean;
+  /** Your page with `<UserProfile />` on it. Default: it opens over the page they're on. */
+  userProfileUrl?: string;
   /** Where to go after signing out. A server app goes where its own setting says. */
   redirectTo?: string;
   className?: string;
@@ -26,17 +32,78 @@ export interface UserButtonProps {
 export function UserButton({
   showName = false,
   links = [],
+  multipleAccounts = false,
+  userProfileUrl,
   redirectTo,
   className,
   style,
 }: UserButtonProps) {
   const { isLoaded, isSignedIn, user } = useUser();
+  const [managing, setManaging] = useState(false);
+  // Back from connecting an account, which they started in the profile.
+  useEffect(() => {
+    const back = new URL(window.location.href).searchParams;
+    if (!userProfileUrl && (back.has("connect_notice") || back.has("connect_error"))) {
+      setManaging(true);
+    }
+  }, [userProfileUrl]);
   if (!isLoaded || !isSignedIn) return null;
   return (
     <div className={className ? `mv-user ${className}` : "mv-user"} style={style}>
       <style>{CSS}</style>
-      <Menu links={links} redirectTo={redirectTo} showName={showName} user={user} />
+      <Menu
+        links={links}
+        multipleAccounts={multipleAccounts}
+        onManage={() => setManaging(true)}
+        redirectTo={redirectTo}
+        showName={showName}
+        user={user}
+        userProfileUrl={userProfileUrl}
+      />
+      {managing && <ProfileDialog onClose={() => setManaging(false)} redirectTo={redirectTo} />}
     </div>
+  );
+}
+
+/** `<UserProfile />` over the page. The browser keeps focus in it and closes it on Escape. */
+function ProfileDialog({ onClose, redirectTo }: { onClose: () => void; redirectTo?: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const t = useWords();
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+  }, []);
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a dialog
+    <dialog
+      aria-label={t("Your account")}
+      className="mv-user-dialog"
+      onClick={(event) => {
+        // The dialog itself is only hit outside what's in it.
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+      onClose={onClose}
+      ref={dialog}
+    >
+      <div className="mv-user-panel">
+        <button
+          aria-label={t("Close")}
+          className="mv-user-close"
+          onClick={() => dialog.current?.close()}
+          type="button"
+        >
+          <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 16 16" width="16">
+            <path
+              d="m4 4 8 8m0-8-8 8"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeWidth="1.5"
+            />
+          </svg>
+        </button>
+        <UserProfile redirectTo={redirectTo} />
+      </div>
+    </dialog>
   );
 }
 
@@ -44,15 +111,20 @@ function Menu({
   user,
   showName,
   links,
+  multipleAccounts,
+  userProfileUrl,
   redirectTo,
-}: Required<Pick<UserButtonProps, "showName" | "links">> & {
-  user: Profile | null;
-  redirectTo?: string;
-}) {
-  const { openAccount, signOut } = useAuth();
+  onManage,
+}: Required<Pick<UserButtonProps, "showName" | "links" | "multipleAccounts">> &
+  Pick<UserButtonProps, "redirectTo" | "userProfileUrl"> & {
+    user: Profile | null;
+    onManage: () => void;
+  }) {
+  const { isGuest, signOut, signUp } = useAuth();
+  const t = useWords();
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const label = displayName(user);
+  const label = isGuest ? t("Guest") : displayName(user);
   const detail = user?.email && user.email !== label ? user.email : null;
 
   // The browser's own popover opens it, closes it on Escape or a click
@@ -94,7 +166,7 @@ function Menu({
   return (
     <>
       <button
-        aria-label={label ? `Account menu for ${label}` : "Account menu"}
+        aria-label={label ? t("Account menu for {name}", { name: label }) : t("Account menu")}
         className="mv-user-trigger"
         ref={button}
         type="button"
@@ -106,13 +178,31 @@ function Menu({
         <div className="mv-user-who">
           <Avatar key={user?.imageUrl} label={label} url={user?.imageUrl} />
           <div className="mv-user-text">
-            <div className="mv-user-name">{label ?? "Signed in"}</div>
+            <div className="mv-user-name">{label ?? t("Signed in")}</div>
             {detail && <div className="mv-user-detail">{detail}</div>}
           </div>
         </div>
-        <button className="mv-user-item" onClick={() => void openAccount()} type="button">
-          Manage account
-        </button>
+        {isGuest ? (
+          <button className="mv-user-item" onClick={() => void signUp()} type="button">
+            {t("Create an account")}
+          </button>
+        ) : userProfileUrl ? (
+          <a className="mv-user-item" href={userProfileUrl}>
+            {t("Manage account")}
+          </a>
+        ) : (
+          <button
+            className="mv-user-item"
+            onClick={() => {
+              menu.current?.hidePopover();
+              onManage();
+            }}
+            type="button"
+          >
+            {t("Manage account")}
+          </button>
+        )}
+        {multipleAccounts && !isGuest && <Accounts />}
         {links.map((link) => (
           <a
             className="mv-user-item"
@@ -124,14 +214,45 @@ function Menu({
           </a>
         ))}
         <button className="mv-user-item" onClick={() => void signOut({ redirectTo })} type="button">
-          Sign out
+          {t("Sign out")}
         </button>
       </div>
     </>
   );
 }
 
-function Avatar({ url, label }: { url?: string | null; label: string | null }) {
+function Accounts() {
+  const { others, switchTo, add } = useAccounts();
+  const t = useWords();
+  return (
+    <div className="mv-user-others">
+      {others.map((one) => {
+        const label = one.name || one.email;
+        return (
+          <button
+            className="mv-user-item mv-user-other"
+            key={one.id}
+            onClick={() => void switchTo(one.id)}
+            type="button"
+          >
+            <Avatar label={label} />
+            <span className="mv-user-text">
+              <span className="mv-user-name">{label ?? t("Signed in")}</span>
+              {one.email && one.email !== label && (
+                <span className="mv-user-detail">{one.email}</span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+      <button className="mv-user-item" onClick={() => void add()} type="button">
+        {t("Add another account")}
+      </button>
+    </div>
+  );
+}
+
+export function Avatar({ url, label }: { url?: string | null; label: string | null }) {
   const [broken, setBroken] = useState(false);
   return (
     <span aria-hidden="true" className="mv-user-avatar">
@@ -144,7 +265,7 @@ function Avatar({ url, label }: { url?: string | null; label: string | null }) {
   );
 }
 
-function displayName(user: Profile | null): string | null {
+export function displayName(user: Profile | null): string | null {
   return user?.name || user?.username || user?.email || null;
 }
 
@@ -225,5 +346,28 @@ const CSS = `
   border-radius: calc(var(--mv-radius, 12px) - 5px); background: none; color: inherit;
   font: inherit; text-align: start; text-decoration: none; cursor: pointer;
 }
+.mv-user .mv-user-others {
+  margin-block: 6px; padding-block: 6px; border-block: 1px solid var(--mv-user-border);
+}
+.mv-user .mv-user-other { display: flex; align-items: center; gap: 12px; }
+.mv-user .mv-user-other .mv-user-text > * { display: block; }
+.mv-user .mv-user-dialog {
+  width: min(680px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 48px);
+  margin: auto; padding: 0; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--mv-user-border); border-radius: calc(var(--mv-radius, 12px) + 4px);
+  background: var(--mv-user-bg); color: var(--mv-user-fg);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.24); text-align: start;
+}
+.mv-user .mv-user-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+.mv-user .mv-user-panel { position: relative; }
+.mv-user .mv-user-panel h2 { text-transform: none; letter-spacing: normal; }
+.mv-user .mv-user-panel .mv-form { max-width: none; padding-top: 52px; border: 0; border-radius: 0; background: none; }
+.mv-user .mv-user-close {
+  position: absolute; inset-block-start: 14px; inset-inline-end: 14px; z-index: 1;
+  display: grid; place-items: center; width: 32px; height: 32px; margin: 0; padding: 0;
+  border: 0; border-radius: 8px; background: none; color: var(--mv-user-muted); cursor: pointer;
+}
+.mv-user .mv-user-close:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.mv-user .mv-user-close:focus-visible { outline: 2px solid var(--mv-user-accent); outline-offset: 2px; }
 .mv-user .mv-user-item:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 `;

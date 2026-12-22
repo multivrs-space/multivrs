@@ -14,6 +14,7 @@ import {
 } from "@/features/dashboard/components/settings/SettingsCard";
 import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
 import { readableError } from "@/lib/api/request.client";
+import { AuthTokens } from "./AuthTokens";
 import { authRequest, useAuthSettings } from "./auth-api";
 
 function days(value: string): number | null {
@@ -28,6 +29,7 @@ export function AuthSessions({ app }: { app: AuthAppDetail }) {
   return (
     <>
       <SessionLength app={app} />
+      <AuthTokens app={app} />
       <SigningKey appId={app.id} />
     </>
   );

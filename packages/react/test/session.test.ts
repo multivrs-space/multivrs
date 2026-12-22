@@ -239,3 +239,114 @@ describe("apps with a server", () => {
     expect(platform.posted).toEqual(["/auth/sign-out"]);
   });
 });
+
+describe("guests, bots and other accounts", () => {
+  const token = (sub: string, more: object = {}) =>
+    `${part({ alg: "ES256" })}.${part({ iss: ISSUER, aud: "app_1", sub, sid: `s_${sub}`, exp: Math.floor(Date.now() / 1000) + 60, ...more })}.sig`;
+
+  /** Auth's form API: `next` is who the next step signs in. */
+  function service(options: object = {}) {
+    const seen: { url: string; headers: Headers; body: string }[] = [];
+    const who = { next: "user_1", guest: false };
+    const answer = async (url: string, init?: RequestInit) => {
+      const body = String(init?.body ?? "");
+      const headers = new Headers(init?.headers);
+      seen.push({ url, headers, body });
+      if (url.endsWith("/flow/options"))
+        return Response.json({ name: "Acme", providers: [], ...options });
+      if (url.endsWith("/flow/challenge")) {
+        const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("salt1234"));
+        const target = Buffer.from(hash).toString("hex");
+        return Response.json({ salt: "salt", target, numbers: 5000, signature: "sig" });
+      }
+      if (url.endsWith("/guest/hold")) return Response.json({ guest_token: "held" });
+      if (url.includes("/flow/tokens/")) return Response.json({ token: "made", expires_in: 300 });
+      if (url.endsWith("/oauth/userinfo")) {
+        const sub = String(headers.get("authorization")).split(".")[1] ?? "";
+        const claims = JSON.parse(Buffer.from(sub, "base64url").toString());
+        return Response.json({ sub: claims.sub, name: claims.sub, guest: claims.guest });
+      }
+      if (url.endsWith("/oauth/token")) {
+        const refresh = new URLSearchParams(body).get("refresh_token") ?? "";
+        const sub = refresh.replace(/^rt_/, "").replace(/x+$/, "");
+        return Response.json({
+          access_token: token(sub),
+          expires_in: 60,
+          refresh_token: `${refresh}x`,
+        });
+      }
+      if (url.includes("/v1/flow/"))
+        return Response.json({
+          status: "signed_in",
+          access_token: token(who.next, who.guest ? { guest: true } : {}),
+          expires_in: 60,
+          refresh_token: `rt_${who.next}`,
+        });
+      return Response.json({});
+    };
+    return { answer, seen, who };
+  }
+
+  test("a guest signs up as themselves, on this page or another", async () => {
+    const { answer, seen, who } = service();
+    who.guest = true;
+    const { platform } = browser(answer);
+    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    await session.form.step("guest", {});
+    expect(session.state()).toMatchObject({ isSignedIn: true, isGuest: true, userId: "user_1" });
+    await session.signIn({ signUp: true });
+    expect(new URL(platform.assigned[0] ?? "").searchParams.get("guest_token")).toBe("held");
+    who.guest = false;
+    await session.form.step("sign-up", { email: "pat@example.com" });
+    const sent = seen.filter((call) => call.url.endsWith("/sign-up")).at(-1);
+    expect(sent?.headers.get("x-multivrs-session")).toBe("rt_user_1");
+    expect(session.state()).toMatchObject({ isGuest: false, userId: "user_1" });
+  });
+
+  test("the puzzle is solved only where the app wants one", async () => {
+    const { answer, seen } = service({ bot_protection: true });
+    const { platform } = browser(answer);
+    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    await session.form.step("code", { email: "pat@example.com" });
+    const sent = seen.filter((call) => call.url.endsWith("/flow/code")).at(-1);
+    expect(JSON.parse(sent?.headers.get("x-multivrs-proof") ?? "")).toEqual({
+      salt: "salt",
+      number: 1234,
+      signature: "sig",
+    });
+    expect(sent?.body).not.toContain("proof");
+    await session.form.step("code/verify", { code: "123456" });
+    expect(seen.filter((call) => call.url.endsWith("/challenge"))).toHaveLength(1);
+  });
+
+  test("two accounts, switching between them, and out of both", async () => {
+    const { answer, seen, who } = service();
+    const { platform } = browser(answer);
+    const options = { issuer: ISSUER, clientId: "app_1", signInUrl: "/sign-in" };
+    const session = new BrowserSession(options, platform);
+    await session.form.step("password", {});
+    expect(await session.accounts()).toEqual([]);
+    await session.signIn({ addAccount: true });
+    expect(platform.assigned.at(-1)).toContain("add_account=1");
+    who.next = "user_2";
+    await session.form.step("password", {});
+    expect(session.state().userId).toBe("user_2");
+    expect(await session.accounts()).toMatchObject([{ id: "user_1" }]);
+    await session.switchTo("user_1");
+    expect(session.state()).toMatchObject({ userId: "user_1", user: { id: "user_1" } });
+    expect(await session.accounts()).toMatchObject([{ id: "user_2" }]);
+    await session.signOut();
+    expect(await session.accounts()).toEqual([]);
+    expect(seen.filter((call) => call.url.endsWith("/oauth/revoke"))).toHaveLength(2);
+  });
+
+  test("a token for another service is made once and kept", async () => {
+    const { answer, seen } = service();
+    const { platform } = browser(answer);
+    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    await session.form.step("password", {});
+    expect(await session.getToken({ template: "billing" })).toBe("made");
+    expect(await session.getToken({ template: "billing" })).toBe("made");
+    expect(seen.filter((call) => call.url.includes("/flow/tokens/billing"))).toHaveLength(1);
+  });
+});

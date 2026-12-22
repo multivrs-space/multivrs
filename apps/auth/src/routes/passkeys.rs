@@ -10,10 +10,9 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::hosted::{
-    CsrfForm, csrf_failed, csrf_ok, limited, open_session, prove, require_session, safe_return,
-    server_error, tell, to_account,
-};
+use super::account::{CsrfForm, require_session, say_no, sender, sent_by, to_account};
+use super::hosted::{csrf_ok, limited, open_session, safe_return, server_error};
+use crate::account::{Person, tell};
 use crate::passkeys::{self, Answer, NewCredential};
 use crate::ratelimit::{MINUTE, TEN_MINUTES};
 use crate::steps::SignedIn;
@@ -124,7 +123,7 @@ async fn finish_sign_in(
             let redirect = safe_return(body.return_to.as_deref());
             (jar, Json(json!({ "redirect": redirect }))).into_response()
         }
-        Err(error) => server_error(error.into()),
+        Err(error) => server_error(error),
     }
 }
 
@@ -137,6 +136,7 @@ struct StartAdding {
 async fn start_adding(
     AxState(state): AxState<State>,
     HostApp(app): HostApp,
+    client: Client,
     jar: CookieJar,
     Json(body): Json<StartAdding>,
 ) -> Response {
@@ -154,9 +154,16 @@ async fn start_adding(
         return refuse("Too many attempts. Wait a few minutes and try again.");
     }
     let password = body.current_password.as_deref();
-    let notice = "Sign in again to add a passkey.";
-    if let Err(response) = prove(&state, &app, &session, &user, password, notice).await {
-        return redirected(response);
+    let person = Person {
+        state: &state,
+        app: &app,
+        client: &client,
+        session: &session,
+        user: &user,
+    };
+    let again = "Sign in again to add a passkey.";
+    if let Err(refused) = person.prove(password, again).await {
+        return redirected(say_no(refused));
     }
     match passkeys::start_adding(&state, &app, &user).await {
         Ok(started) => Json(started).into_response(),
@@ -229,33 +236,10 @@ async fn remove(
     Path(id): Path<String>,
     Form(form): Form<CsrfForm>,
 ) -> Response {
-    if !csrf_ok(&jar, &form.csrf) {
-        return csrf_failed();
-    }
-    let (_, user) = match require_session(&state, &app, &jar).await {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    match users::remove_way_in(&state.db, &app, &user.id, WayIn::Passkey, &id).await {
-        Ok(true) => {
-            audit::log(
-                &state.db,
-                &app.id,
-                Some(&user.id),
-                "passkey.removed",
-                &client,
-                json!({}),
-            )
-            .await;
-            to_account(
-                None,
-                Some("Passkey removed. You can delete it from your device too."),
-            )
-        }
-        Ok(false) => to_account(
-            Some("You need at least one other way to sign in first."),
-            None,
-        ),
-        Err(error) => server_error(error),
+    sent_by!(person = state, app, client, jar, &form.csrf);
+    let notice = "Passkey removed. You can delete it from your device too.";
+    match person.remove_way_in(WayIn::Passkey, &id).await {
+        Ok(()) => to_account(None, Some(notice)),
+        Err(refused) => say_no(refused),
     }
 }
