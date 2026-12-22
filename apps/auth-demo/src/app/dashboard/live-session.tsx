@@ -1,7 +1,31 @@
 "use client";
 
-import { UserButton, useAuth, useUser } from "@multivrs/nextjs/react";
+import {
+  OrganizationProfile,
+  OrganizationSwitcher,
+  UserButton,
+  useAuth,
+  useUser,
+} from "@multivrs/nextjs/react";
 import { useState } from "react";
+
+/** The team they're working in. Needs organizations on in the Auth app. */
+export function Team() {
+  const { orgId, orgRole, has } = useAuth();
+  return (
+    <section className="card wide">
+      <h2>Organization</h2>
+      <OrganizationSwitcher />
+      <dl>
+        <dt>useAuth()</dt>
+        <dd>{orgId ? `${orgId}, as ${orgRole}` : "working in none"}</dd>
+        <dt>has(&quot;members:manage&quot;)</dt>
+        <dd>{String(has({ permission: "members:manage" }))}</dd>
+      </dl>
+      <OrganizationProfile />
+    </section>
+  );
+}
 
 /** The same session, read in the browser with the React hooks. */
 export function LiveSession() {

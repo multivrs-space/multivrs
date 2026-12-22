@@ -20,6 +20,7 @@ pub mod guests;
 pub mod html;
 pub mod invitations;
 pub mod keys;
+pub mod organizations;
 pub mod outside;
 pub mod passkeys;
 pub mod providers;
@@ -120,7 +121,14 @@ pub fn router(state: State) -> Router {
                 routes::oidc::browser_access,
             )),
         )
+        .merge(
+            routes::my_organizations::router().layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                routes::oidc::browser_access,
+            )),
+        )
         .merge(routes::server::router())
+        .merge(routes::organizations::router())
         .merge(routes::admin::router())
         .merge(routes::admin_activity::router())
         .merge(routes::admin_invitations::router())

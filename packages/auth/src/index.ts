@@ -13,6 +13,10 @@ export {
   type FlowOptions,
   type FlowResult,
   type FlowStep,
+  type Organization,
+  type OrganizationDetails,
+  type OrganizationInvitation,
+  type OrganizationMember,
   type Profile,
   type Provider,
   type ProviderButton,
@@ -24,11 +28,13 @@ export {
   type Visitor,
 } from "./client";
 export { AuthError, type AuthErrorCode } from "./errors";
-export { type Claims, decodeJwt } from "./jwt";
+export { type ActiveOrganization, allows, type Claims, decodeJwt, type Needs } from "./jwt";
 export { type Challenge, solveChallenge } from "./proof";
 export {
   verifyWebhook,
   type WebhookEvent,
+  type WebhookOrganization,
+  type WebhookOrganizationMember,
   type WebhookSession,
   type WebhookUser,
 } from "./webhooks";

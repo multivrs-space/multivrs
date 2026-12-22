@@ -4,10 +4,11 @@ use axum::extract::{Path, Query, State as AxState};
 use axum::http::StatusCode;
 use axum::routing::{delete, get};
 use axum::{Json, Router};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::error::{ApiError, ApiResult};
+use crate::invitations::Skipped;
 use crate::routes::admin::{Admin, load};
 use crate::{State, invitations, restrictions, users};
 
@@ -57,12 +58,6 @@ async fn list(
 #[derive(Deserialize)]
 struct Invite {
     emails: Vec<String>,
-}
-
-#[derive(Serialize)]
-struct Skipped {
-    email: String,
-    reason: &'static str,
 }
 
 /// Invite addresses, whether or not they asked. Ones that can't be invited

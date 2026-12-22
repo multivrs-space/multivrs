@@ -7,7 +7,7 @@ use crate::config::Config;
 use crate::email::template::Emails;
 use crate::providers::{CUSTOM, Provider};
 use crate::words::{self, Wording};
-use crate::{claims, crypto, keys, outside};
+use crate::{claims, crypto, keys, organizations, outside};
 
 #[derive(Clone, Debug, FromRow, Serialize)]
 pub struct App {
@@ -74,6 +74,7 @@ pub struct AppSettings {
     pub emails: Emails,
     /// Set by Multivrs billing, never by the app's owner.
     pub limits: Limits,
+    pub organizations: organizations::Settings,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -320,6 +321,7 @@ impl Default for AppSettings {
             wording: Wording::new(),
             emails: Emails::default(),
             limits: Limits::default(),
+            organizations: Default::default(),
         }
     }
 }
@@ -681,6 +683,7 @@ impl AppSettings {
         }
         self.branding.check_css()?;
         self.pages.check()?;
+        self.organizations.check(&self.claims)?;
         let methods = &self.methods;
         if !(methods.password || methods.emails() || methods.providers()) {
             // Passkeys don't count: they're added to an account that exists.

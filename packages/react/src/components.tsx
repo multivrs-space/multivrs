@@ -1,5 +1,6 @@
 "use client";
 
+import { allows } from "@multivrs/auth";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { useAuth } from "./hooks";
 import { useSessionState } from "./provider";
@@ -26,6 +27,8 @@ export function Protect({
   children,
   fallback = null,
   guests = true,
+  role,
+  permission,
   condition,
 }: {
   children?: ReactNode;
@@ -33,12 +36,19 @@ export function Protect({
   fallback?: ReactNode;
   /** Whether guests, who have no account yet, count. */
   guests?: boolean;
+  /** Their role in the organization they're working in, such as `admin`. */
+  role?: string;
+  /** What their role there has to allow, such as `invoices:write`. */
+  permission?: string;
   condition?: (session: SessionState) => boolean;
 }) {
   const session = useSessionState();
   if (!session.isLoaded) return null;
   const allowed =
-    session.isSignedIn && (guests || !session.isGuest) && (condition?.(session) ?? true);
+    session.isSignedIn &&
+    (guests || !session.isGuest) &&
+    ((!role && !permission) || allows({ org: session.organization }, { role, permission })) &&
+    (condition?.(session) ?? true);
   return allowed ? children : fallback;
 }
 

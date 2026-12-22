@@ -11,7 +11,7 @@
 // Signatures follow Standard Webhooks (standardwebhooks.com), so any library
 // for it works in other languages.
 
-import type { User } from "./client";
+import type { Organization, User } from "./client";
 import { AuthError } from "./errors";
 
 export interface WebhookSession {
@@ -25,6 +25,15 @@ export interface WebhookSession {
 
 /** A user as webhooks send one, private metadata included. */
 export type WebhookUser = Omit<User, "last_active_at" | "last_sign_in_at">;
+
+/** An organization as webhooks send one, private metadata included. */
+export type WebhookOrganization = Omit<Organization, "members">;
+
+export interface WebhookOrganizationMember {
+  organization_id: string;
+  user_id: string;
+  role: string;
+}
 
 interface Sent<Type extends string, Data> {
   /** The same on every try, so you can skip one you already handled. */
@@ -41,6 +50,12 @@ export type WebhookEvent =
   /** A guest signed in to an account they already had: move what they made to it. */
   | Sent<"user.guest_joined", { guest_id: string; user_id: string }>
   | Sent<"session.created" | "session.ended", WebhookSession>
+  | Sent<"organization.created" | "organization.updated", WebhookOrganization>
+  | Sent<"organization.deleted", { id: string; slug: string; deleted: true }>
+  | Sent<
+      "organization.member_added" | "organization.member_updated" | "organization.member_removed",
+      WebhookOrganizationMember
+    >
   | Sent<"test", { message: string }>;
 
 /** A signed request older than this could be someone replaying it. */

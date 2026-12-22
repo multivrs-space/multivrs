@@ -11,7 +11,7 @@ use crate::sessions::{self, Session};
 use crate::steps::code_message;
 use crate::users::{self, User, WayIn, normalize_email};
 use crate::verify::{self, Ask, Checked, Purpose, Started};
-use crate::{Client, State, audit, crypto, email, restrictions, second_factor};
+use crate::{Client, State, audit, crypto, email, organizations, restrictions, second_factor};
 
 /// Why a change didn't happen.
 pub enum Refused {
@@ -326,7 +326,14 @@ impl Person<'_> {
         if !confirm.trim().eq_ignore_ascii_case("delete") {
             return because("Type delete to confirm.");
         }
-        users::delete(&self.state.db, &self.app.id, &self.user.id).await?;
+        let db = &self.state.db;
+        if let Some(name) = organizations::needs_them(db, &self.user.id).await? {
+            return Err(Refused::Because(format!(
+                "You're the only admin of {name}. Make someone else an admin, or delete it first."
+            )));
+        }
+        organizations::delete_solo(db, &self.user.id).await?;
+        users::delete(db, &self.app.id, &self.user.id).await?;
         self.log("user.deleted", json!({ "by": "user" })).await;
         Ok(())
     }

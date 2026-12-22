@@ -23,7 +23,7 @@ export const FORM_CSS = `
 }
 .mv-form .mv-form-title {
   margin: 0; color: inherit; font: inherit; font-size: 22px; font-weight: 600; line-height: 1.25;
-  letter-spacing: -0.01em; text-wrap: balance;
+  letter-spacing: -0.01em; text-transform: none; text-wrap: balance;
 }
 .mv-form .mv-form-lede { margin: 0; color: var(--mv-form-muted); font-size: 15px; }
 .mv-form .mv-form-lede strong { color: var(--mv-form-fg); font-weight: 500; overflow-wrap: anywhere; }

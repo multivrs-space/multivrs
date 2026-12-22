@@ -139,6 +139,27 @@ impl Email {
     }
 }
 
+/// To join an organization in the app, whether or not they have an account.
+pub fn organization_invitation(app_name: &str, organization: &str, link: Link) -> Email {
+    let line = format!(
+        "You've been invited to join {organization} on {app_name}. Use this button to sign in or create your account with this email address."
+    );
+    Email {
+        subject: format!("Join {organization} on {app_name}"),
+        text: format!("{line}\n\n{}", link.url),
+        html: wrap_with(
+            app_name,
+            &format!(
+                "<p style=\"margin:0 0 20px\">{}</p>{}",
+                esc(&line),
+                button(&link, "Accept invitation")
+            ),
+            "If you weren't expecting this, you can ignore this email.",
+        ),
+        ..Default::default()
+    }
+}
+
 /// To see that an app's own mail server works.
 pub fn test(app_name: &str) -> Email {
     let line = format!("Emails from {app_name} now come from this address.");

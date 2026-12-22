@@ -1,5 +1,7 @@
 import {
   MultivrsProvider,
+  OrganizationProfile,
+  OrganizationSwitcher,
   SignedIn,
   SignedOut,
   SignIn,
@@ -33,6 +35,7 @@ function Account() {
   return (
     <>
       <UserButton showName links={[{ label: "Settings", href: "/settings" }]} />
+      <OrganizationSwitcher />
       <p>
         Signed in as <strong>{user?.email ?? user?.username ?? "…"}</strong>
       </p>
@@ -44,6 +47,7 @@ function Account() {
       </button>
       <SignOutButton />
       {expires && <p>Token valid until {expires}</p>}
+      <OrganizationProfile />
     </>
   );
 }

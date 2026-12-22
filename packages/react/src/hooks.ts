@@ -1,5 +1,6 @@
 "use client";
 
+import { allows, type Needs } from "@multivrs/auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMultivrs, useSessionState } from "./provider";
 import type {
@@ -18,6 +19,16 @@ export interface UseAuth {
   isGuest: boolean;
   userId: string | null;
   sessionId: string | null;
+  /** The organization they're working in, or null. */
+  orgId: string | null;
+  orgSlug: string | null;
+  /** Their role there: `admin`, `member` or one of your own. */
+  orgRole: string | null;
+  /**
+   * Whether they may do something in it: `has({ permission: "invoices:write" })`.
+   * For what to show; your server still has to check with `allows()`.
+   */
+  has(needs: Needs): boolean;
   /** Why the last sign-in failed, such as "access_denied". */
   error: string | null;
   /**
@@ -58,6 +69,10 @@ export function useAuth(): UseAuth {
     isGuest: state.isGuest,
     userId: state.userId,
     sessionId: state.sessionId,
+    orgId: state.organization?.id ?? null,
+    orgSlug: state.organization?.slug ?? null,
+    orgRole: state.organization?.role ?? null,
+    has: (needs) => allows({ org: state.organization }, needs),
     error: state.error,
     ...actions,
   };

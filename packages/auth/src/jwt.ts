@@ -14,7 +14,40 @@ export interface Claims {
   iat: number;
   exp: number;
   nbf?: number;
+  /** The organization they're working in, when your app has those. */
+  org?: ActiveOrganization;
   [claim: string]: unknown;
+}
+
+/** Where someone is working now, and what they can do there. */
+export interface ActiveOrganization {
+  id: string;
+  slug: string;
+  /** `admin`, `member` or one of your own. */
+  role: string;
+  permissions: string[];
+}
+
+/** What to ask of someone, in the organization they're working in. */
+export interface Needs {
+  role?: string;
+  permission?: string;
+}
+
+/**
+ * Whether someone may do a thing, by the organization in their token:
+ *
+ *   if (!allows(session.claims, { permission: "invoices:write" })) return forbidden();
+ *
+ * Nobody passes without an organization.
+ */
+export function allows(claims: { org?: unknown } | null | undefined, needs: Needs): boolean {
+  const org = claims?.org as ActiveOrganization | undefined;
+  if (!org) return false;
+  return (
+    (needs.role === undefined || org.role === needs.role) &&
+    (needs.permission === undefined || !!org.permissions?.includes(needs.permission))
+  );
 }
 
 const encoder = new TextEncoder();

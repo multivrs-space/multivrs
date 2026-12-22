@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/nextjs",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Multivrs for Next.js apps: sign-in, users, your database, files, realtime and email in one install.",
   "type": "module",
   "license": "MIT",

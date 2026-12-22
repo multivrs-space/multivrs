@@ -18,7 +18,7 @@
 // Your database, files, realtime and email are at @multivrs/swift-rust/data,
 // /storage, /realtime and /mail.
 
-import type { User } from "@multivrs/auth";
+import type { ActiveOrganization, User } from "@multivrs/auth";
 import { AuthError } from "@multivrs/auth";
 import {
   type AuthState,
@@ -33,8 +33,8 @@ import {
   type RouteRequest,
 } from "swift-rust/router";
 
-export { verifyWebhook, type WebhookEvent } from "@multivrs/auth";
-export type { AuthState, User };
+export { allows, verifyWebhook, type WebhookEvent } from "@multivrs/auth";
+export type { ActiveOrganization, AuthState, User };
 export { AuthError };
 export type SwiftRustAuthOptions = WebAuthOptions;
 
@@ -192,13 +192,17 @@ export function currentUser(request?: Request): Promise<User | null> {
  * Who is signed in, for <MultivrsProvider initialSession={…}> so the first
  * render already knows. Only the ids go to the browser, never the token.
  */
-export function initialSession(
-  state: Pick<AuthState, "userId" | "sessionId" | "claims"> | null,
-): { userId: string; sessionId: string; isGuest: boolean } | null {
+export function initialSession(state: Pick<AuthState, "userId" | "sessionId" | "claims"> | null): {
+  userId: string;
+  sessionId: string;
+  isGuest: boolean;
+  organization: ActiveOrganization | null;
+} | null {
   if (!state) return null;
   return {
     userId: state.userId,
     sessionId: state.sessionId,
     isGuest: state.claims.guest === true,
+    organization: state.claims.org ?? null,
   };
 }

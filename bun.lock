@@ -335,7 +335,7 @@
     },
     "packages/auth": {
       "name": "@multivrs/auth",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "devDependencies": {
         "@repo/biome-config": "*",
         "@repo/typescript-config": "*",
@@ -498,7 +498,7 @@
     },
     "packages/express": {
       "name": "@multivrs/express",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -570,7 +570,7 @@
     },
     "packages/hono": {
       "name": "@multivrs/hono",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -612,7 +612,7 @@
     },
     "packages/nextjs": {
       "name": "@multivrs/nextjs",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -649,7 +649,7 @@
     },
     "packages/react": {
       "name": "@multivrs/react",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -728,7 +728,7 @@
     },
     "packages/swift-rust": {
       "name": "@multivrs/swift-rust",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",

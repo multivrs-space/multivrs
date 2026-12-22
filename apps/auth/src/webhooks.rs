@@ -19,7 +19,7 @@ use tokio::sync::Semaphore;
 
 use crate::{State, crypto};
 
-pub const EVENTS: [&str; 6] = [
+pub const EVENTS: [&str; 12] = [
     "user.created",
     "user.updated",
     "user.deleted",
@@ -27,6 +27,12 @@ pub const EVENTS: [&str; 6] = [
     "user.guest_joined",
     "session.created",
     "session.ended",
+    "organization.created",
+    "organization.updated",
+    "organization.deleted",
+    "organization.member_added",
+    "organization.member_updated",
+    "organization.member_removed",
 ];
 
 /// How long to wait after each failed try. After the last one we give up.

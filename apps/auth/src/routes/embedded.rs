@@ -24,7 +24,7 @@ use crate::steps::{
 };
 use crate::users::{self, User, normalize_email};
 use crate::{
-    Client, HostApp, State, audit, challenge, crypto, google, guests, invitations, second_factor,
+    Client, HostApp, State, audit, challenge, crypto, google, guests, invitations, organizations, second_factor,
     sessions, verify, views, words,
 };
 
@@ -293,6 +293,16 @@ async fn options(
         None => None,
     };
     let settings = &app.settings;
+    let to_join = match params.invite.as_deref() {
+        Some(token) if invited.is_none() && settings.organizations.enabled => {
+            organizations::invited(&state.db, &app.id, token).await?
+        }
+        _ => None,
+    };
+    let (invited, organization) = match to_join {
+        Some((email, name)) => (Some(email), Some(name)),
+        None => (invited, None),
+    };
     let methods = &settings.methods;
     let providers = Provider::on(settings);
     let ids: Vec<&str> = providers.iter().map(Provider::id).collect();
@@ -320,6 +330,8 @@ async fn options(
         "one_tap_client_id": one_tap,
         "development": app.is_development(),
         "invited_email": invited,
+        // Set when it's to an organization, not only the app.
+        "invited_to": organization,
         "phrases": words::current().all(),
     })))
 }

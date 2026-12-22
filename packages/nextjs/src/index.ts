@@ -24,10 +24,11 @@
 // Your database, files, realtime and email are at @multivrs/nextjs/data,
 // /storage, /realtime and /mail.
 
+import type { ActiveOrganization } from "@multivrs/auth";
 import type { AuthState } from "@multivrs/auth/next";
 
-export type { User } from "@multivrs/auth";
-export { AuthError, verifyWebhook, type WebhookEvent } from "@multivrs/auth";
+export type { ActiveOrganization, User } from "@multivrs/auth";
+export { AuthError, allows, verifyWebhook, type WebhookEvent } from "@multivrs/auth";
 export {
   type AuthState,
   multivrsAuth,
@@ -38,13 +39,17 @@ export {
  * Who is signed in, for <MultivrsProvider initialSession={…}> so the first
  * render already knows. Only the ids go to the browser, never the token.
  */
-export function initialSession(
-  state: Pick<AuthState, "userId" | "sessionId" | "claims"> | null,
-): { userId: string; sessionId: string; isGuest: boolean } | null {
+export function initialSession(state: Pick<AuthState, "userId" | "sessionId" | "claims"> | null): {
+  userId: string;
+  sessionId: string;
+  isGuest: boolean;
+  organization: ActiveOrganization | null;
+} | null {
   if (!state) return null;
   return {
     userId: state.userId,
     sessionId: state.sessionId,
     isGuest: state.claims.guest === true,
+    organization: state.claims.org ?? null,
   };
 }

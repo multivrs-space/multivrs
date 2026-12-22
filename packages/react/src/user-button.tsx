@@ -2,6 +2,7 @@
 
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useAccounts, useAuth, useUser } from "./hooks";
+import { Dialog, useMenu } from "./overlay";
 import type { Profile } from "./session";
 import { UserProfile } from "./user-profile";
 import { useWords } from "./words";
@@ -39,6 +40,7 @@ export function UserButton({
   style,
 }: UserButtonProps) {
   const { isLoaded, isSignedIn, user } = useUser();
+  const t = useWords();
   const [managing, setManaging] = useState(false);
   // Back from connecting an account, which they started in the profile.
   useEffect(() => {
@@ -49,7 +51,7 @@ export function UserButton({
   if (!isLoaded || !isSignedIn) return null;
   return (
     <div className={className ? `mv-user ${className}` : "mv-user"} style={style}>
-      <style>{CSS}</style>
+      <style>{USER_CSS}</style>
       <Menu
         links={links}
         multipleAccounts={multipleAccounts}
@@ -59,50 +61,12 @@ export function UserButton({
         user={user}
         userProfileUrl={userProfileUrl}
       />
-      {managing && <ProfileDialog onClose={() => setManaging(false)} redirectTo={redirectTo} />}
+      {managing && (
+        <Dialog label={t("Your account")} onClose={() => setManaging(false)}>
+          <UserProfile redirectTo={redirectTo} />
+        </Dialog>
+      )}
     </div>
-  );
-}
-
-/** `<UserProfile />` over the page. The browser keeps focus in it and closes it on Escape. */
-function ProfileDialog({ onClose, redirectTo }: { onClose: () => void; redirectTo?: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const t = useWords();
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
-  return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a dialog
-    <dialog
-      aria-label={t("Your account")}
-      className="mv-user-dialog"
-      onClick={(event) => {
-        // The dialog itself is only hit outside what's in it.
-        if (event.target === event.currentTarget) event.currentTarget.close();
-      }}
-      onClose={onClose}
-      ref={dialog}
-    >
-      <div className="mv-user-panel">
-        <button
-          aria-label={t("Close")}
-          className="mv-user-close"
-          onClick={() => dialog.current?.close()}
-          type="button"
-        >
-          <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 16 16" width="16">
-            <path
-              d="m4 4 8 8m0-8-8 8"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeWidth="1.5"
-            />
-          </svg>
-        </button>
-        <UserProfile redirectTo={redirectTo} />
-      </div>
-    </dialog>
   );
 }
 
@@ -126,41 +90,7 @@ function Menu({
   const label = isGuest ? t("Guest") : displayName(user);
   const detail = user?.email && user.email !== label ? user.email : null;
 
-  // The browser's own popover opens it, closes it on Escape or a click
-  // elsewhere, and keeps it above everything. It only needs placing.
-  useEffect(() => {
-    const trigger = button.current;
-    const popover = menu.current;
-    if (!trigger || !popover) return;
-    // Linked by element, not id, so it can't go wrong if the server and the
-    // browser number their ids differently.
-    trigger.popoverTargetElement = popover;
-    const place = () => {
-      const at = placeMenu(
-        trigger.getBoundingClientRect(),
-        { width: popover.offsetWidth, height: popover.offsetHeight },
-        { width: document.documentElement.clientWidth, height: window.innerHeight },
-      );
-      popover.style.left = `${at.left}px`;
-      popover.style.top = `${at.top}px`;
-    };
-    const stop = () => {
-      window.removeEventListener("scroll", place, true);
-      window.removeEventListener("resize", place);
-    };
-    const toggled = (event: Event) => {
-      stop();
-      if ((event as ToggleEvent).newState !== "open") return;
-      place();
-      window.addEventListener("scroll", place, true);
-      window.addEventListener("resize", place);
-    };
-    popover.addEventListener("toggle", toggled);
-    return () => {
-      stop();
-      popover.removeEventListener("toggle", toggled);
-    };
-  }, []);
+  useMenu(button, menu);
 
   return (
     <>
@@ -279,25 +209,8 @@ export function initials(label: string | null): string {
     .toUpperCase();
 }
 
-/** Under the button, lined up with its nearer edge; above when there's no room. */
-export function placeMenu(
-  trigger: { left: number; right: number; top: number; bottom: number },
-  menu: { width: number; height: number },
-  screen: { width: number; height: number },
-): { left: number; top: number } {
-  const gap = 8;
-  const onRight = trigger.left + trigger.right > screen.width;
-  const left = onRight ? trigger.right - menu.width : trigger.left;
-  const below = trigger.bottom + gap;
-  const above = trigger.top - gap - menu.height;
-  return {
-    left: Math.max(gap, Math.min(left, screen.width - menu.width - gap)),
-    top: below + menu.height > screen.height && above >= gap ? above : below,
-  };
-}
-
 // Two classes deep, so an app's own rules for every button or link don't leak in.
-const CSS = `
+export const USER_CSS = `
 :where(.dark, [data-theme="dark"]) .mv-user { color-scheme: dark; }
 .mv-user {
   --mv-user-bg: var(--mv-background, light-dark(#ffffff, #18181b));

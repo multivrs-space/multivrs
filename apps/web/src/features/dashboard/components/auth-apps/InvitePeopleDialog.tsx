@@ -48,7 +48,7 @@ export async function sendInvitations(
 }
 
 /** Addresses typed or pasted any way: lines, commas or spaces. */
-function parse(text: string): string[] {
+export function parseEmails(text: string): string[] {
   return [
     ...new Set(
       text
@@ -73,7 +73,7 @@ export function InvitePeopleDialog({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [skipped, setSkipped] = useState<AuthInviteResult["skipped"]>([]);
-  const emails = parse(text);
+  const emails = parseEmails(text);
   // The link in the email opens there.
   const ready = hasPages(app) || Boolean(app.settings.pages?.sign_up_url);
   const tooMany = emails.length > MOST;

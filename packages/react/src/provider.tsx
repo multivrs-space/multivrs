@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { joinFromLink } from "./organizations";
 import {
   BrowserSession,
   type BrowserSessionOptions,
@@ -105,6 +106,7 @@ export function MultivrsProvider(props: MultivrsProviderProps) {
     // A failed check leaves the state loading; getToken() asks again.
     void source.load().catch(() => undefined);
   }, [source]);
+  useEffect(() => joinFromLink(source), [source]);
   const words = { ...translated, ...props.localization };
   return (
     <Context.Provider value={{ source, data: props.data, words }}>

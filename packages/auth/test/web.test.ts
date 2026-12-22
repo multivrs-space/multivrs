@@ -156,6 +156,14 @@ describe("web helper", () => {
     expect(refreshed.body.expiresAt).toBeGreaterThan(Date.now() / 1000);
     expect(refreshed.response.headers.getSetCookie().join()).toContain("mv_at=");
 
+    // Good for a while yet, and still replaced when asked to.
+    jar.store(refreshed.response);
+    const kept = await read("/api/auth/session?profile=0");
+    expect(kept.response.headers.getSetCookie()).toEqual([]);
+    const renewed = await read("/api/auth/session?renew=1");
+    expect(renewed.response.headers.getSetCookie().join()).toContain("mv_at=");
+    expect(renewed.body.user).toBeDefined();
+
     // Other sites can't read it.
     expect(
       (await read("/api/auth/session", { "sec-fetch-site": "cross-site" })).response.status,

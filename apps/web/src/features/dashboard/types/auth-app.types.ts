@@ -101,8 +101,53 @@ export interface AuthAppSettings {
     reply_to: string | null;
     templates: Partial<Record<AuthEmailKind, AuthEmailTemplate>>;
   };
+  /** Left out by an Auth service older than organizations. */
+  organizations?: AuthOrganizationSettings;
   /** Set by billing: past the plan's emails, sign-in codes pause. */
   limits?: { sign_in_emails_paused: boolean };
+}
+
+/** A role people can have in an organization. */
+export interface AuthRole {
+  key: string;
+  name: string;
+  permissions: string[];
+}
+
+export interface AuthOrganizationSettings {
+  enabled: boolean;
+  /** People can make their own, not only the app's servers. */
+  people_can_create: boolean;
+  /** The app's own, such as `invoices:write`. */
+  permissions: string[];
+  /** Besides admin and member. One called `member` changes what members can do. */
+  roles: AuthRole[];
+}
+
+export interface AuthOrganization {
+  id: string;
+  slug: string;
+  name: string;
+  image_url: string | null;
+  members: number;
+  created_at: string;
+}
+
+export interface AuthOrganizationMember {
+  user_id: string;
+  email: string | null;
+  name: string | null;
+  image_url: string | null;
+  role: string;
+  joined_at: string;
+}
+
+export interface AuthOrganizationInvitation {
+  id: string;
+  email: string;
+  role: string;
+  sent_at: string;
+  expires_at: string;
 }
 
 export type AuthWording = Record<string, Record<string, string>>;

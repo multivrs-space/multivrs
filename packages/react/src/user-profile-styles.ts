@@ -4,6 +4,7 @@ export const PROFILE_CSS = `
 .mv-profile .mv-profile-part { display: grid; }
 .mv-profile .mv-profile-title {
   margin: 0 0 6px; color: inherit; font: inherit; font-size: 17px; font-weight: 600;
+  letter-spacing: normal; text-transform: none;
 }
 .mv-profile .mv-profile-row { border-top: 1px solid var(--mv-form-border); }
 .mv-profile .mv-profile-line {

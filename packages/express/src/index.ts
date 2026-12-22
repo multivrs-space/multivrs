@@ -21,7 +21,7 @@ import { AuthError } from "@multivrs/auth";
 import { type AuthState, createWebAuth, type WebAuthOptions } from "@multivrs/auth/web";
 import type { Request as ExpressRequest, Response as ExpressResponse, NextFunction } from "express";
 
-export { verifyWebhook, type WebhookEvent } from "@multivrs/auth";
+export { allows, verifyWebhook, type WebhookEvent } from "@multivrs/auth";
 export type { AuthState, User };
 export { AuthError };
 

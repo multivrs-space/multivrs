@@ -4,6 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::apps::{App, TokenTemplate};
+use crate::organizations::Membership;
 use crate::sessions::Session;
 use crate::users::User;
 
@@ -55,6 +56,10 @@ fn known(name: &str) -> bool {
             | "user.guest"
             | "session.id"
             | "app.id"
+            | "org.id"
+            | "org.slug"
+            | "org.name"
+            | "org.role"
     ) || ["user.public_metadata", "user.unsafe_metadata"]
         .iter()
         .any(|start| {
@@ -63,10 +68,20 @@ fn known(name: &str) -> bool {
         })
 }
 
-fn lookup(name: &str, app: &App, session: &Session, user: &User) -> Value {
+fn lookup(
+    name: &str,
+    app: &App,
+    session: &Session,
+    user: &User,
+    org: Option<&Membership>,
+) -> Value {
     match name {
         "session.id" => return json!(session.id),
         "app.id" => return json!(app.id),
+        "org.id" => return json!(org.map(|org| &org.id)),
+        "org.slug" => return json!(org.map(|org| &org.slug)),
+        "org.name" => return json!(org.map(|org| &org.name)),
+        "org.role" => return json!(org.map(|org| &org.role)),
         _ if !known(name) => return Value::Null,
         _ => {}
     }
@@ -126,8 +141,15 @@ fn fill(value: &Value, find: &dyn Fn(&str) -> Value) -> Value {
 }
 
 /// Put an app's own claims beside ours, never over them.
-pub fn add(token: &mut Value, own: &Map<String, Value>, app: &App, session: &Session, user: &User) {
-    let find = |name: &str| lookup(name, app, session, user);
+pub fn add(
+    token: &mut Value,
+    own: &Map<String, Value>,
+    app: &App,
+    session: &Session,
+    user: &User,
+    org: Option<&Membership>,
+) {
+    let find = |name: &str| lookup(name, app, session, user, org);
     let mut size = 0;
     for (name, template) in own {
         let value = fill(template, &find);

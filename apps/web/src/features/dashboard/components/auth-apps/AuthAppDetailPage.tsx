@@ -16,6 +16,7 @@ import { AuthInvitations } from "./AuthInvitations";
 import { AuthLanguages } from "./AuthLanguages";
 import { AuthLogs } from "./AuthLogs";
 import { AuthMethods } from "./AuthMethods";
+import { AuthOrganizations } from "./AuthOrganizations";
 import { AuthOverview } from "./AuthOverview";
 import { AuthSessions } from "./AuthSessions";
 import { AuthUsers } from "./AuthUsers";
@@ -24,6 +25,8 @@ import { AuthWebhooks } from "./AuthWebhooks";
 const DESCRIPTIONS: Record<AuthView, string> = {
   overview: "Who is signing up and signing in, and whether it's working.",
   users: "Everyone with an account in this app.",
+  organizations:
+    "Teams, companies or workspaces your users belong to, and their roles there.",
   invitations: "Who you've let in by name, and who is asking to join.",
   methods: "How people prove who they are.",
   access: "Who is allowed to create an account.",
@@ -71,6 +74,8 @@ export function AuthAppDetailPage({
       ) : null}
       {view === "users" ? (
         <AuthUsers app={app} />
+      ) : view === "organizations" ? (
+        <AuthOrganizations app={app} />
       ) : view === "invitations" ? (
         <AuthInvitations app={app} href={href} />
       ) : view === "methods" ? (
