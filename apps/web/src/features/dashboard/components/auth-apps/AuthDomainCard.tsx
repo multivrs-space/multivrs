@@ -81,7 +81,7 @@ export function AuthDomainCard({ app }: { app: AuthAppDetail }) {
             <SettingsBadge>{domain.active ? "Live" : "Pending"}</SettingsBadge>
           ) : null
         }
-        description="Put the pages we host, and the links in your emails, at an address of yours. The first address keeps working."
+        description="Move your live page and your issuer to an address of yours, such as accounts.example.com. The first address keeps working."
         icon={LiveGlobe}
         title="Your own domain"
       >
@@ -160,7 +160,7 @@ export function AuthDomainCard({ app }: { app: AuthAppDetail }) {
                   setDraft(event.target.value);
                   setProblem(null);
                 }}
-                placeholder="login.example.com"
+                placeholder="accounts.example.com"
                 spellCheck={false}
                 value={draft}
               />

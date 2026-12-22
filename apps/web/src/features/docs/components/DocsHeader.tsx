@@ -10,13 +10,14 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { MultivrsMark } from "@/components/brand/Logo";
 import SpecularButton from "@/components/SpecularButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { DocCategory } from "../types";
+import { DocsLink } from "./DocsLink";
+import { useDocsHref } from "./DocsSdkContext";
 
 interface DocsHeaderProps {
   categories?: DocCategory[];
@@ -30,6 +31,7 @@ export function DocsHeader({
   mobileSidebarOpen = false,
 }: DocsHeaderProps) {
   const router = useRouter();
+  const docsHref = useDocsHref();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -79,7 +81,7 @@ export function DocsHeader({
   const handleSelectResult = (href: string) => {
     setSearchOpen(false);
     setSearchQuery("");
-    router.push(href);
+    router.push(docsHref(href));
   };
 
   return (
@@ -88,7 +90,7 @@ export function DocsHeader({
         <div className="w-full flex h-16 items-center">
           {/* Left: Branding Block with exact matching width & border-r to align seamlessly with sidebar */}
           <div className="shrink-0 h-full lg:w-80 xl:w-[320px] lg:border-r border-border flex items-center justify-between gap-3 px-4 sm:px-5">
-            <Link
+            <DocsLink
               href="/docs"
               className="flex items-center gap-3 group shrink-0"
               aria-label="Multivrs Documentation Home"
@@ -102,7 +104,7 @@ export function DocsHeader({
               <span className="px-2.5 py-0.5 rounded-md border border-border bg-muted/90 text-foreground text-[11px] font-mono font-semibold tracking-wider uppercase">
                 DOCS
               </span>
-            </Link>
+            </DocsLink>
 
             {/* Mobile Hamburger Button */}
             <button
@@ -124,37 +126,37 @@ export function DocsHeader({
             {/* Header Nav Links */}
             {/* Only where they fit beside the tools. */}
             <nav className="hidden xl:flex items-center gap-6 text-[13.5px] text-muted-foreground font-medium shrink-0">
-              <Link
+              <DocsLink
                 href="/docs"
                 className="hover:text-foreground transition-colors"
               >
                 Directory
-              </Link>
-              <Link
+              </DocsLink>
+              <DocsLink
                 href="/docs/swift-rust"
                 className="hover:text-foreground transition-colors flex items-center gap-1.5 font-semibold text-purple-300"
               >
                 <span>swift-rust</span>
                 <span className="text-xs">🦀</span>
-              </Link>
-              <Link
+              </DocsLink>
+              <DocsLink
                 href="/docs/api"
                 className="hover:text-foreground transition-colors"
               >
                 API
-              </Link>
-              <Link
+              </DocsLink>
+              <DocsLink
                 href="/docs/sdks"
                 className="hover:text-foreground transition-colors"
               >
                 SDKs
-              </Link>
-              <Link
+              </DocsLink>
+              <DocsLink
                 href="/docs/changelog"
                 className="hover:text-foreground transition-colors"
               >
                 Changelog
-              </Link>
+              </DocsLink>
             </nav>
 
             {/* Right Tools: Search + Bell + Monitor + Dashboard Button */}
@@ -179,13 +181,13 @@ export function DocsHeader({
               </button>
 
               {/* Notification / Changelog Bell Icon */}
-              <Link
+              <DocsLink
                 href="/docs/changelog"
                 className="size-9 rounded-lg hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors hidden sm:flex"
                 title="Changelog & Updates"
               >
                 <Bell className="size-4.5" />
-              </Link>
+              </DocsLink>
 
               {/* Theme Toggle Component */}
               <div className="hidden sm:flex items-center">
@@ -197,7 +199,7 @@ export function DocsHeader({
 
               {/* Dashboard Button */}
               {/* Phones have no room for it beside the logo and search. */}
-              <Link href="/dashboard" className="hidden sm:block">
+              <DocsLink href="/dashboard" className="hidden sm:block">
                 <SpecularButton
                   size="sm"
                   radius={9999}
@@ -211,7 +213,7 @@ export function DocsHeader({
                 >
                   <span className="font-semibold text-xs px-2 py-0.5">Dashboard</span>
                 </SpecularButton>
-              </Link>
+              </DocsLink>
             </div>
           </div>
         </div>

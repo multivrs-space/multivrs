@@ -69,8 +69,7 @@ export const PRODUCT_COLUMNS: NavColumn[] = [
       },
       {
         title: "Auth",
-        href: "https://auth.multivrs.space/",
-        external: true,
+        href: "/docs/auth",
       },
       { title: "Multivrs Agent", href: "/agent" },
       { title: "Multivrs Plugin", href: "/plugin" },

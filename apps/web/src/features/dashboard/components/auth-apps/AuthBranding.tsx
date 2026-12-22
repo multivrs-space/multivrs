@@ -13,12 +13,13 @@ import {
   SettingsCardFooter,
 } from "@/features/dashboard/components/settings/SettingsCard";
 import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
-import { AuthSignInPreview } from "./AuthSignInPreview";
+import { AuthLivePageCard, livePageDraft } from "./AuthLivePageCard";
+import { AddressField, addressOk } from "./AuthLookFields";
+import { AuthSignInPreview, type PreviewPlace } from "./AuthSignInPreview";
 import { useAuthSettings } from "./auth-api";
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 export const DEFAULT_BRAND = "#7c3aed";
-const HTTPS = /^https:\/\/\S+\.\S+/;
 
 /** The colour input only takes six digits. */
 function sixDigits(color: string): string {
@@ -35,8 +36,11 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
   const [logo, setLogo] = useState(stored.logo_url ?? "");
   const [color, setColor] = useState(stored.primary_color ?? DEFAULT_BRAND);
 
+  const [page, setPage] = useState(livePageDraft(stored));
+  const [place, setPlace] = useState<PreviewPlace>("app");
+
   const colorOk = HEX.test(color.trim());
-  const logoOk = !logo.trim() || HTTPS.test(logo.trim());
+  const logoOk = addressOk(logo);
   const ok = colorOk && logoOk;
   const changed =
     name.trim() !== (stored.display_name ?? "") ||
@@ -76,7 +80,7 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
         <SettingsCard id="branding">
           <form onSubmit={submit}>
             <SettingsCardBody
-              description="<SignIn /> in your app starts with these, and so do your emails. The page around the form is yours to design, and CSS variables such as --mv-radius change the rest."
+              description="<SignIn /> in your app, your live page and your emails all start with these. In your app, CSS variables such as --mv-radius change the rest."
               icon={LiveSparkles}
               title="Look"
             >
@@ -150,6 +154,21 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
             />
           </form>
         </SettingsCard>
+        <AuthLivePageCard
+          address={`${app.issuer}/sign-in`}
+          busy={busy}
+          color={colorOk ? color.trim() : DEFAULT_BRAND}
+          draft={page}
+          onChange={(next) => {
+            setPage(next);
+            setPlace("live");
+          }}
+          onSave={async (branding) => {
+            const saved = await save({ branding }, "Your live page is updated");
+            if (saved) setStored(saved.branding);
+          }}
+          stored={stored}
+        />
         <SettingsCard id="badge">
           <SettingsCardBody
             aside={
@@ -174,59 +193,22 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
         badge={!stored.hide_badge}
         color={colorOk ? color.trim() : DEFAULT_BRAND}
         development={app.environment === "development"}
+        live={{
+          look: {
+            headline: page.headline.trim(),
+            homeLink: addressOk(page.home) && !!page.home.trim(),
+            imageUrl: addressOk(page.image) ? page.image.trim() : "",
+            layout: page.layout,
+            tagline: page.tagline.trim(),
+          },
+          onPlace: setPlace,
+          place,
+        }}
         logoUrl={logoOk ? logo.trim() : ""}
         methods={app.settings.methods}
         name={name.trim() || app.name}
         providers={app.providers}
       />
-    </div>
-  );
-}
-
-function AddressField({
-  id,
-  label,
-  hint,
-  ok,
-  value,
-  onChange,
-  placeholder,
-}: {
-  id: string;
-  label: string;
-  hint: string;
-  ok: boolean;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <div className="grid gap-2">
-      <Label className="text-xs" htmlFor={id}>
-        {label}
-      </Label>
-      <Input
-        aria-describedby={`${id}-hint`}
-        aria-invalid={!ok}
-        autoComplete="off"
-        className={DASH_FIELD}
-        id={id}
-        inputMode="url"
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        spellCheck={false}
-        value={value}
-      />
-      <p
-        className={
-          ok
-            ? "text-[12px] text-muted-foreground"
-            : "text-[12px] text-destructive"
-        }
-        id={`${id}-hint`}
-      >
-        {ok ? hint : "Use an address that starts with https://."}
-      </p>
     </div>
   );
 }

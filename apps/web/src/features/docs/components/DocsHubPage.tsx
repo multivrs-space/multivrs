@@ -32,11 +32,11 @@ import {
   Workflow,
   Zap,
 } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { AcidSquaresBackground } from "@/components/marketing/AcidSquaresBackground";
 import SpecularButton from "@/components/SpecularButton";
 import type { DocCategory } from "../types";
+import { DocsLink } from "./DocsLink";
 
 const CLI_SNIPPETS = {
   "swift-rust": {
@@ -165,7 +165,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
 
           {/* Marketing SpecularButton Actions */}
           <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Link href="/docs/swift-rust">
+            <DocsLink href="/docs/swift-rust">
               <SpecularButton
                 size="sm"
                 radius={9999}
@@ -181,9 +181,9 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                   <ArrowRight className="size-3.5" />
                 </span>
               </SpecularButton>
-            </Link>
+            </DocsLink>
 
-            <Link href="/docs/quickstart">
+            <DocsLink href="/docs/quickstart">
               <SpecularButton
                 size="sm"
                 radius={9999}
@@ -199,9 +199,9 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                   <span>60-Second Quickstart</span>
                 </span>
               </SpecularButton>
-            </Link>
+            </DocsLink>
 
-            <Link href="/docs/products/cli">
+            <DocsLink href="/docs/products/cli">
               <SpecularButton
                 size="sm"
                 radius={9999}
@@ -217,7 +217,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                   <span>CLI Reference</span>
                 </span>
               </SpecularButton>
-            </Link>
+            </DocsLink>
           </div>
         </div>
 
@@ -282,7 +282,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Card 1: swift-rust Flagship */}
-            <Link
+            <DocsLink
               href="/docs/swift-rust"
               className="group relative rounded-xl border border-purple-500/30 bg-muted/40 hover:bg-muted/70 p-6 backdrop-blur-md transition-all duration-300 hover:border-purple-500/60 flex flex-col justify-between overflow-hidden shadow-lg hover:shadow-purple-500/10"
             >
@@ -303,10 +303,10 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                 <span>Read framework guide</span>
                 <ArrowRight className="size-3" />
               </div>
-            </Link>
+            </DocsLink>
 
             {/* Card 2: multivrs CLI */}
-            <Link
+            <DocsLink
               href="/docs/products/cli"
               className="group relative rounded-xl border border-border bg-muted/40 hover:bg-muted/70 p-6 backdrop-blur-md transition-all duration-300 hover:border-border flex flex-col justify-between overflow-hidden shadow-md"
             >
@@ -327,10 +327,10 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                 <span>View CLI commands</span>
                 <ArrowRight className="size-3" />
               </div>
-            </Link>
+            </DocsLink>
 
             {/* Card 3: Edge Services */}
-            <Link
+            <DocsLink
               href="/docs/services/anycast-cdn"
               className="group relative rounded-xl border border-border bg-muted/40 hover:bg-muted/70 p-6 backdrop-blur-md transition-all duration-300 hover:border-border flex flex-col justify-between overflow-hidden shadow-md"
             >
@@ -351,10 +351,10 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                 <span>Explore all services</span>
                 <ArrowRight className="size-3" />
               </div>
-            </Link>
+            </DocsLink>
 
             {/* Card 4: Multivrs Mail */}
-            <Link
+            <DocsLink
               href="/docs/mail"
               className="group relative rounded-xl border border-border bg-muted/40 hover:bg-muted/70 p-6 backdrop-blur-md transition-all duration-300 hover:border-border flex flex-col justify-between overflow-hidden shadow-md"
             >
@@ -375,7 +375,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                 <span>Explore Mail platform</span>
                 <ArrowRight className="size-3" />
               </div>
-            </Link>
+            </DocsLink>
           </div>
         </div>
 
@@ -391,7 +391,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {products.map((p) => (
-              <Link
+              <DocsLink
                 key={p.id}
                 href={p.href}
                 className="group flex flex-col justify-between p-4 rounded-xl border border-border bg-card/60 hover:bg-muted/70 hover:border-border transition-all duration-200"
@@ -413,7 +413,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                   <span>Learn more</span>
                   <ArrowRight className="size-2.5" />
                 </div>
-              </Link>
+              </DocsLink>
             ))}
           </div>
         </div>
@@ -430,7 +430,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {services.map((s) => (
-              <Link
+              <DocsLink
                 key={s.id}
                 href={s.href}
                 className="group flex items-start gap-3.5 p-4 rounded-xl border border-border bg-card/60 hover:bg-muted/70 hover:border-border transition-all duration-200"
@@ -444,7 +444,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
                   </span>
                   <p className="text-xs text-muted-foreground leading-relaxed">{s.summary}</p>
                 </div>
-              </Link>
+              </DocsLink>
             ))}
           </div>
         </div>
@@ -458,7 +458,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {FRAMEWORK_QUICKSTARTS.map((fw) => (
-              <Link
+              <DocsLink
                 key={fw.name}
                 href={fw.href}
                 className={`flex items-center justify-between p-3 rounded-lg border transition-all ${
@@ -469,7 +469,7 @@ export function DocsHubPage({ categories = [] }: DocsHubPageProps) {
               >
                 <span className="text-xs font-semibold">{fw.label}</span>
                 <ArrowRight className="size-3 text-muted-foreground" />
-              </Link>
+              </DocsLink>
             ))}
           </div>
         </div>
