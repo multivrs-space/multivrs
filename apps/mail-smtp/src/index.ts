@@ -1,54 +1,58 @@
-import { simpleParser } from "mailparser";
-import { SMTPServer } from "smtp-server";
-import { smtpConfig } from "./config";
-import { authorize, submitMail } from "./control-plane";
+import { Certificates } from "./certificate";
+import { type Certificate, smtpConfig } from "./config";
+import { smtpServer } from "./server";
+
+const CHECK_EVERY = 12 * 60 * 60 * 1000;
+const FIRST_RETRY = 60 * 1000;
+const LONGEST_RETRY = 60 * 60 * 1000;
 
 const config = smtpConfig();
-const credentials = new WeakMap<object, string>();
+const say = (line: string) => process.stdout.write(`${line}\n`);
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-const server = new SMTPServer({
-  key: config.tlsKey,
-  cert: config.tlsCert,
-  disabledCommands: config.allowInsecureLocal ? ["STARTTLS"] : [],
-  authOptional: false,
-  allowInsecureAuth: config.allowInsecureLocal,
-  size: 25 * 1024 * 1024,
-  async onAuth(auth, session, callback) {
+const servers: ReturnType<typeof smtpServer>[] = [];
+function listen(certificate: Certificate | null) {
+  const open = (port: number, secure: boolean) => {
+    const server = smtpServer(config, certificate, secure);
+    server.listen(port, () => say(`Multivrs SMTP listening on ${port}`));
+    servers.push(server);
+  };
+  open(config.port, false);
+  if (config.securePort && certificate) open(config.securePort, true);
+}
+
+async function withOwnCertificate() {
+  const certificates = new Certificates(config);
+  certificates.listen();
+  const saved = await certificates.saved();
+  if (saved) listen(saved);
+  let retry = FIRST_RETRY;
+  for (;;) {
     try {
-      if (auth.method !== "PLAIN" && auth.method !== "LOGIN") {
-        callback(new Error("Unsupported authentication method"));
-        return;
-      }
-      if (!auth.username || !auth.password) {
-        callback(new Error("A username and password are required"));
-        return;
-      }
-      if (!(await authorize(config.controlPlaneUrl, auth.username, auth.password))) {
-        callback(new Error("Invalid SMTP credentials"));
-        return;
-      }
-      credentials.set(session, auth.password);
-      callback(null, { user: auth.username });
-    } catch {
-      callback(new Error("SMTP authentication is temporarily unavailable"));
-    }
-  },
-  async onData(stream, session, callback) {
-    try {
-      const password = credentials.get(session);
-      if (!password) throw new Error("SMTP session is not authenticated");
-      const mail = await simpleParser(stream, { skipHtmlToText: true });
-      await submitMail(config.controlPlaneUrl, password, mail);
-      callback();
+      const { certificate, isNew } = await certificates.current();
+      if (!servers.length) listen(certificate);
+      else if (isNew) for (const server of servers) server.updateSecureContext(certificate);
+      if (isNew) say(`New certificate for ${config.hostname}`);
+      retry = FIRST_RETRY;
+      await wait(CHECK_EVERY);
     } catch (error) {
-      callback(error instanceof Error ? error : new Error("Mail submission failed"));
+      // Ask less and less often: the authority limits failed tries.
+      const reason = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`No certificate yet, next try in ${retry / 60_000} min: ${reason}\n`);
+      await wait(retry);
+      retry = Math.min(retry * 2, LONGEST_RETRY);
     }
-  },
-});
+  }
+}
 
-server.on("error", (error) => {
-  process.stderr.write(`SMTP gateway error: ${String(error)}\n`);
-});
-server.listen(config.port, () => {
-  process.stdout.write(`Multivrs SMTP listening on ${config.port}\n`);
-});
+if (config.certificate || config.allowInsecureLocal) listen(config.certificate);
+else void withOwnCertificate();
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    let open = servers.length;
+    if (!open) process.exit(0);
+    for (const server of servers) server.close(() => --open || process.exit(0));
+    setTimeout(() => process.exit(0), 20_000).unref();
+  });
+}

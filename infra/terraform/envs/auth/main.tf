@@ -210,6 +210,7 @@ module "data_api" {
   source          = "../../modules/data-api"
   name            = "multivrs-data-api"
   domain          = var.data_api_domain
+  more_domains    = { (var.data_app_domain) = var.data_app_domain_ready }
   vpc_id          = module.network.vpc_id
   subnet_ids      = module.network.public_subnet_ids
   kms_key_arn     = aws_kms_key.auth.arn

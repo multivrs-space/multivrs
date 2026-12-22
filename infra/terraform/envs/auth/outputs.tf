@@ -31,12 +31,20 @@ output "dns_records" {
 output "dashboard_environment" {
   value = {
     MULTIVRS_AUTH_API_URL = "https://${var.domain}"
-    MULTIVRS_DATA_API_URL = "https://${var.data_api_domain}"
+    MULTIVRS_DATA_API_URL = "https://${var.data_app_domain_ready ? var.data_app_domain : var.data_api_domain}"
   }
 }
 
 output "data_api_repository_url" {
   value = module.data_api.repository_url
+}
+
+# For the DNS of the domain customers use.
+output "data_app_dns_records" {
+  value = {
+    certificate = module.data_api.more_certificate_records[var.data_app_domain]
+    address     = module.service.address
+  }
 }
 
 output "data_api_certificate_record" {

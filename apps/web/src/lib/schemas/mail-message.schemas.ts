@@ -29,6 +29,11 @@ export const composeMailBaseSchema = z.object({
           .int()
           .positive()
           .max(5 * 1024 * 1024),
+        /** A picture the message shows itself, as `cid:<contentId>`. */
+        contentId: z
+          .string()
+          .regex(/^[^\s<>]{1,500}$/)
+          .optional(),
       }),
     )
     .max(5)

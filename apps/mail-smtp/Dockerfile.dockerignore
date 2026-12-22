@@ -1,0 +1,9 @@
+# The build context is the repo root. Send only what the Dockerfile copies.
+*
+!package.json
+!bun.lock
+!apps/*/package.json
+!packages/*/package.json
+!apps/mail-smtp/src
+**/node_modules
+**/.env*

@@ -60,6 +60,18 @@ variable "data_api_domain" {
   default = "data.multivrs.space"
 }
 
+variable "data_app_domain" {
+  description = "The database API's address for customers. `data_api_domain` keeps answering for apps set up with it."
+  type        = string
+  default     = "data.multivrs.app"
+}
+
+variable "data_app_domain_ready" {
+  description = "Answer there. Only once its certificate is issued and its DNS records work; `scripts/auth-aws.sh databases` checks and sets it."
+  type        = bool
+  default     = false
+}
+
 variable "data_api_image_tag" {
   description = "Tag of the database API's image. Null until it's time to run it."
   type        = string

@@ -1,41 +1,36 @@
-import type { AddressObject, ParsedMail } from "mailparser";
+import { RejectedMail, type Submission } from "./message";
 
-function addresses(value: AddressObject | AddressObject[] | undefined) {
-  const values = Array.isArray(value) ? value : value ? [value] : [];
-  return values.flatMap((item) => item.value.map(({ address }) => address).filter(Boolean));
-}
+const TIMEOUT = 25_000;
 
-export async function authorize(controlPlaneUrl: string, username: string, password: string) {
-  const response = await fetch(`${controlPlaneUrl}/api/v1/mail/smtp/auth`, {
+function post(url: string, password: string, body: unknown) {
+  return fetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${password}`, "content-type": "application/json" },
-    body: JSON.stringify({ username }),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT),
   });
-  return response.ok;
 }
 
-export async function submitMail(controlPlaneUrl: string, password: string, mail: ParsedMail) {
-  const from = addresses(mail.from)[0];
-  const to = addresses(mail.to);
-  if (!from || !to.length) throw new Error("A sender and recipient are required");
-  const response = await fetch(`${controlPlaneUrl}/api/v1/mail/smtp/send`, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${password}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
-      to,
-      cc: addresses(mail.cc),
-      bcc: addresses(mail.bcc),
-      subject: mail.subject ?? "(no subject)",
-      text: mail.text,
-      html: typeof mail.html === "string" ? mail.html : undefined,
-    }),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Mail submission rejected (${response.status}): ${detail.slice(0, 300)}`);
+/** Whether the login is good. Throws when we couldn't find out. */
+export async function authorize(controlPlaneUrl: string, username: string, password: string) {
+  const response = await post(`${controlPlaneUrl}/api/v1/mail/smtp/auth`, password, { username });
+  if (response.ok) return true;
+  if (response.status < 500 && response.status !== 429) return false;
+  throw new Error(`Login check answered ${response.status}`);
+}
+
+export async function submitMail(controlPlaneUrl: string, password: string, mail: Submission) {
+  const response = await post(`${controlPlaneUrl}/api/v1/mail/smtp/send`, password, mail);
+  if (response.ok) return;
+  if (response.status === 413) throw new RejectedMail("The message is too large", 552);
+  if (response.status >= 500 || response.status === 429) {
+    // The mail program keeps it and tries again.
+    throw new Error(`Sending answered ${response.status}`);
   }
+  const body = (await response.json().catch(() => null)) as {
+    error?: { message?: string };
+  } | null;
+  // One line: a line break would end the reply early.
+  const reason = body?.error?.message?.replace(/\s+/g, " ").slice(0, 300);
+  throw new RejectedMail(reason || "The message was refused");
 }

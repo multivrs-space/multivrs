@@ -1,4 +1,5 @@
 import "server-only";
+import { formatAddress } from "@/lib/mail/format-address";
 import { isAuthenticatedSendingDomain } from "@/lib/mail/mail-domain-dns";
 import { configuredMailProvider } from "@/lib/mail/ses-mail.provider";
 import { prisma } from "@/lib/prisma";
@@ -58,9 +59,7 @@ export async function deliverMailMessage(userId: string, messageId: string) {
       },
     );
     const result = await configuredMailProvider(userId).send({
-      from: message.fromName
-        ? `${message.fromName} <${message.fromAddress}>`
-        : message.fromAddress,
+      from: formatAddress(message.fromName, message.fromAddress),
       to: message.toAddresses,
       cc: message.ccAddresses,
       bcc: message.bccAddresses,
