@@ -95,7 +95,7 @@ resource "aws_ecr_lifecycle_policy" "this" {
 resource "aws_security_group" "this" {
   count       = local.runs
   name        = var.name
-  description = "Mail programs, and the certificate authority's check on port 80"
+  description = "Mail programs, and the certificate check on port 80"
   vpc_id      = var.vpc_id
 
   dynamic "ingress" {
