@@ -36,7 +36,7 @@ export function ProjectImportBasics({
   project: Project | null;
 }) {
   const [root, setRoot] = useState(config.rootDirectory);
-  const slug = project?.slug ?? slugify(config.projectName);
+  const address = project?.address ?? slugify(config.projectName);
   return (
     <DashCard aria-label="Project">
       <DashCardHeader
@@ -63,12 +63,18 @@ export function ProjectImportBasics({
             <LiveGlobe className="size-3 shrink-0" strokeWidth={2} />
             <span className="truncate font-geist-mono">
               https://
-              <span className="text-foreground">{slug || "your-project"}</span>.
-              {deploymentDomain}
+              <span className="text-foreground">
+                {address || "your-project"}
+              </span>
+              .{deploymentDomain}
             </span>
             {project ? (
               <span className="shrink-0">· already created</span>
-            ) : null}
+            ) : (
+              <span className="shrink-0">
+                · or close to it, if that's taken
+              </span>
+            )}
           </span>
         </div>
         <FrameworkField

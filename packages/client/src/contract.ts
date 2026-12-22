@@ -35,6 +35,8 @@ export const projectSchema = z.object({
   id: z.string(),
   name: z.string(),
   slug: z.string(),
+  /** Its name under the deployment domain, unique across accounts. */
+  address: z.string().optional(),
   framework: z.enum(FRAMEWORK_IDS).nullable(),
   repositoryUrl: repositoryUrlSchema.nullable(),
   /** Build settings repository builds use unless a deploy names its own. Null: detected. */

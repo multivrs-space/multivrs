@@ -130,7 +130,11 @@ export function ProjectChoiceCard({
           <div className="mt-4 max-w-md">
             <ConnectChoice
               description={connects}
-              onChange={setConnect}
+              onChange={(answer) => {
+                setConnect(answer);
+                // Already there, so No leaves nothing to save.
+                if (!changed && !answer) setAsking(false);
+              }}
               project={projects.find(({ id }) => id === chosen)?.name}
               value={connect}
             />
@@ -141,7 +145,14 @@ export function ProjectChoiceCard({
         action={
           <div className="flex gap-2">
             {inProject && connects && !question ? (
-              <Button onClick={() => setAsking(true)} size="sm" variant="quiet">
+              <Button
+                onClick={() => {
+                  setConnect(null);
+                  setAsking(true);
+                }}
+                size="sm"
+                variant="quiet"
+              >
                 Connect to project
               </Button>
             ) : null}
@@ -149,8 +160,7 @@ export function ProjectChoiceCard({
               disabled={
                 busy ||
                 !(changed || asking) ||
-                Boolean(question && connect === null) ||
-                (!changed && connect === false)
+                Boolean(question && connect === null)
               }
               onClick={() => void save()}
               size="sm"

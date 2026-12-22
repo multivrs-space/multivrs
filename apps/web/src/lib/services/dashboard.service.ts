@@ -41,6 +41,7 @@ export const dashboardProjectOptions = cache(
         OR: projectAccessWhere(viewerId),
       },
       select: {
+        address: true,
         slug: true,
         name: true,
         productionDeploymentId: true,
@@ -56,7 +57,7 @@ export const dashboardProjectOptions = cache(
       slug: project.slug,
       name: project.name,
       faviconUrl: projectFavicon({
-        slug: project.slug,
+        address: project.address,
         productionDeploymentId: project.productionDeploymentId,
         hostname: project.domains[0]?.hostname ?? null,
       }),
@@ -91,7 +92,7 @@ export const dashboardProjects = cache(async function dashboardProjects(
     // URL only when no deployment domain is configured (local development).
     const siteUrl = hostname
       ? `https://${hostname}`
-      : (projectUrl(project.slug) ?? generatedDeploymentUrl);
+      : (projectUrl(project.address) ?? generatedDeploymentUrl);
     const repositoryLabel = project.repositoryUrl
       ? new URL(project.repositoryUrl).pathname
           .replace(/^\//, "")

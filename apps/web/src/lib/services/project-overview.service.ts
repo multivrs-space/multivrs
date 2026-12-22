@@ -66,7 +66,7 @@ export async function getProjectOverview(
   const hostname =
     project.domains.find((domain) => domain.verified)?.hostname ?? null;
   return {
-    address: projectUrl(project.slug),
+    address: projectUrl(project.address),
     analytics: await getProjectAnalytics(project.id),
     createdAt: project.createdAt.toISOString(),
     domains: project.domains.map((domain) => ({
@@ -77,7 +77,7 @@ export async function getProjectOverview(
           : "Pending",
     })),
     faviconUrl: projectFavicon({
-      slug: project.slug,
+      address: project.address,
       productionDeploymentId: project.productionDeploymentId,
       hostname,
     }),

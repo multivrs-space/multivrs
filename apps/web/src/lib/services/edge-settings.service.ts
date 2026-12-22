@@ -84,7 +84,7 @@ export async function purgeProjectCache(
   const hosts = [
     ...(project?.domains.map((domain) => domain.hostname) ?? []),
     ...(deploymentDomain && project
-      ? [`${project.slug}.${deploymentDomain}`]
+      ? [`${project.address}.${deploymentDomain}`]
       : []),
   ];
   if (!hosts.length) return;

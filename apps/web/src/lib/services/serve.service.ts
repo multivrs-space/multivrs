@@ -163,18 +163,18 @@ export async function resolveHostname(
     where: { id: alias },
   });
   if (deployment) return readyResolution(deployment);
-  const project = await prisma.project.findFirst({
-    where: { slug: alias },
+  const project = await prisma.project.findUnique({
+    where: { address: alias },
     include: { productionDeployment: true },
   });
   return readyResolution(project?.productionDeployment ?? null);
 }
 
 /** The project's stable address, which always serves its production deployment. */
-export function projectUrl(slug: string): string | null {
+export function projectUrl(address: string): string | null {
   const baseDomain = process.env.MULTIVRS_DEPLOYMENT_DOMAIN;
   if (!baseDomain) return null;
-  return `${process.env.MULTIVRS_DEPLOYMENT_PROTOCOL ?? "https"}://${slug}.${baseDomain}`;
+  return `${process.env.MULTIVRS_DEPLOYMENT_PROTOCOL ?? "https"}://${address}.${baseDomain}`;
 }
 
 export function deploymentUrl(deploymentId: string): string {

@@ -60,8 +60,8 @@ export function NewProjectImportFlow({
     url: search.get("s") || "",
   };
   const deployment = useDeploymentImport(source);
-  const slug = deployment.project?.slug ?? slugify(config.projectName);
-  const address = `https://${slug}.${deploymentDomain}`;
+  const name = deployment.project?.address ?? slugify(config.projectName);
+  const address = `https://${name}.${deploymentDomain}`;
 
   // Boot the build machine while the form is being checked, not after Deploy.
   useEffect(() => warmBuildMachine({ account: username }), [username]);
