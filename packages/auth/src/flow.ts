@@ -33,6 +33,8 @@ const STEPS: Record<Exclude<FlowStep, "arrive">, readonly string[]> = {
   "provider/verify": ["step", "email", "code"],
   link: ["token"],
   "link/open": ["token"],
+  "passkey/start": [],
+  "passkey/finish": ["step", "credential"],
   "sign-up": ["email", "password", "name", "username", "accepts_terms", "proof"],
   "email/verify": ["email", "code"],
   "email/resend": ["email"],
@@ -142,6 +144,7 @@ export async function handleFlow(
       const options = await auth.flowOptions(
         query.get("language") ?? undefined,
         query.get("invite") ?? undefined,
+        origin,
       );
       const { notice, next } = cookies;
       return reply(answer({ ...options, notice: notice ?? null, next: nextFrom(next) }), {
@@ -176,6 +179,7 @@ export async function handleFlow(
   try {
     const { tokens, ...result } = await auth.flow(step as FlowStep, body, {
       ...visitorOf(request),
+      origin,
       session: cookies.session,
       browser,
       returnTo: headerPath(asked.get("return_to")),

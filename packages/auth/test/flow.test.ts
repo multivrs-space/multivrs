@@ -75,6 +75,23 @@ describe("the app's own sign-in form", () => {
     expect(badKey.headers.getSetCookie()).toHaveLength(0);
   });
 
+  test("a passkey is asked for by the site they're on", async () => {
+    const asks = {
+      status: "use_passkey",
+      step: "tok",
+      passkey: { publicKey: { challenge: "AA" } },
+    };
+    const { asked, post } = site(() => Response.json(asks));
+    const spoofed = { "x-multivrs-origin": "https://evil.example" };
+    expect(await (await post("passkey/start", {}, spoofed)).json()).toEqual(asks);
+    expect(new Headers(asked[0]?.init?.headers).get("x-multivrs-origin")).toBe(ORIGIN);
+    await post("passkey/finish", { step: "tok", credential: { id: "x" }, extra: 1 });
+    expect(JSON.parse(String(asked[1]?.init?.body))).toEqual({
+      step: "tok",
+      credential: { id: "x" },
+    });
+  });
+
   test("takes a body the framework has already read", async () => {
     const { auth } = site(signedIn);
     const request = () =>

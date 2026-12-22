@@ -17,6 +17,7 @@ use super::{email_links, hosted, oidc, social, waitlist};
 use crate::account::tell_backup_used;
 use crate::apps::{self, App, SignUpMode, TwoFactor};
 use crate::error::{ApiError, ApiResult};
+use crate::passkeys::{self, Answer, Site};
 use crate::providers::{self, Provider};
 use crate::ratelimit::MINUTE;
 use crate::steps::{
@@ -24,8 +25,8 @@ use crate::steps::{
 };
 use crate::users::{self, User, normalize_email};
 use crate::{
-    Client, HostApp, State, audit, challenge, crypto, google, guests, invitations, organizations, second_factor,
-    sessions, verify, views, words,
+    Client, HostApp, State, audit, challenge, crypto, google, guests, invitations, organizations,
+    second_factor, sessions, verify, views, words,
 };
 
 pub const BASE: &str = "/v1/flow/";
@@ -44,6 +45,8 @@ pub fn router() -> Router<State> {
         .route("/v1/flow/provider/verify", post(provider_verify))
         .route("/v1/flow/link", post(link))
         .route("/v1/flow/link/open", post(open_link))
+        .route("/v1/flow/passkey/start", post(start_passkey))
+        .route("/v1/flow/passkey/finish", post(finish_passkey))
         .route("/v1/flow/sign-up", post(sign_up))
         .route("/v1/flow/email/verify", post(verify_email))
         .route("/v1/flow/email/resend", post(resend))
@@ -72,6 +75,8 @@ struct Caller {
     browser: Option<String>,
     /// Where on their site they were going.
     return_to: Option<String>,
+    /// The address of the page they're on.
+    origin: Option<String>,
 }
 
 impl FromRequestParts<State> for Caller {
@@ -119,6 +124,7 @@ impl FromRequestParts<State> for Caller {
                 proof,
                 browser,
                 return_to,
+                origin: own("x-multivrs-origin"),
             });
         }
         match text(&parts.headers, header::ORIGIN) {
@@ -130,6 +136,7 @@ impl FromRequestParts<State> for Caller {
                 proof,
                 browser,
                 return_to,
+                origin: Some(origin),
             }),
             _ => Err(ApiError::Unauthorized),
         }
@@ -156,6 +163,14 @@ impl Caller {
         };
         let user = users::by_id(&state.db, app_id, &session.user_id).await?;
         Ok(user.filter(|user| user.guest && !user.banned))
+    }
+
+    /// Where a passkey would be used.
+    fn site(&self) -> ApiResult<Site> {
+        self.origin
+            .as_deref()
+            .and_then(|origin| Site::of(&self.app, origin))
+            .ok_or_else(|| ApiError::BadRequest("wrong_address", passkeys::NOT_HERE.into()))
     }
 
     fn context<'a>(&'a self, state: &'a State) -> Context<'a> {
@@ -317,6 +332,8 @@ async fn options(
         // The form always takes a code, which comes with any link.
         "email_code": methods.emails(),
         "username": methods.username,
+        // Only where the page asking could use one.
+        "passkey": methods.passkey && caller.site().is_ok(),
         "providers": ids,
         "provider_buttons": buttons,
         "min_password_length": settings.password.min_length.max(8),
@@ -423,6 +440,37 @@ async fn second(
             Ok(answer)
         }
     }
+}
+
+/// What their browser needs to ask for a passkey.
+async fn start_passkey(AxState(state): AxState<State>, caller: Caller) -> ApiResult<Json<Value>> {
+    let started = steps::ask_passkey(caller.context(&state), &caller.site()?)
+        .await?
+        .map_err(refused)?;
+    Ok(Json(json!({
+        "status": "use_passkey",
+        "step": started.token,
+        "passkey": started.options,
+    })))
+}
+
+#[derive(Deserialize)]
+struct PasskeyBody {
+    step: String,
+    credential: Answer,
+}
+
+async fn finish_passkey(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Json(body): Json<PasskeyBody>,
+) -> ApiResult<Json<Value>> {
+    let site = caller.site()?;
+    let cx = caller.context(&state);
+    let user = steps::check_passkey(cx, &site, &body.step, &body.credential)
+        .await?
+        .map_err(refused)?;
+    caller.sign_in(&state, SignedIn::by_passkey(&user)).await
 }
 
 #[derive(Deserialize)]
@@ -545,7 +593,7 @@ async fn terms(
         user: &user,
         method: &held.method,
         second: held.second.as_deref(),
-        two_factor: held.second.is_some(),
+        two_factor: held.second.is_some() || held.method == steps::PASSKEY,
     };
     caller.sign_in(&state, signed_in).await
 }

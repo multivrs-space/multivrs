@@ -1,5 +1,6 @@
-//! Passkeys (WebAuthn). Each belongs to one app's own address, and always
-//! asks for a fingerprint, face or device PIN, so one counts as two factors.
+//! Passkeys (WebAuthn). Each belongs to the site it was made on: the app's own,
+//! or the page Auth serves for it. It always asks for a fingerprint, face or
+//! device PIN, so one counts as two factors.
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -15,11 +16,14 @@ use webauthn_rs::prelude::{
     RegisterPublicKeyCredential, Webauthn, WebauthnBuilder,
 };
 
-use crate::apps::App;
+use crate::apps::{self, App};
 use crate::users::User;
 use crate::{State, crypto};
 
 pub const MAX_PER_USER: i64 = 20;
+pub const OFF: &str = "Passkeys are turned off for this app.";
+/// On a page at an address the app hasn't told us about.
+pub const NOT_HERE: &str = "Passkeys can't be used at this address.";
 
 #[derive(Clone, Debug, FromRow, Serialize)]
 pub struct SavedPasskey {
@@ -37,12 +41,44 @@ pub struct Started {
     pub options: Value,
 }
 
-fn webauthn(state: &State, app: &App) -> anyhow::Result<Webauthn> {
-    let origin = Url::parse(&app.origin(&state.config))?;
-    let host = origin.host_str().context("app address")?;
-    Ok(WebauthnBuilder::new(host, &origin)?
-        .rp_name(app.display_name())
-        .build()?)
+/// The site asking for a passkey. Browsers only offer one where it was made.
+pub struct Site {
+    origin: Url,
+    /// The name the passkey is kept under.
+    host: String,
+}
+
+impl Site {
+    /// The page Auth serves for this app.
+    pub fn live(state: &State, app: &App) -> anyhow::Result<Self> {
+        let origin = Url::parse(&app.origin(&state.config))?;
+        let host = origin.host_str().context("app address")?.to_string();
+        Ok(Self { origin, host })
+    }
+
+    /// One of the app's own sites, from the address its page is at. None when
+    /// it isn't one of them, or has no name for a passkey to go by.
+    pub fn of(app: &App, origin: &str) -> Option<Self> {
+        if !apps::browser_origin_allowed(app, origin) {
+            return None;
+        }
+        let origin = Url::parse(origin).ok()?;
+        let domain = origin.domain()?;
+        // example.com and www.example.com are one site to everyone but a
+        // browser. Nothing wider: the rest of a domain may be someone else's.
+        let host = domain
+            .strip_prefix("www.")
+            .filter(|rest| rest.contains('.'))
+            .unwrap_or(domain)
+            .to_string();
+        Some(Self { origin, host })
+    }
+
+    fn webauthn(&self, app: &App) -> anyhow::Result<Webauthn> {
+        Ok(WebauthnBuilder::new(&self.host, &self.origin)?
+            .rp_name(app.display_name())
+            .build()?)
+    }
 }
 
 /// The id a passkey carries for its user: the same one, without the prefix.
@@ -102,7 +138,12 @@ pub async fn list(db: &PgPool, app_id: &str, user_id: &str) -> sqlx::Result<Vec<
     .await
 }
 
-pub async fn start_adding(state: &State, app: &App, user: &User) -> anyhow::Result<Started> {
+pub async fn start_adding(
+    state: &State,
+    app: &App,
+    site: &Site,
+    user: &User,
+) -> anyhow::Result<Started> {
     let existing: Vec<(Json<Passkey>,)> =
         sqlx::query_as("SELECT credential FROM passkeys WHERE app_id = $1 AND user_id = $2")
             .bind(&app.id)
@@ -115,7 +156,7 @@ pub async fn start_adding(state: &State, app: &App, user: &User) -> anyhow::Resu
         .collect();
     let account = user.email.as_deref().unwrap_or(&user.id);
     let label = user.name.as_deref().unwrap_or(account);
-    let (challenge, registration) = webauthn(state, app)?.start_passkey_registration(
+    let (challenge, registration) = site.webauthn(app)?.start_passkey_registration(
         handle(&user.id)?,
         account,
         label,
@@ -140,6 +181,7 @@ pub struct NewCredential(RegisterPublicKeyCredential);
 pub async fn finish_adding(
     state: &State,
     app: &App,
+    site: &Site,
     user: &User,
     token: &str,
     credential: &NewCredential,
@@ -150,14 +192,16 @@ pub async fn finish_adding(
     else {
         return Ok(false);
     };
-    let passkey =
-        match webauthn(state, app)?.finish_passkey_registration(&credential.0, &registration) {
-            Ok(passkey) => passkey,
-            Err(error) => {
-                tracing::warn!(?error, "passkey not added");
-                return Ok(false);
-            }
-        };
+    let passkey = match site
+        .webauthn(app)?
+        .finish_passkey_registration(&credential.0, &registration)
+    {
+        Ok(passkey) => passkey,
+        Err(error) => {
+            tracing::warn!(?error, "passkey not added");
+            return Ok(false);
+        }
+    };
     let credential_id: &[u8] = passkey.cred_id().as_ref();
     let added = sqlx::query(
         "INSERT INTO passkeys (id, app_id, user_id, credential_id, credential, name) \
@@ -177,8 +221,8 @@ pub async fn finish_adding(
     Ok(added == 1)
 }
 
-pub async fn start_sign_in(state: &State, app: &App) -> anyhow::Result<Started> {
-    let (challenge, pending) = webauthn(state, app)?.start_discoverable_authentication()?;
+pub async fn start_sign_in(state: &State, app: &App, site: &Site) -> anyhow::Result<Started> {
+    let (challenge, pending) = site.webauthn(app)?.start_discoverable_authentication()?;
     let options = serde_json::to_value(challenge)?;
     Ok(Started {
         token: save_challenge(state, app, None, &pending).await?,
@@ -193,6 +237,7 @@ pub struct Answer(PublicKeyCredential);
 pub async fn finish_sign_in(
     state: &State,
     app: &App,
+    site: &Site,
     token: &str,
     answer: &Answer,
 ) -> anyhow::Result<Option<String>> {
@@ -201,7 +246,7 @@ pub async fn finish_sign_in(
     else {
         return Ok(None);
     };
-    let webauthn = webauthn(state, app)?;
+    let webauthn = site.webauthn(app)?;
     let Ok((user_handle, credential_id)) = webauthn.identify_discoverable_authentication(&answer.0)
     else {
         return Ok(None);

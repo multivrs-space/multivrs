@@ -45,6 +45,8 @@ export interface FlowOptions {
   password: boolean;
   emailCode: boolean;
   username: boolean;
+  /** People can sign in with a passkey they made on this site. */
+  passkey?: boolean;
   providers: Provider[];
   /** The same providers, with what their buttons need. */
   providerButtons: ProviderButton[];
@@ -95,6 +97,8 @@ export type FlowStep =
   | "provider/verify"
   | "link"
   | "link/open"
+  | "passkey/start"
+  | "passkey/finish"
   | "sign-up"
   | "email/verify"
   | "email/resend"
@@ -126,6 +130,8 @@ export interface FlowResult {
     | "needs_email"
     /** Their link signs in `email`. Unless `atOnce`, ask before opening it. */
     | "open_link"
+    /** Ask the browser for a passkey with `passkey`, and send it with `step`. */
+    | "use_passkey"
     | "waiting";
   email?: string;
   step?: string;
@@ -135,6 +141,8 @@ export interface FlowResult {
   /** For their authenticator app: the key, and a QR code of it as SVG. */
   secret?: string;
   qrSvg?: string;
+  /** What `navigator.credentials.get` takes, with base64url for bytes. */
+  passkey?: unknown;
   /** Show these once, whatever `status` says: they've just set up two-factor. */
   backupCodes?: string[];
 }
@@ -197,6 +205,8 @@ export interface Visitor {
   browser?: string;
   /** The path on your site that link should go on to. */
   returnTo?: string;
+  /** The address of the site they're on, such as `https://acme.com`. Passkeys belong to it. */
+  origin?: string;
 }
 
 export interface Session {
@@ -371,10 +381,10 @@ export class Auth {
   // ---------------------------------------------------------------- your own form
 
   /** What a sign-in form on your own page should offer. */
-  async flowOptions(language?: string, invite?: string): Promise<FlowOptions> {
+  async flowOptions(language?: string, invite?: string, origin?: string): Promise<FlowOptions> {
     const query = invite ? `?invite=${encodeURIComponent(invite)}` : "";
     const response = await this.fetcher(`${this.issuer}/v1/flow/options${query}`, {
-      headers: this.flowHeaders({ language }),
+      headers: this.flowHeaders({ language, origin }),
     });
     if (!response.ok) throw await this.failure(response);
     const body = (await response.json()) as Record<string, unknown>;
@@ -387,6 +397,7 @@ export class Auth {
       password: body.password === true,
       emailCode: body.email_code === true,
       username: body.username === true,
+      passkey: body.passkey === true,
       providers: body.providers as Provider[],
       providerButtons: providerButtons(body),
       minPasswordLength: Number(body.min_password_length ?? 8),
@@ -428,6 +439,7 @@ export class Auth {
       provider: answer.provider,
       atOnce: answer.at_once as boolean | undefined,
       secret: answer.secret,
+      passkey: answer.passkey,
       qrSvg: answer.qr_svg as string | undefined,
       backupCodes: answer.backup_codes as string[] | undefined,
       tokens: answer.status === "signed_in" ? tokensFrom(answer) : undefined,
@@ -485,6 +497,7 @@ export class Auth {
       headers.authorization = `Bearer ${this.secretKey}`;
       if (visitor.ip) headers["x-multivrs-client-ip"] = visitor.ip;
       if (visitor.userAgent) headers["x-multivrs-client-agent"] = visitor.userAgent;
+      if (visitor.origin) headers["x-multivrs-origin"] = visitor.origin;
     }
     if (visitor.language) headers["accept-language"] = visitor.language;
     if (visitor.session) headers["x-multivrs-session"] = visitor.session;

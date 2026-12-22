@@ -15,14 +15,21 @@ variable "app_domain_ready" {
   default     = false
 }
 
+variable "shared_domain" {
+  description = "Where Google and GitHub send people back to for apps using our keys. Null for `domain`. Only once both know the new address; `scripts/auth-aws.sh providers` sets it."
+  type        = string
+  default     = null
+}
+
 variable "image_tag" {
   description = "Tag of the Auth image pushed to its repository."
   type        = string
 }
 
 variable "email_from" {
-  type    = string
-  default = "Multivrs Auth <auth@multivrs.space>"
+  description = "Who codes come from when an app has no sender of its own. `scripts/auth-aws.sh sender` moves it to the customers' domain."
+  type        = string
+  default     = "Multivrs Auth <auth@multivrs.space>"
 }
 
 variable "alert_email" {

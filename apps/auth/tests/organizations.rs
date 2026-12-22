@@ -237,7 +237,7 @@ async fn an_invitation_works_only_for_its_address() {
     // Someone it was forwarded to gets nowhere.
     let accept = json!({ "token": token, "accept": true });
     let forwarded = eve.post("/answer", accept.clone()).await;
-    assert_eq!(code(&forwarded), "invitation_gone");
+    assert_eq!(code(&forwarded), "invitation_not_yours");
     assert_eq!(eve.get(&format!("/{id}")).await.0, 404);
 
     // The app is invitation-only; this counts as one.

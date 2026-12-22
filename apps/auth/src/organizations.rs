@@ -953,7 +953,11 @@ pub async fn answer(
         Which::Id(id) => (Some(id), None, proved_email(user)),
         Which::Token(token) => {
             let hash = crypto::sha256(token.as_bytes());
-            (None, Some(hash), user.email.as_deref().map(str::to_lowercase))
+            (
+                None,
+                Some(hash),
+                user.email.as_deref().map(str::to_lowercase),
+            )
         }
     };
     let email = email.ok_or_else(gone)?;
@@ -968,7 +972,20 @@ pub async fn answer(
     .bind(token)
     .fetch_optional(&mut *tx)
     .await?;
-    let (organization, role) = found.ok_or_else(gone)?;
+    let Some((organization, role)) = found else {
+        tx.rollback().await?;
+        let Which::Token(token) = which else {
+            return Err(gone());
+        };
+        // Still waiting, so it can only be the address.
+        return Err(match invited(db, &app.id, token).await? {
+            Some(_) => bad(
+                "invitation_not_yours",
+                "That invitation is for another email address.",
+            ),
+            None => gone(),
+        });
+    };
     if join {
         put_member(&mut tx, app, &organization, &user.id, &role).await?;
     }

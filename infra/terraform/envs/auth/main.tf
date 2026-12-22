@@ -181,7 +181,7 @@ module "service" {
     AUTH_BASE_DOMAIN      = var.app_domain_ready ? var.app_domain : var.domain
     AUTH_OLD_BASE_DOMAINS = var.app_domain_ready ? var.domain : ""
     # Google and GitHub know this one by its address.
-    AUTH_SHARED_ORIGIN = "https://${var.domain}"
+    AUTH_SHARED_ORIGIN = "https://${coalesce(var.shared_domain, var.domain)}"
     AUTH_LISTEN        = "0.0.0.0:4400"
     AUTH_EMAIL_FROM    = var.email_from
     # The load balancer adds the address it saw to the end.

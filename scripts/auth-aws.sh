@@ -10,6 +10,8 @@
 #   scripts/auth-aws.sh edge      let apps' own sign-in domains reach Auth
 #   scripts/auth-aws.sh dns       the DNS records to add
 #   scripts/auth-aws.sh move      give apps their address on multivrs.app
+#   scripts/auth-aws.sh sender    send Auth's emails from multivrs.app
+#   scripts/auth-aws.sh providers shared Google and GitHub through multivrs.app
 #
 # Nothing secret is printed.
 set -euo pipefail
@@ -21,6 +23,7 @@ WEB_PROD="$ROOT/apps/web/.env.production"
 REGION=us-east-1
 DOMAIN=multivrs.space
 APP_DOMAIN=auth.multivrs.app
+MAIL_DOMAIN=multivrs.app
 APP_CERT="module.service.aws_acm_certificate.more[\"$APP_DOMAIN\"]"
 
 # The AWS sign-in saved on this Mac (aws configure --profile multivrs-databases),
@@ -289,8 +292,59 @@ move)
   echo "Apps set up with the old one keep working as they are."
   ;;
 
+sender)
+  # Codes come from auth@multivrs.app for apps with no sender of their own.
+  identity() {
+    aws sesv2 get-email-identity --region "$REGION" --email-identity "$MAIL_DOMAIN" "$@" 2>/dev/null
+  }
+  if ! identity >/dev/null; then
+    aws sesv2 create-email-identity --region "$REGION" --email-identity "$MAIL_DOMAIN" >/dev/null
+    echo "Asked to send email from $MAIL_DOMAIN."
+  fi
+  if [ "$(identity --query VerifiedForSendingStatus --output text)" != "True" ]; then
+    echo "Add these in Cloudflare > $MAIL_DOMAIN > DNS, with the proxy off (grey cloud):"
+    echo
+    for token in $(identity --query 'DkimAttributes.Tokens[]' --output text); do
+      printf '  CNAME  %-45s  %s\n' "$token._domainkey" "$token.dkim.amazonses.com"
+    done
+    printf '  TXT    %-45s  %s\n' "_dmarc" "v=DMARC1; p=none;"
+    echo
+    echo "Then run scripts/auth-aws.sh sender again in a few minutes."
+    exit 0
+  fi
+  # The email login Auth uses may send only as the addresses named here. The
+  # old one stays, for what's sent until the new setting is live.
+  aws iam put-user-policy --user-name multivrs-auth-mail --policy-name send-as-auth \
+    --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ses:SendRawEmail","Resource":"*","Condition":{"StringEquals":{"ses:FromAddress":["auth@'"$MAIL_DOMAIN"'","auth@'"$DOMAIN"'"]}}}]}'
+  set_var email_from "Multivrs Auth <auth@$MAIL_DOMAIN>"
+  tf apply -var-file="$VARS"
+  echo
+  echo "Sign in to an app by code to check that one arrives."
+  ;;
+
+providers)
+  # Shared Google and GitHub sign-ins, for apps in development. Both refuse
+  # an address they weren't told about, so they come first.
+  status=$(cert_status "$APP_CERT")
+  if [ "$status" != "ISSUED" ]; then
+    echo "The certificate for $APP_DOMAIN isn't ready (${status:-not made yet})."
+    exit 1
+  fi
+  echo "Add these beside the ones already there, in the Google and GitHub apps the dashboard signs in with:"
+  echo
+  echo "  Google  (Credentials > OAuth client > Authorized redirect URIs)"
+  echo "    https://$APP_DOMAIN/shared/google/callback"
+  echo "  GitHub  (Developer settings > OAuth Apps > callback URLs)"
+  echo "    https://$APP_DOMAIN/shared/github/callback"
+  echo
+  read -r -p "Type yes once both are saved: " ready
+  [ "$ready" = "yes" ] || exit 1
+  set_var shared_domain "$APP_DOMAIN"
+  tf apply -var-file="$VARS"
+  ;;
+
 *)
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
   ;;
 esac
