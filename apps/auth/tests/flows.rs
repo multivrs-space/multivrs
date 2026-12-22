@@ -111,10 +111,12 @@ async fn browsers_get_refresh_tokens_that_rotate_and_end_the_session_when_copied
         ok.headers()["access-control-allow-origin"],
         "http://localhost:3000"
     );
-    assert!(ok.headers()["access-control-allow-methods"]
-        .to_str()
-        .unwrap()
-        .contains("POST"));
+    assert!(
+        ok.headers()["access-control-allow-methods"]
+            .to_str()
+            .unwrap()
+            .contains("POST")
+    );
     let other = preflight("https://evil.example").await;
     assert!(other.headers().get("access-control-allow-origin").is_none());
     let keys = app_client(&app)
@@ -664,7 +666,7 @@ async fn google_and_github_create_and_link_accounts() {
         .unwrap();
     assert_eq!(list["total"], 2);
 
-    // An unverified provider email is not enough to sign in.
+    // An unverified provider email is not enough to sign in: it takes a code.
     h.fake.set_next(
         "google",
         json!({ "sub": "g-2", "email": email("x"), "email_verified": false }),
@@ -673,8 +675,8 @@ async fn google_and_github_create_and_link_accounts() {
         .browser(&app)
         .get("/oauth/google/start?return_to=/account")
         .await;
-    assert_eq!(page.path(), "/sign-in");
-    assert!(page.body.contains("no verified email"));
+    assert_eq!(page.path(), "/sign-in/email");
+    assert!(page.body.contains("share a verified email address"));
 
     // A callback only finishes in the browser that started it, and only once.
     h.fake.set_next(

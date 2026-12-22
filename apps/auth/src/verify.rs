@@ -17,6 +17,8 @@ pub enum Purpose {
     VerifyEmail,
     ResetPassword,
     ChangeEmail,
+    /// For an account from a provider that vouched for no address.
+    ProviderEmail,
 }
 
 impl Purpose {
@@ -26,6 +28,7 @@ impl Purpose {
             Self::VerifyEmail => "verify_email",
             Self::ResetPassword => "reset_password",
             Self::ChangeEmail => "change_email",
+            Self::ProviderEmail => "provider_email",
         }
     }
 }

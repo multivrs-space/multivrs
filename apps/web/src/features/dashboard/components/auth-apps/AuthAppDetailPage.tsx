@@ -12,13 +12,16 @@ import { AuthAccess } from "./AuthAccess";
 import { AuthAppSettingsView } from "./AuthAppSettingsView";
 import { AuthBranding } from "./AuthBranding";
 import { AuthConnect } from "./AuthConnect";
+import { AuthEmails } from "./AuthEmails";
 import { AuthEnvironmentSwitch } from "./AuthEnvironmentSwitch";
 import { AuthInvitations } from "./AuthInvitations";
+import { AuthLanguages } from "./AuthLanguages";
 import { AuthLogs } from "./AuthLogs";
 import { AuthMethods } from "./AuthMethods";
 import { AuthOverview } from "./AuthOverview";
 import { AuthSessions } from "./AuthSessions";
 import { AuthUsers } from "./AuthUsers";
+import { AuthWebhooks } from "./AuthWebhooks";
 
 const DESCRIPTIONS: Record<AuthView, string> = {
   overview: "Who is signing up and signing in, and whether it's working.",
@@ -28,8 +31,11 @@ const DESCRIPTIONS: Record<AuthView, string> = {
   access: "Who is allowed to create an account.",
   branding:
     "The name, logo and colour your sign-in form and emails start with.",
+  emails: "What your emails say, and where they come from.",
+  languages: "Sign-in in your visitors' own language, and in your own words.",
   connect: "What your code needs to use this app.",
-  sessions: "How long people stay signed in.",
+  sessions: "How long people stay signed in, and what their tokens say.",
+  webhooks: "Tell your server when someone joins, changes or leaves.",
   logs: "Every sign-in, failure and change, newest first.",
   settings: "Its name, its project, and deleting it.",
 };
@@ -88,10 +94,16 @@ export function AuthAppDetailPage({
         <AuthAccess app={app} href={href} />
       ) : view === "branding" ? (
         <AuthBranding app={app} />
+      ) : view === "emails" ? (
+        <AuthEmails app={app} />
+      ) : view === "languages" ? (
+        <AuthLanguages app={app} />
       ) : view === "connect" ? (
         <AuthConnect app={app} />
       ) : view === "sessions" ? (
         <AuthSessions app={app} />
+      ) : view === "webhooks" ? (
+        <AuthWebhooks app={app} />
       ) : view === "logs" ? (
         <AuthLogs appId={app.id} />
       ) : view === "settings" ? (

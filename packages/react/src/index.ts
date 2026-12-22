@@ -15,17 +15,30 @@
 //   const { user } = useUser();
 //   <SignedOut><SignInButton /></SignedOut>
 //   <SignIn /> // the sign-in form itself, on a page of yours
+//   <UserProfile /> // their account, on a page of yours
 //   <UserButton /> // their picture, with a menu: manage account, sign out
 
-export { SignedIn, SignedOut, SignInButton, SignOutButton, SignUpButton } from "./components";
-export { type UseAuth, useAuth, useUser } from "./hooks";
+export {
+  Protect,
+  SignedIn,
+  SignedOut,
+  SignInButton,
+  SignOutButton,
+  SignUpButton,
+} from "./components";
+export { GoogleOneTap } from "./google-one-tap";
+export { type UseAccounts, type UseAuth, useAccounts, useAuth, useUser } from "./hooks";
 export { MultivrsProvider, type MultivrsProviderProps, useMultivrs } from "./provider";
 export type {
   InitialSession,
+  OtherAccount,
   Profile,
   SessionState,
   SignInOptions,
   SignOutOptions,
+  TokenOptions,
 } from "./session";
 export { SignIn, type SignInProps, SignUp, type SignUpProps } from "./sign-in";
 export { UserButton, type UserButtonProps } from "./user-button";
+export { UserProfile, type UserProfileProps } from "./user-profile";
+export type { Words } from "./words";

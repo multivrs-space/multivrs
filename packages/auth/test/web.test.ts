@@ -58,6 +58,13 @@ async function service() {
         ...(form.get("grant_type") === "authorization_code" ? { refresh_token: "refresh-1" } : {}),
       });
     }
+    if (input.endsWith("/sign-in-tokens"))
+      return Response.json({ url: `${ISSUER}/x`, token: "once-1", expires_in: 60 });
+    if (input.endsWith("/v1/flow/token"))
+      return Response.json({
+        status: "signed_in",
+        tokens: { access_token: await token(), refresh_token: "refresh-2", expires_in: 60 },
+      });
     return Response.json({ keys: [jwk] });
   };
   return { fetch, token, revoked };
@@ -138,6 +145,7 @@ describe("web helper", () => {
       username: null,
       name: "Pat",
       imageUrl: "https://example.com/pat.png",
+      isGuest: false,
     });
     // Just a fresh token, without asking Auth for the profile.
     expect((await read("/api/auth/session?profile=0")).body.user).toBeUndefined();
@@ -229,5 +237,84 @@ describe("web helper", () => {
     expect(out.status).toBe(403);
     const forged = await auth.handle(jar.request("/api/auth/callback?code=c1&state=again.x"));
     expect(forged.headers.get("location")).toBe(`${ORIGIN}/?auth_error=invalid_state`);
+  });
+});
+
+describe("several accounts", () => {
+  test("one more is added, listed and switched to, only from this site", async () => {
+    const auth = await service();
+    const { handle } = site(auth, { signInUrl: "/sign-in" });
+    const call = (path: string, cookie: string, init: RequestInit = {}) =>
+      handle(
+        new Request(`${ORIGIN}/api/auth/${path}`, {
+          ...init,
+          headers: { cookie, "sec-fetch-site": "same-origin", ...init.headers },
+        }),
+      );
+    const adding = await call("sign-in?add=1", "");
+    expect(adding.headers.get("location")).toBe(`${ORIGIN}/sign-in?add_account=1`);
+    expect(adding.headers.get("set-cookie")).toContain("mv_add=1");
+    const fresh = await call("sign-in?fresh=1", "");
+    expect(fresh.headers.get("location")).toBe(`${ORIGIN}/sign-in?fresh=1`);
+
+    const kept = [{ id: "user_1", name: "Pat", email: "pat@example.com", token: "refresh-9" }];
+    const cookie = `mv_others=${encodeURIComponent(JSON.stringify(kept))}`;
+    const listed = await call("accounts", cookie);
+    const text = await listed.text();
+    expect(JSON.parse(text)).toEqual({
+      accounts: [{ id: "user_1", name: "Pat", email: "pat@example.com" }],
+    });
+    const post = (origin?: string) =>
+      call("accounts?switch=user_1", cookie, {
+        method: "POST",
+        headers: origin ? { origin } : {},
+      });
+    expect((await post()).status).toBe(403);
+    expect((await post("https://evil.example")).status).toBe(403);
+    const switched = await post(ORIGIN);
+    expect(await switched.json()).toEqual({ switched: true });
+    expect(switched.headers.getSetCookie().some((one) => one.startsWith("mv_at="))).toBe(true);
+  });
+
+  test("another site signs in with the main site's login, and only a listed one", async () => {
+    const auth = await service();
+    const main = site(auth, { sites: ["https://shop.example.net"] });
+    const shop = site(auth, { mainSite: ORIGIN, signInUrl: "/sign-in" });
+    const SHOP = "https://shop.example.net";
+    const shopping = (path: string, cookie = "") =>
+      shop.handle(
+        new Request(`${SHOP}/api/auth/${path}`, { headers: { cookie, host: "shop.example.net" } }),
+      );
+    const to = (response: Response) => response.headers.get("location") ?? "";
+    const path = (address: string) => address.split("/api/auth/")[1] ?? "";
+
+    // On the way to the form, it asks the main site.
+    const ask = await shopping(path(to(await shopping("sign-in?return_to=/cart"))));
+    const cookie = (ask.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "";
+    const jar = new Jar();
+    const question = `/api/auth/${path(to(ask))}`;
+    expect(to(ask).startsWith(`${ORIGIN}/api/auth/share?site=`)).toBe(true);
+
+    // Nobody there: the form, without asking again.
+    const nobody = await main.handle(jar.request(question));
+    const form = await shopping(path(to(nobody)), cookie);
+    expect(to(form)).toBe(`${SHOP}/api/auth/sign-in?return_to=%2Fcart`);
+    const asked = (form.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "";
+    expect(to(await shopping("sign-in?return_to=/cart", asked))).toBe(
+      `${SHOP}/sign-in?return_to=%2Fcart`,
+    );
+
+    // Someone there: in, and only for the browser that asked.
+    await signIn(main, jar);
+    const answer = path(to(await main.handle(jar.request(question))));
+    expect(answer).toContain("token=once-1");
+    const done = await shopping(answer, cookie);
+    expect(to(done)).toBe(`${SHOP}/cart`);
+    expect(done.headers.getSetCookie().some((one) => one.startsWith("mv_at="))).toBe(true);
+    const tricked = await shopping(answer);
+    expect(tricked.headers.getSetCookie()).toEqual([]);
+
+    const other = question.replace("shop.example.net", "evil.example");
+    expect((await main.handle(jar.request(other))).status).toBe(404);
   });
 });

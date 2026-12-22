@@ -1,6 +1,6 @@
 "use client";
 
-import { useAuth, useUser } from "@multivrs/nextjs/react";
+import { UserButton, useAuth, useUser } from "@multivrs/nextjs/react";
 import { useState } from "react";
 
 /** The same session, read in the browser with the React hooks. */
@@ -20,9 +20,10 @@ export function LiveSession() {
   return (
     <section className="card">
       <h2>In the browser</h2>
+      <UserButton multipleAccounts showName />
       <dl>
         <dt>useUser()</dt>
-        <dd>{isLoaded ? (user?.email ?? "loading profile…") : "checking…"}</dd>
+        <dd>{isLoaded ? (user ? (user.email ?? "a guest") : "loading profile…") : "checking…"}</dd>
         <dt>getToken()</dt>
         <dd>{left === null ? "not asked yet" : `expires in ${left}s`}</dd>
       </dl>

@@ -14,7 +14,7 @@ use crate::html::q;
 use crate::ratelimit::TEN_MINUTES;
 use crate::users::{self, normalize_email};
 use crate::views::{self, Ctx};
-use crate::{Client, HostApp, State, audit, email, invitations, restrictions};
+use crate::{Client, HostApp, State, audit, challenge, email, invitations, restrictions};
 
 pub fn router() -> Router<State> {
     Router::new().route("/waitlist", get(page).post(join))
@@ -56,6 +56,7 @@ struct Join {
     csrf: String,
     return_to: Option<String>,
     email: String,
+    proof: Option<String>,
 }
 
 /// The page afterwards is the same for everyone, so it never says who has an
@@ -81,6 +82,11 @@ async fn join(
     };
     if app.settings.restrictions.mode != SignUpMode::Waitlist {
         return Redirect::to(&format!("/sign-up?return_to={}", q(&return_to))).into_response();
+    }
+    match challenge::refusal(&state, &app, form.proof.as_deref()).await {
+        Ok(None) => {}
+        Ok(Some(message)) => return back(message),
+        Err(error) => return server_error(error.into()),
     }
     match ask(&state, &app, &client, &form.email).await {
         Ok(Ok(())) => joined(&return_to),

@@ -27,7 +27,7 @@
 import type { AuthState } from "@multivrs/auth/next";
 
 export type { User } from "@multivrs/auth";
-export { AuthError } from "@multivrs/auth";
+export { AuthError, verifyWebhook, type WebhookEvent } from "@multivrs/auth";
 export {
   type AuthState,
   multivrsAuth,
@@ -39,7 +39,12 @@ export {
  * render already knows. Only the ids go to the browser, never the token.
  */
 export function initialSession(
-  state: Pick<AuthState, "userId" | "sessionId"> | null,
-): { userId: string; sessionId: string } | null {
-  return state ? { userId: state.userId, sessionId: state.sessionId } : null;
+  state: Pick<AuthState, "userId" | "sessionId" | "claims"> | null,
+): { userId: string; sessionId: string; isGuest: boolean } | null {
+  if (!state) return null;
+  return {
+    userId: state.userId,
+    sessionId: state.sessionId,
+    isGuest: state.claims.guest === true,
+  };
 }

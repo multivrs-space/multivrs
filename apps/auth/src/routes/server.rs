@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 use crate::apps::{self, App};
 use crate::error::{ApiError, ApiResult};
+use crate::routes::hosted;
+use crate::steps::{self, Held, Stage};
 use crate::users::{self, USER_COLUMNS, User};
 use crate::{Client, State, audit, sessions};
 
@@ -22,6 +24,7 @@ pub fn router() -> Router<State> {
             get(get_user).patch(update_user).delete(delete_user),
         )
         .route("/v1/users/{id}/sessions", get(user_sessions))
+        .route("/v1/users/{id}/sign-in-tokens", post(new_sign_in_token))
         .route("/v1/sessions/{id}", get(get_session))
         .route("/v1/sessions/{id}/revoke", post(revoke_session))
 }
@@ -177,6 +180,63 @@ async fn user_sessions(
 ) -> ApiResult<Json<Value>> {
     let list = sessions::list_for_user(&state.db, &app.id, &id).await?;
     Ok(Json(json!({ "data": list })))
+}
+
+#[derive(Deserialize)]
+struct NewSignInToken {
+    /// How long it works. A day unless told otherwise.
+    expires_in_minutes: Option<i32>,
+    /// Where its link leads: a path on the sign-in domain, or an address the
+    /// app allows.
+    return_to: Option<String>,
+}
+
+/// A link that signs one person in, once: to help them in support, or to
+/// bring them over from another app or device.
+async fn new_sign_in_token(
+    AxState(state): AxState<State>,
+    SecretKeyApp(app): SecretKeyApp,
+    client: Client,
+    Path(id): Path<String>,
+    Json(body): Json<NewSignInToken>,
+) -> ApiResult<Json<Value>> {
+    let user = users::by_id(&state.db, &app.id, &id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let minutes = body.expires_in_minutes.unwrap_or(24 * 60);
+    if !(1..=30 * 24 * 60).contains(&minutes) {
+        return Err(ApiError::BadRequest(
+            "invalid_expiry",
+            "A sign-in link can last from a minute to 30 days.".into(),
+        ));
+    }
+    let return_to = match body.return_to {
+        Some(to) if to.starts_with('/') => hosted::safe_return(Some(&to)),
+        Some(to) if apps::redirect_allowed(&app, &to) => to,
+        Some(_) => {
+            return Err(ApiError::BadRequest(
+                "redirect_not_allowed",
+                "Add that address to the app's redirect URLs first.".into(),
+            ));
+        }
+        None => "/account".into(),
+    };
+    let held = Held {
+        user_id: user.id.clone(),
+        method: "sign_in_token".into(),
+        return_to,
+        second: None,
+    };
+    let token = steps::hold(&state, &app, Stage::Token, &held, minutes).await?;
+    let data = json!({ "by": "server_api" });
+    let who = Some(user.id.as_str());
+    audit::log(&state.db, &app.id, who, "sign_in_token.made", &client, data).await;
+    let origin = app.origin(&state.config);
+    Ok(Json(json!({
+        "url": format!("{origin}/sign-in/link?token={token}"),
+        "token": token,
+        "expires_in": minutes * 60,
+    })))
 }
 
 /// For apps that cannot accept a token living out its 60 seconds after

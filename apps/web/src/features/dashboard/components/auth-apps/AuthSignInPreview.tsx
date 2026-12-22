@@ -7,10 +7,11 @@ import { LiveMonitor, LiveMoon, LiveSun } from "@/components/icons/animated";
 import type {
   AuthAppSettings,
   AuthLayout,
+  AuthProviderSetup,
 } from "@/features/dashboard/types/auth-app.types";
-import { AUTH_PROVIDERS } from "@/features/dashboard/types/auth-app.types";
 import { cn } from "@/lib/utils";
-import { AUTH_PROVIDER_LABEL, AuthProviderMark } from "./AuthProviderMark";
+import { providerIsOn } from "./AuthProviderDialog";
+import { AuthProviderMark } from "./AuthProviderMark";
 
 /** White or near-black, whichever reads better: the hosted page's own rule. */
 function inkFor(color: string): string {
@@ -67,6 +68,7 @@ export function AuthSignInPreview({
   color,
   logoUrl,
   methods,
+  providers: offered,
   address,
   badge,
   layout,
@@ -86,13 +88,14 @@ export function AuthSignInPreview({
   color: string;
   logoUrl: string;
   methods: AuthAppSettings["methods"];
+  providers: AuthProviderSetup[];
   address: string;
 }) {
   const [theme, setTheme] = useState<keyof typeof THEMES>("light");
   const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
   const split = layout === "split";
   const cover = layout === "cover";
-  const providers = AUTH_PROVIDERS.filter((provider) => methods[provider]);
+  const providers = offered.filter(({ id }) => providerIsOn(methods, id));
   const emails = methods.email_code || methods.email_link;
   const typed = methods.password || emails;
   const byEmail = methods.email_link
@@ -221,14 +224,19 @@ export function AuthSignInPreview({
               )}
             >
               {providers.length ? (
-                <div className="flex gap-2">
+                <div
+                  className={cn(
+                    "grid gap-2",
+                    providers.length > 1 && "grid-cols-2",
+                  )}
+                >
                   {providers.map((provider) => (
                     <span
-                      className={`${field} flex flex-1 items-center justify-center gap-1.5 font-medium`}
-                      key={provider}
+                      className={`${field} flex min-w-0 items-center justify-center gap-1.5 font-medium`}
+                      key={provider.id}
                     >
                       <AuthProviderMark provider={provider} />
-                      {AUTH_PROVIDER_LABEL[provider]}
+                      <span className="truncate">{provider.label}</span>
                     </span>
                   ))}
                 </div>

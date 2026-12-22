@@ -29,6 +29,17 @@ impl Ctx<'_> {
         )
     }
 
+    /// For forms a bot would want: where the app asks for it, the page script
+    /// puts a solved puzzle in here before the form goes.
+    fn guarded(&self) -> String {
+        let proof = if self.app.settings.bot_protection {
+            "<input type=\"hidden\" name=\"proof\" data-proof>"
+        } else {
+            ""
+        };
+        format!("{}{proof}", self.hidden())
+    }
+
     fn back(&self) -> String {
         esc(&q(self.return_to))
     }
@@ -113,10 +124,26 @@ pub mod icon {
     pub const MULTIVRS: &str = r#"<svg viewBox="0 0 100 100" width="13" height="13" aria-hidden="true"><path d="M14 78 L38 26 L50 52 L62 26 L86 78" fill="none" stroke="currentColor" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/></svg>"#;
 }
 
-fn provider_icon(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Google => icon::GOOGLE,
-        Provider::GitHub => icon::GITHUB,
+fn provider_icon(provider: &Provider) -> String {
+    match (provider.id(), provider.icon()) {
+        ("google", _) => icon::GOOGLE.into(),
+        ("github", _) => icon::GITHUB.into(),
+        (_, Some(icon)) => format!(
+            "<svg viewBox=\"{}\" aria-hidden=\"true\"><path fill=\"{}\" d=\"{}\"/></svg>",
+            icon.view_box,
+            icon.color.as_deref().unwrap_or("currentColor"),
+            icon.path
+        ),
+        _ => match provider
+            .custom()
+            .and_then(|custom| custom.icon_url.as_deref())
+        {
+            Some(url) => format!(
+                "<img src=\"{}\" alt=\"\" width=\"18\" height=\"18\" referrerpolicy=\"no-referrer\">",
+                esc(url)
+            ),
+            None => icon::key(),
+        },
     }
 }
 
@@ -139,6 +166,12 @@ fn document(app: Option<&App>, title: &str, body: &str) -> Html<String> {
         ),
         None => (String::new(), String::new()),
     };
+    let css = app
+        .and_then(|app| app.settings.branding.custom_css.as_deref())
+        // Checked when saved; once more here, where it matters.
+        .filter(|css| !css.contains('<'))
+        .map(|css| format!("<style>{css}</style>"))
+        .unwrap_or_default();
     let v = assets::version();
     Html(format!(
         "<!doctype html><html lang=\"en\"{style}><head><meta charset=\"utf-8\">\
@@ -147,7 +180,7 @@ fn document(app: Option<&App>, title: &str, body: &str) -> Html<String> {
          <title>{}{name}</title>\
          <link rel=\"preload\" href=\"/_mv/geist-latin.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\
          <link rel=\"stylesheet\" href=\"/_mv/auth.css?v={v}\"><script src=\"/_mv/auth.js?v={v}\" defer></script>\
-         </head><body{body_class}>{body}</body></html>",
+         {css}</head><body{body_class}>{body}</body></html>",
         esc(title)
     ))
 }
@@ -380,31 +413,30 @@ fn new_password_field(id: &str, name: &str, label: &str, min: usize) -> String {
 }
 
 fn providers(ctx: &Ctx, last_used: Option<&str>, link: bool) -> String {
-    let enabled: Vec<Provider> = Provider::ALL
-        .into_iter()
-        .filter(|p| p.enabled(ctx.app))
-        .collect();
+    let enabled = Provider::on(&ctx.app.settings);
     if enabled.is_empty() {
         return String::new();
     }
-    let two = enabled.len() == 2;
+    // Side by side there's only room for the name.
+    let short = enabled.len() > 1;
     let buttons: String = enabled
         .iter()
         .map(|provider| {
-            let label = if two { provider.label().to_string() } else { format!("Continue with {}", provider.label()) };
-            let tag = if last_used == Some(provider.as_str()) { "<span class=\"tag\">Last used</span>" } else { "" };
+            let name = esc(provider.label());
+            let label = if short { name } else { format!("Continue with {name}") };
+            let tag = if last_used == Some(provider.id()) { "<span class=\"tag\">Last used</span>" } else { "" };
             format!(
                 "<a class=\"provider\" href=\"/oauth/{}/start?return_to={}{}\">{}<span>{label}</span>{tag}<span class=\"spinner\" aria-hidden=\"true\"></span></a>",
-                provider.as_str(),
+                provider.id(),
                 ctx.back(),
                 if link { "&amp;link=1" } else { "" },
-                provider_icon(*provider),
+                provider_icon(provider),
             )
         })
         .collect();
     format!(
         "<div class=\"providers{}\">{buttons}</div>",
-        if two { " two" } else { "" }
+        if short { " two" } else { "" }
     )
 }
 
@@ -446,7 +478,7 @@ pub fn sign_in(
             } else {
                 "/sign-in/code"
             },
-            ctx.hidden(),
+            ctx.guarded(),
             identifier_field(app, email, social.is_empty() && email.is_empty())
         );
         // One "Last used" tag covers codes and links: they share a button.
@@ -484,6 +516,8 @@ pub fn sign_in(
     if methods.passkey {
         panel.push_str(&passkey_button(ctx, last_used == Some("passkey")));
     }
+    panel.push_str(&guest_button(ctx));
+    panel.push_str(&legal_note(app));
     auth_page(
         app,
         "Sign in",
@@ -537,6 +571,81 @@ fn passkey_button(ctx: &Ctx, last_used: bool) -> String {
     )
 }
 
+/// "Continue as guest", for apps that let people look around first.
+fn guest_button(ctx: &Ctx) -> String {
+    if !ctx.app.settings.methods.guest {
+        return String::new();
+    }
+    format!(
+        "<form method=\"post\" action=\"/sign-in/guest\" class=\"guest\">{}\
+         <button class=\"text-button\" type=\"submit\" style=\"position:relative\"><span>Continue as a guest</span><span class=\"spinner\" aria-hidden=\"true\"></span></button></form>",
+        ctx.guarded()
+    )
+}
+
+/// The app's terms and privacy policy, as links in a sentence.
+fn legal_links(app: &App) -> Option<String> {
+    let legal = &app.settings.legal;
+    let links: Vec<String> = [
+        (&legal.terms_url, "Terms of Service"),
+        (&legal.privacy_url, "Privacy Policy"),
+    ]
+    .into_iter()
+    .filter_map(|(url, name)| {
+        let url = url.as_deref()?;
+        Some(format!(
+            "<a href=\"{}\" target=\"_blank\" rel=\"noopener\">{name}</a>",
+            esc(url)
+        ))
+    })
+    .collect();
+    (!links.is_empty()).then(|| links.join(" and "))
+}
+
+fn legal_note(app: &App) -> String {
+    match legal_links(app) {
+        Some(links) => format!("<p class=\"legal\">By continuing you agree to our {links}.</p>"),
+        None => String::new(),
+    }
+}
+
+fn terms_box(app: &App) -> String {
+    match legal_links(app) {
+        Some(links) if app.settings.legal.required => format!(
+            "<label class=\"check\"><input type=\"checkbox\" name=\"accepts_terms\" value=\"1\" required><span>I agree to the {links}</span></label>"
+        ),
+        _ => String::new(),
+    }
+}
+
+/// For people who got in some other way than the sign-up form.
+pub fn terms(ctx: &Ctx) -> Html<String> {
+    let app = ctx.app;
+    let title = "Before you continue";
+    auth_page(
+        app,
+        title,
+        &heading(
+            app,
+            title,
+            &format!(
+                "{} asks everyone to agree to this first.",
+                esc(app.display_name())
+            ),
+        ),
+        &format!(
+            "<form method=\"post\" action=\"/account/terms\">{}{}{}</form>",
+            ctx.hidden(),
+            terms_box(app),
+            primary("Continue")
+        ),
+        &format!(
+            "Not you? <a href=\"/sign-in?fresh=1&amp;return_to={}\">Use a different account</a>",
+            ctx.back()
+        ),
+    )
+}
+
 // ------------------------------------------------------------------ sign up
 
 /// What someone typed, to put back when the form returns with an error.
@@ -577,8 +686,8 @@ pub fn sign_up(
             "<form method=\"post\" action=\"/sign-up\">{}\
              <div class=\"field\"><label for=\"name\">Name <span class=\"optional\">(optional)</span></label>\
              <input id=\"name\" name=\"name\" type=\"text\" autocomplete=\"name\" maxlength=\"100\" value=\"{}\"></div>\
-             {}{}{}{}</form>",
-            ctx.hidden(),
+             {}{}{}{}{}</form>",
+            ctx.guarded(),
             esc(name),
             if methods.username {
                 username_field(username)
@@ -587,12 +696,13 @@ pub fn sign_up(
             },
             email_field(email, false),
             new_password_field("password", "password", "Password", min),
+            terms_box(app),
             primary("Create account"),
         ));
     } else if methods.emails() {
         panel.push_str(&format!(
             "<form method=\"post\" action=\"/sign-in/code\">{}{}{}</form>",
-            ctx.hidden(),
+            ctx.guarded(),
             email_field(email, social.is_empty()),
             primary(if methods.email_link {
                 "Email me a link"
@@ -600,6 +710,11 @@ pub fn sign_up(
                 "Email me a code"
             })
         ));
+    }
+    panel.push_str(&guest_button(ctx));
+    // The box above says it already, for those who have to tick one.
+    if !(methods.password && app.settings.legal.required) {
+        panel.push_str(&legal_note(app));
     }
     auth_page(
         app,
@@ -645,7 +760,7 @@ pub fn waitlist(ctx: &Ctx, error: Option<&str>) -> Html<String> {
         &format!(
             "{}<form method=\"post\" action=\"/waitlist\">{}{}{}</form>",
             error_banner(error),
-            ctx.hidden(),
+            ctx.guarded(),
             email_field("", true),
             primary("Join the waitlist")
         ),
@@ -685,6 +800,8 @@ pub enum CodeFor {
     SignIn,
     VerifyEmail,
     ChangeEmail,
+    /// For an account from a provider that vouched for no address.
+    Provider,
 }
 
 fn otp_field(autosubmit: bool, invalid: bool) -> String {
@@ -706,7 +823,7 @@ pub fn code(
     notice: Option<&str>,
 ) -> Html<String> {
     let methods = &ctx.app.settings.methods;
-    let by_link = methods.email_link && !matches!(kind, CodeFor::ChangeEmail);
+    let by_link = methods.email_link && matches!(kind, CodeFor::SignIn | CodeFor::VerifyEmail);
     // With codes off, the email holds only a link and there's nothing to type.
     let by_code = methods.email_code || !matches!(kind, CodeFor::SignIn);
     let (title, action, resend, lede) = match kind {
@@ -755,6 +872,15 @@ pub fn code(
                 esc(email)
             ),
         ),
+        CodeFor::Provider => (
+            "Verify your email",
+            "/sign-in/email/code",
+            "/sign-in/email",
+            format!(
+                "Enter the six-digit code we sent to <strong>{}</strong> to confirm it's yours.",
+                esc(email)
+            ),
+        ),
         CodeFor::ChangeEmail => (
             "Check your new email",
             "/account/email/verify",
@@ -793,13 +919,20 @@ pub fn code(
         } else {
             ""
         },
-        ctx.hidden(),
+        if matches!(kind, CodeFor::SignIn) {
+            ctx.guarded()
+        } else {
+            ctx.hidden()
+        },
         hidden("email", email),
         if by_link { "email" } else { "code" },
     );
     let footer = match kind {
         CodeFor::ChangeEmail => {
             "Changed your mind? <a href=\"/account\">Back to your account</a>".to_string()
+        }
+        CodeFor::Provider => {
+            "Wrong address? <a href=\"/sign-in/email\">Use a different email</a>".to_string()
         }
         _ => format!(
             "Wrong address? <a href=\"/sign-in?fresh=1&amp;return_to={}\">Use a different email</a>",
@@ -812,6 +945,34 @@ pub fn code(
         &badge_heading(&icon::mail(), title, &lede),
         &panel,
         &footer,
+    )
+}
+
+/// After a provider that gave no address we can trust.
+pub fn provider_email(ctx: &Ctx, provider: &str, email: &str, error: Option<&str>) -> Html<String> {
+    let title = "One more thing";
+    auth_page(
+        ctx.app,
+        title,
+        &badge_heading(
+            &icon::mail(),
+            title,
+            &format!(
+                "{} didn't share a verified email address. Enter yours and we'll send a code to confirm it.",
+                esc(provider)
+            ),
+        ),
+        &format!(
+            "{}<form method=\"post\" action=\"/sign-in/email\">{}{}{}</form>",
+            error_banner(error),
+            ctx.hidden(),
+            email_field(email, true),
+            primary("Continue")
+        ),
+        &format!(
+            "Already have an account? <a href=\"/sign-in?fresh=1&amp;return_to={}\">Sign in another way</a>",
+            ctx.back()
+        ),
     )
 }
 
@@ -947,7 +1108,8 @@ pub fn second_step(ctx: &Ctx, backup: bool, error: Option<&str>) -> Html<String>
     )
 }
 
-fn qr_code(content: &str) -> String {
+/// A QR code as SVG, or nothing for content too long to fit in one.
+pub fn qr_svg(content: &str) -> String {
     let Ok(code) = qrcode::QrCode::with_error_correction_level(content, qrcode::EcLevel::L) else {
         return String::new();
     };
@@ -959,9 +1121,39 @@ fn qr_code(content: &str) -> String {
         .build();
     // Drop the XML header, which has no place inside a page.
     let start = svg.find("<svg").unwrap_or(0);
+    svg[start..].to_string()
+}
+
+fn qr_code(content: &str) -> String {
     format!(
         "<div class=\"qr\" role=\"img\" aria-label=\"QR code for your authenticator app\">{}</div>",
-        &svg[start..]
+        qr_svg(content)
+    )
+}
+
+/// Asked from inside the app: say whose account it's for before leaving.
+pub fn connect(ctx: &Ctx, provider: &Provider, token: &str, who: &str) -> Html<String> {
+    let label = esc(provider.label());
+    let title = format!("Connect {}", provider.label());
+    auth_page(
+        ctx.app,
+        &title,
+        &heading(
+            ctx.app,
+            &title,
+            &format!(
+                "Your {label} account will sign in to <strong>{}</strong> on {}.",
+                esc(who),
+                esc(ctx.app.display_name())
+            ),
+        ),
+        &format!(
+            "<form method=\"post\" action=\"/account/connect\">{}{}{}</form>",
+            hidden("csrf", ctx.csrf),
+            hidden("token", token),
+            primary(&format!("Continue with {label}"))
+        ),
+        "Not your account? Close this page.",
     )
 }
 
@@ -1057,7 +1249,7 @@ pub fn forgot(ctx: &Ctx, email: &str, error: Option<&str>) -> Html<String> {
     let panel = format!(
         "{}<form method=\"post\" action=\"/forgot-password\">{}{}{}</form>",
         error_banner(error),
-        ctx.hidden(),
+        ctx.guarded(),
         email_field(email, true),
         primary("Send reset code")
     );
@@ -1503,26 +1695,26 @@ pub fn account(app: &App, csrf: &str, view: AccountView) -> Html<String> {
         ));
     }
     for identity in view.identities.iter().filter(|i| i.kind != "password") {
-        let provider = Provider::parse(&identity.kind);
+        let provider = Provider::find(&app.settings, &identity.kind);
         rows.push_str(&format!(
             "<div class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">{}<span class=\"pill good\">{}Connected</span></div><div class=\"sub\">{}</div></div>{}</div>",
-            provider.map(provider_icon).unwrap_or(""),
-            provider.map(Provider::label).unwrap_or("Account"),
+            provider.as_ref().map(provider_icon).unwrap_or_default(),
+            esc(provider.as_ref().map_or("Account", Provider::label)),
             icon::tick(),
             esc(identity.email.as_deref().unwrap_or("")),
             small_post(&format!("/account/identities/{}/unlink", esc(&identity.id)), csrf, "Disconnect", "quiet"),
         ));
     }
-    for provider in Provider::ALL.into_iter().filter(|p| p.enabled(app)) {
-        if view.identities.iter().any(|i| i.kind == provider.as_str()) {
+    for provider in Provider::on(&app.settings) {
+        if view.identities.iter().any(|i| i.kind == provider.id()) {
             continue;
         }
         rows.push_str(&format!(
             "<div class=\"row\"><div class=\"glyph\">{}</div><div class=\"grow\"><div class=\"title\">{}</div><div class=\"sub\">Not connected</div></div>\
              <a class=\"button small quiet\" href=\"/oauth/{}/start?link=1&amp;return_to=%2Faccount\">Connect</a></div>",
-            provider_icon(provider),
-            provider.label(),
-            provider.as_str()
+            provider_icon(&provider),
+            esc(provider.label()),
+            provider.id()
         ));
     }
     let security = format!(

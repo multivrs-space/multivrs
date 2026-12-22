@@ -79,6 +79,14 @@ export const FORM_CSS = `
 .mv-form .mv-form-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
 .mv-form .mv-form-center { justify-self: center; }
 .mv-form .mv-form-swap { margin: 0; color: var(--mv-form-muted); font-size: 14px; text-align: center; }
+.mv-form .mv-form-check { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; }
+.mv-form .mv-form-check input {
+  flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--mv-form-accent);
+}
+.mv-form .mv-form-legal { margin: 0; color: var(--mv-form-muted); font-size: 13px; text-align: center; }
+.mv-form .mv-form-check a, .mv-form .mv-form-legal a, .mv-form .mv-form-lede a {
+  color: var(--mv-form-fg); text-underline-offset: 3px;
+}
 .mv-form .mv-form-swap .mv-form-link { color: var(--mv-form-fg); }
 .mv-form .mv-form-foot {
   display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 16px;

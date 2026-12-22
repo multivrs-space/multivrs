@@ -19,6 +19,9 @@ pub struct Config {
     /// connection's address is used. Only name one the proxy overwrites or
     /// adds to: whatever else it passes on, the visitor could have written.
     pub client_ip_header: Option<String>,
+    /// Shared with our edge, which brings visitors from apps' own domains and
+    /// says which domain and visitor it is.
+    pub proxy_secret: String,
     /// Pepper for hashing short codes, so a stolen table cannot be brute-forced offline.
     pub code_secret: Vec<u8>,
     /// AES-256-GCM key for secrets at rest (signing keys, provider secrets).
@@ -35,7 +38,11 @@ pub struct Config {
     /// Where providers send people back when they used ours. It serves every
     /// app, so it isn't one app's address.
     pub shared_origin: String,
-    pub provider_urls: ProviderUrls,
+    /// One address that stands in for every known provider, for tests.
+    pub test_providers: Option<String>,
+    /// Let webhooks and customers' own providers be on this machine. Only
+    /// for development and tests.
+    pub allow_local_urls: bool,
 }
 
 #[derive(Clone)]
@@ -49,30 +56,6 @@ pub struct EmailConfig {
 pub struct ProviderCredentials {
     pub client_id: String,
     pub client_secret: String,
-}
-
-/// Provider endpoints, overridable so tests can stand in a fake provider.
-#[derive(Clone)]
-pub struct ProviderUrls {
-    pub google_authorize: String,
-    pub google_token: String,
-    pub google_userinfo: String,
-    pub github_authorize: String,
-    pub github_token: String,
-    pub github_api: String,
-}
-
-impl Default for ProviderUrls {
-    fn default() -> Self {
-        Self {
-            google_authorize: "https://accounts.google.com/o/oauth2/v2/auth".into(),
-            google_token: "https://oauth2.googleapis.com/token".into(),
-            google_userinfo: "https://openidconnect.googleapis.com/v1/userinfo".into(),
-            github_authorize: "https://github.com/login/oauth/authorize".into(),
-            github_token: "https://github.com/login/oauth/access_token".into(),
-            github_api: "https://api.github.com".into(),
-        }
-    }
 }
 
 fn var(name: &str) -> Option<String> {
@@ -100,6 +83,13 @@ fn credentials(prefix: &str) -> Option<ProviderCredentials> {
     })
 }
 
+/// Made from the admin token, so there is one secret to keep, not two.
+/// `scripts/auth-aws.sh edge` works out the same for the edge.
+pub fn proxy_secret(admin_token: &str) -> String {
+    let mac = crate::crypto::keyed_hash(admin_token.as_bytes(), &["multivrs-auth-edge"]);
+    mac.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let key_b64 = required("AUTH_ENCRYPTION_KEY")?;
@@ -120,10 +110,6 @@ impl Config {
         }
 
         let public_scheme = var("AUTH_PUBLIC_SCHEME").unwrap_or_else(|| "https".into());
-        let mut urls = ProviderUrls::default();
-        if let Some(base) = var("AUTH_TEST_PROVIDER_URL") {
-            urls = ProviderUrls::fake(&base);
-        }
 
         let base_domain = required("AUTH_BASE_DOMAIN")?.to_ascii_lowercase();
 
@@ -140,6 +126,7 @@ impl Config {
             base_domain,
             public_scheme,
             public_port: var("AUTH_PUBLIC_PORT").and_then(|port| port.parse().ok()),
+            proxy_secret: proxy_secret(&admin_token),
             client_ip_header: var("AUTH_CLIENT_IP_HEADER").map(|name| name.to_ascii_lowercase()),
             code_secret,
             encryption_key,
@@ -154,18 +141,22 @@ impl Config {
                 .unwrap_or_else(|| "https://api.pwnedpasswords.com/range".into()),
             dev_google: credentials("AUTH_DEV_GOOGLE"),
             dev_github: credentials("AUTH_DEV_GITHUB"),
-            provider_urls: urls,
+            test_providers: var("AUTH_TEST_PROVIDER_URL")
+                .map(|base| base.trim_end_matches('/').to_string()),
+            allow_local_urls: flag("AUTH_ALLOW_LOCAL_URLS", false),
         })
     }
 
     /// The public origin of one app, e.g. `https://acme.auth.multivrs.space`.
     pub fn app_origin(&self, slug: &str) -> String {
+        self.origin_at(&format!("{slug}.{}", self.base_domain))
+    }
+
+    /// The same for any name that leads here.
+    pub fn origin_at(&self, host: &str) -> String {
         match self.public_port {
-            Some(port) => format!(
-                "{}://{slug}.{}:{port}",
-                self.public_scheme, self.base_domain
-            ),
-            None => format!("{}://{slug}.{}", self.public_scheme, self.base_domain),
+            Some(port) => format!("{}://{host}:{port}", self.public_scheme),
+            None => format!("{}://{host}", self.public_scheme),
         }
     }
 
@@ -179,20 +170,5 @@ impl Config {
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
         valid.then(|| slug.to_string())
-    }
-}
-
-impl ProviderUrls {
-    /// Every provider endpoint under one base URL, for the test provider.
-    pub fn fake(base: &str) -> Self {
-        let base = base.trim_end_matches('/');
-        Self {
-            google_authorize: format!("{base}/google/authorize"),
-            google_token: format!("{base}/google/token"),
-            google_userinfo: format!("{base}/google/userinfo"),
-            github_authorize: format!("{base}/github/authorize"),
-            github_token: format!("{base}/github/token"),
-            github_api: format!("{base}/github/api"),
-        }
     }
 }

@@ -107,13 +107,10 @@ pub async fn send(state: &State, app: &App, address: &str) -> anyhow::Result<boo
     let message = email::invitation(
         app.display_name(),
         asked,
-        &email::Link {
-            url: &format!(
-                "{}/sign-up?invite={token}",
-                state.config.app_origin(&app.slug)
-            ),
-            color: app.brand_color(),
-            ink: app.brand_ink(),
+        email::Link {
+            url: format!("{}/sign-up?invite={token}", app.origin(&state.config)),
+            color: app.brand_color().into(),
+            ink: app.brand_ink().into(),
         },
     );
     email::send(state, app, address, &message).await?;

@@ -1,5 +1,6 @@
 import { AuthError } from "./errors";
 import { base64UrlEncode, type Claims, KeyStore, verifyJwt } from "./jwt";
+import type { Challenge } from "./proof";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -45,14 +46,38 @@ export interface FlowOptions {
   emailCode: boolean;
   username: boolean;
   providers: Provider[];
+  /** The same providers, with what their buttons need. */
+  providerButtons: ProviderButton[];
   minPasswordLength: number;
   /** New people ask to be let in instead of signing up. */
   waitlist: boolean;
   badge: boolean;
   development: boolean;
+  /** People may go on without an account. */
+  guest: boolean;
+  termsUrl: string | null;
+  privacyUrl: string | null;
+  /** They have to agree to those to sign up. */
+  termsRequired: boolean;
+  /** Steps that send an email or make an account need a solved challenge. */
+  botProtection: boolean;
+  /** The Google client id for Google's own prompt, when that's on. */
+  oneTapClientId: string | null;
+  /** The form's words in the visitor's language, by the English. */
+  phrases: Record<string, string>;
 }
 
-export type Provider = "google" | "github";
+/** `google`, `github`, `apple`… or `custom_…` for one you described yourself. */
+export type Provider = "google" | "github" | (string & {});
+
+export interface ProviderButton {
+  id: Provider;
+  label: string;
+  /** Its mark as one path. None for Google, whose mark has four colours. */
+  icon: { box: string; path: string; color: string | null } | null;
+  /** For one of your own. */
+  iconUrl: string | null;
+}
 
 export type FlowStep =
   | "password"
@@ -64,7 +89,11 @@ export type FlowStep =
   | "email/resend"
   | "forgot"
   | "reset"
-  | "waitlist";
+  | "waitlist"
+  | "terms"
+  | "guest"
+  | "token"
+  | "google";
 
 /** Where a step of a sign-in form leaves someone. */
 export interface FlowResult {
@@ -76,6 +105,8 @@ export interface FlowResult {
     | "second_factor"
     /** The app requires two-factor and they haven't set it up yet. */
     | "set_up_second_factor"
+    /** Ask them to agree to the terms, then send `step`. */
+    | "accept_terms"
     | "waiting";
   email?: string;
   step?: string;
@@ -93,6 +124,10 @@ export interface User {
   private_metadata: Record<string, unknown>;
   unsafe_metadata: Record<string, unknown>;
   banned: boolean;
+  /** Using the app without an account, for now. */
+  guest: boolean;
+  /** When they agreed to your terms, if they were asked. */
+  legal_accepted_at: string | null;
   created_at: string;
   updated_at: string;
   last_active_at: string | null;
@@ -110,6 +145,27 @@ export interface Profile {
   username: string | null;
   name: string | null;
   imageUrl: string | null;
+  /** Using the app without an account, for now. */
+  isGuest: boolean;
+}
+
+/** A link that signs one person in, once. */
+export interface SignInToken {
+  url: string;
+  /** For your own page: `signInWithToken(token)` in React, or the `token` flow step. */
+  token: string;
+  /** Seconds until it stops working. */
+  expires_in: number;
+}
+
+/** Who is asking, when your server asks for them. */
+export interface Visitor {
+  ip?: string;
+  userAgent?: string;
+  /** Their refresh token, so a guest who signs up keeps what they have. */
+  session?: string;
+  /** The language to answer in, such as `fr`. */
+  language?: string;
 }
 
 export interface Session {
@@ -176,7 +232,7 @@ export class Auth {
 
   /**
    * A link to the hosted sign-in (or sign-up) page, with PKCE. With `provider`
-   * it goes straight to Google or GitHub instead.
+   * it goes straight to that provider instead.
    */
   async signIn(
     options: {
@@ -187,6 +243,12 @@ export class Auth {
       scope?: string;
       /** Your own unguessable value to check in the callback; made for you if left out. */
       state?: string;
+      /** From `holdGuest`, so a guest comes back with an account and the same id. */
+      guestToken?: string;
+      /** Come straight back, signed in or not, without showing them anything. */
+      silent?: boolean;
+      /** The language for the page, such as `fr`. */
+      language?: string;
     } = {},
   ): Promise<SignInRequest> {
     const redirectUri = options.redirectUri ?? this.redirectUri;
@@ -205,7 +267,10 @@ export class Auth {
       code_challenge_method: "S256",
       ...(options.signUp ? { screen_hint: "sign_up" } : {}),
       ...(options.forceLogin ? { prompt: "login" } : {}),
+      ...(options.silent ? { prompt: "none" } : {}),
       ...(options.provider ? { provider: options.provider } : {}),
+      ...(options.guestToken ? { guest_token: options.guestToken } : {}),
+      ...(options.language ? { ui_locales: options.language } : {}),
     }).toString();
     return { url: url.toString(), state, codeVerifier };
   }
@@ -213,12 +278,13 @@ export class Auth {
   // ---------------------------------------------------------------- your own form
 
   /** What a sign-in form on your own page should offer. */
-  async flowOptions(): Promise<FlowOptions> {
+  async flowOptions(language?: string): Promise<FlowOptions> {
     const response = await this.fetcher(`${this.issuer}/v1/flow/options`, {
-      headers: this.flowHeaders(),
+      headers: this.flowHeaders({ language }),
     });
     if (!response.ok) throw await this.failure(response);
     const body = (await response.json()) as Record<string, unknown>;
+    const text = (value: unknown) => (typeof value === "string" && value ? value : null);
     return {
       name: String(body.name),
       logoUrl: typeof body.logo_url === "string" ? body.logo_url : null,
@@ -228,10 +294,18 @@ export class Auth {
       emailCode: body.email_code === true,
       username: body.username === true,
       providers: body.providers as Provider[],
+      providerButtons: providerButtons(body),
       minPasswordLength: Number(body.min_password_length ?? 8),
       waitlist: body.waitlist === true,
       badge: body.badge === true,
       development: body.development === true,
+      guest: body.guest === true,
+      termsUrl: text(body.terms_url),
+      privacyUrl: text(body.privacy_url),
+      termsRequired: body.terms_required === true,
+      botProtection: body.bot_protection === true,
+      oneTapClientId: text(body.one_tap_client_id),
+      phrases: (body.phrases as Record<string, string> | undefined) ?? {},
     };
   }
 
@@ -241,12 +315,12 @@ export class Auth {
    */
   async flow(
     step: FlowStep,
-    body: Record<string, unknown>,
-    visitor: { ip?: string; userAgent?: string } = {},
+    { proof, ...body }: Record<string, unknown>,
+    visitor: Visitor = {},
   ): Promise<FlowResult & { tokens?: Tokens }> {
     const response = await this.fetcher(`${this.issuer}/v1/flow/${step}`, {
       method: "POST",
-      headers: this.flowHeaders(visitor),
+      headers: this.flowHeaders(visitor, proof),
       body: JSON.stringify(body),
     });
     if (!response.ok) throw await this.failure(response);
@@ -264,7 +338,49 @@ export class Auth {
     };
   }
 
-  private flowHeaders(visitor: { ip?: string; userAgent?: string } = {}): HeadersInit {
+  /** A puzzle for the browser, for apps with bot protection on. See `solveChallenge`. */
+  async challenge(): Promise<Challenge> {
+    const response = await this.fetcher(`${this.issuer}/v1/flow/challenge`, {
+      headers: this.flowHeaders(),
+    });
+    if (!response.ok) throw await this.failure(response);
+    return (await response.json()) as Challenge;
+  }
+
+  /**
+   * A guest is leaving for the hosted page or a provider's. Give the answer to
+   * `signIn` as `guestToken`. Undefined when they aren't a guest.
+   */
+  async holdGuest(refreshToken: string): Promise<string | undefined> {
+    const response = await this.fetcher(`${this.issuer}/v1/flow/guest/hold`, {
+      method: "POST",
+      headers: this.flowHeaders({ session: refreshToken }),
+      body: "{}",
+    });
+    if (!response.ok) throw await this.failure(response);
+    const body = (await response.json()) as { guest_token: string | null };
+    return body.guest_token ?? undefined;
+  }
+
+  /**
+   * A token for another service, made from one of the app's token templates.
+   * Works with the signed-in person's access token, on the server or in the browser.
+   */
+  async templateToken(
+    accessToken: string,
+    template: string,
+  ): Promise<{ token: string; expiresIn: number }> {
+    const url = `${this.issuer}/v1/flow/tokens/${encodeURIComponent(template)}`;
+    const response = await this.fetcher(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+    });
+    if (!response.ok) throw await this.failure(response);
+    const body = (await response.json()) as { token: string; expires_in: number };
+    return { token: body.token, expiresIn: body.expires_in };
+  }
+
+  private flowHeaders(visitor: Visitor = {}, proof?: unknown): HeadersInit {
     const headers: Record<string, string> = {
       "content-type": "application/json",
       accept: "application/json",
@@ -274,6 +390,9 @@ export class Auth {
       if (visitor.ip) headers["x-multivrs-client-ip"] = visitor.ip;
       if (visitor.userAgent) headers["x-multivrs-client-agent"] = visitor.userAgent;
     }
+    if (visitor.language) headers["accept-language"] = visitor.language;
+    if (visitor.session) headers["x-multivrs-session"] = visitor.session;
+    if (typeof proof === "string") headers["x-multivrs-proof"] = proof;
     return headers;
   }
 
@@ -322,6 +441,7 @@ export class Auth {
       username: text(info.preferred_username),
       name: text(info.name),
       imageUrl: text(info.picture),
+      isGuest: info.guest === true,
     };
   }
 
@@ -419,6 +539,23 @@ export class Auth {
       this.api<void>(`/v1/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
     sessions: (id: string) =>
       this.api<{ data: Session[] }>(`/v1/users/${encodeURIComponent(id)}/sessions`),
+    /**
+     * A link that signs this person in, once: to help them in support, or to
+     * bring them over from another app. Anyone who opens it is in, so send it
+     * only to them. `returnTo` is one of your redirect URLs, or a path on the
+     * hosted pages.
+     */
+    createSignInToken: (
+      id: string,
+      options: { expiresInMinutes?: number; returnTo?: string } = {},
+    ) =>
+      this.api<SignInToken>(`/v1/users/${encodeURIComponent(id)}/sign-in-tokens`, {
+        method: "POST",
+        body: JSON.stringify({
+          expires_in_minutes: options.expiresInMinutes,
+          return_to: options.returnTo,
+        }),
+      }),
   };
 
   readonly sessions = {
@@ -431,4 +568,17 @@ export class Auth {
 
 export function createAuth(config: AuthConfig): Auth {
   return new Auth(config);
+}
+
+/** An older Auth service names the providers and nothing more. */
+function providerButtons(body: Record<string, unknown>): ProviderButton[] {
+  type Told = Omit<ProviderButton, "iconUrl"> & { icon_url: string | null };
+  const told = body.provider_buttons as Told[] | undefined;
+  if (told) return told.map(({ icon_url: iconUrl, ...button }) => ({ ...button, iconUrl }));
+  return (body.providers as Provider[]).map((id) => ({
+    id,
+    label: id === "github" ? "GitHub" : "Google",
+    icon: null,
+    iconUrl: null,
+  }));
 }

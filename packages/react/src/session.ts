@@ -11,21 +11,31 @@
 import {
   Auth,
   AuthError,
+  type Challenge,
   decodeJwt,
   type FlowOptions,
   type FlowResult,
   type FlowStep,
+  keptAfterSignIn,
+  listed,
+  type OtherAccount,
   type Profile,
   type Provider,
+  type ProviderButton,
+  readKept,
+  solveChallenge,
+  switchAccount,
   type Tokens,
 } from "@multivrs/auth";
 
-export type { FlowOptions, FlowResult, FlowStep, Profile, Provider };
+export type { FlowOptions, FlowResult, FlowStep, OtherAccount, Profile, Provider, ProviderButton };
 
 export interface SessionState {
   /** False until the first check is done. Render nothing auth-related before. */
   isLoaded: boolean;
   isSignedIn: boolean;
+  /** Signed in as a guest: a real user id, and no account yet. */
+  isGuest: boolean;
   userId: string | null;
   sessionId: string | null;
   /** The signed-in person's public profile. */
@@ -37,6 +47,15 @@ export interface SessionState {
 export interface SignInOptions {
   /** Where to land afterwards. Default: the page they're on. */
   returnTo?: string;
+  /** Sign in to one more account, keeping this one a click away. */
+  addAccount?: boolean;
+  /** Sign in again, to prove it's them before something that matters. */
+  fresh?: boolean;
+}
+
+export interface TokenOptions {
+  /** One of your app's token templates, for a token another service accepts. */
+  template?: string;
 }
 
 export interface SignOutOptions {
@@ -46,7 +65,7 @@ export interface SignOutOptions {
 
 /** What a form should offer, and what went wrong on the way back to it. */
 export interface FormOptions extends FlowOptions {
-  /** Why Google or GitHub didn't work, once. */
+  /** Why a provider such as Google didn't work, once. */
   notice: string | null;
 }
 
@@ -55,7 +74,7 @@ export interface FormActions {
   options(): Promise<FormOptions>;
   /** One step. When it signs them in, the session is ready by the time it returns. */
   step(step: FlowStep, body: Record<string, unknown>): Promise<FlowResult>;
-  /** Leave for Google or GitHub, landing on `returnTo`, or back here if it fails. */
+  /** Leave for a provider such as Google, landing on `returnTo`, or back here if it fails. */
   provider(provider: Provider, returnTo: string): Promise<void>;
   /** Finish on the page Multivrs hosts: setting up two-factor happens there. */
   hosted(returnTo: string): Promise<void>;
@@ -63,12 +82,21 @@ export interface FormActions {
 
 export interface SessionSource {
   form: FormActions;
+  /** The language for words from Auth, such as `fr`. */
+  language: string | undefined;
   state(): SessionState;
   subscribe(listener: () => void): () => void;
   /** Check who is signed in (and finish a sign-in on the way back). */
   load(): Promise<void>;
   /** A fresh access token for Multivrs APIs, or null when signed out. */
-  getToken(): Promise<string | null>;
+  getToken(options?: TokenOptions): Promise<string | null>;
+  /** The form's words in `language`, by the English. */
+  phrases(): Promise<Record<string, string>>;
+  /** Their own account, for `<UserProfile />`. */
+  account<T>(path: string, body?: Record<string, unknown>): Promise<T>;
+  /** Other accounts signed in here. */
+  accounts(): Promise<OtherAccount[]>;
+  switchTo(id: string): Promise<void>;
   signIn(options?: SignInOptions & { signUp?: boolean }): Promise<void>;
   signOut(options?: SignOutOptions): Promise<void>;
   /** Open the account page Auth hosts, where they change their own details. */
@@ -128,6 +156,7 @@ export function browserPlatform(): Platform {
 const SIGNED_OUT: SessionState = {
   isLoaded: true,
   isSignedIn: false,
+  isGuest: false,
   userId: null,
   sessionId: null,
   user: null,
@@ -147,9 +176,27 @@ function here(href: string): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+function isGuest(token: string): boolean {
+  try {
+    return decodeJwt(token).claims.guest === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Steps a bot would try: they send an email or make an account. */
+const GUARDED: ReadonlySet<FlowStep> = new Set([
+  "password",
+  "code",
+  "sign-up",
+  "forgot",
+  "waitlist",
+  "guest",
+]);
+
 /** The hosted account page of the Auth app that issued a token. */
-function accountUrl(token: string): string {
-  const url = new URL("/account", String(decodeJwt(token).claims.iss));
+function accountUrl(token: string, path = "/account"): string {
+  const url = new URL(path, String(decodeJwt(token).claims.iss));
   if (url.protocol !== "https:" && url.protocol !== "http:")
     throw new Error("Multivrs: the token doesn't name an Auth app.");
   return url.toString();
@@ -167,8 +214,11 @@ async function refusal(response: Response): Promise<AuthError> {
   );
 }
 
-/** Shared by both: listeners and the current state. */
+/** Shared by both: the current state, and what only needs an access token. */
 abstract class Store {
+  language: string | undefined;
+  private guarded: Promise<boolean> | null = null;
+  private readonly made = new Map<string, { value: string; expiresAt: number }>();
   private current: SessionState;
   private readonly listeners = new Set<() => void>();
 
@@ -182,6 +232,66 @@ abstract class Store {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  protected abstract readonly platform: Platform;
+  protected abstract accessToken(): Promise<string | null>;
+  protected abstract flowOptions(): Promise<FlowOptions>;
+  protected abstract challenge(): Promise<Challenge>;
+
+  async getToken(options: TokenOptions = {}): Promise<string | null> {
+    const access = await this.accessToken();
+    if (!access || !options.template) return access;
+    const { claims } = decodeJwt(access);
+    const name = `${claims.sid} ${options.template}`;
+    const kept = this.made.get(name);
+    if (kept && kept.expiresAt - now() > MARGIN) return kept.value;
+    const auth = new Auth({
+      issuer: String(claims.iss),
+      clientId: String(claims.aud),
+      fetch: this.platform.fetch as typeof fetch,
+    });
+    const { token, expiresIn } = await auth.templateToken(access, options.template);
+    this.made.set(name, { value: token, expiresAt: now() + expiresIn });
+    return token;
+  }
+
+  async phrases(): Promise<Record<string, string>> {
+    return (await this.flowOptions()).phrases ?? {};
+  }
+
+  async account<T>(path: string, body?: Record<string, unknown>): Promise<T> {
+    const token = await this.accessToken();
+    if (!token) throw new AuthError("signed_out", "You're signed out. Sign in again.", 401);
+    const response = await this.platform.fetch(accountUrl(token, `/v1/me${path}`), {
+      method: body ? "POST" : "GET",
+      cache: "no-store",
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/json",
+        ...(this.language ? { "accept-language": this.language } : {}),
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      body: body && JSON.stringify(body),
+    });
+    if (!response.ok) throw await refusal(response);
+    return (await response.json()) as T;
+  }
+
+  /** What was asked, with a solved puzzle where the app wants one. */
+  protected async proven(step: FlowStep, body: Record<string, unknown>) {
+    if (!GUARDED.has(step)) return body;
+    this.guarded ??= this.flowOptions().then((options) => options.botProtection);
+    const guarded = await this.guarded.catch((error) => {
+      this.guarded = null;
+      throw error;
+    });
+    if (!guarded) return body;
+    return { ...body, proof: await solveChallenge(await this.challenge()) };
+  }
+
+  protected knows(options: FlowOptions) {
+    this.guarded = Promise.resolve(options.botProtection);
+  }
 
   protected set(next: Partial<SessionState>) {
     this.current = { ...this.current, ...next, isLoaded: true };
@@ -200,6 +310,7 @@ abstract class Store {
 export interface InitialSession {
   userId: string;
   sessionId: string;
+  isGuest?: boolean;
   user?: Profile | null;
 }
 
@@ -229,7 +340,7 @@ export class ServerSession extends Store implements SessionSource {
 
   constructor(
     options: ServerSessionOptions = {},
-    private readonly platform: Platform = browserPlatform(),
+    protected readonly platform: Platform = browserPlatform(),
   ) {
     const initial = options.initial;
     super(
@@ -242,6 +353,7 @@ export class ServerSession extends Store implements SessionSource {
               sessionId: initial.sessionId,
               user: initial.user ?? null,
               isSignedIn: true,
+              isGuest: initial.isGuest ?? false,
             }
           : SIGNED_OUT,
     );
@@ -252,7 +364,7 @@ export class ServerSession extends Store implements SessionSource {
     await this.ask(true);
   }
 
-  async getToken(): Promise<string | null> {
+  protected async accessToken(): Promise<string | null> {
     if (this.token && this.token.expiresAt - now() > MARGIN) return this.token.value;
     if (this.state().isLoaded && !this.state().isSignedIn) return null;
     return this.ask(false);
@@ -278,6 +390,7 @@ export class ServerSession extends Store implements SessionSource {
       const changed = body.userId !== this.state().userId;
       this.set({
         isSignedIn: true,
+        isGuest: isGuest(body.token),
         userId: body.userId ?? null,
         sessionId: body.sessionId ?? null,
         ...(withProfile ? { user: body.user ?? null } : changed ? { user: null } : {}),
@@ -296,13 +409,17 @@ export class ServerSession extends Store implements SessionSource {
       this.platform.location.href,
     );
     to.searchParams.set("return_to", options.returnTo ?? here(this.platform.location.href));
+    if (options.addAccount) to.searchParams.set("add", "1");
+    if (options.fresh) to.searchParams.set("fresh", "1");
+    if (this.language) to.searchParams.set("language", this.language);
     this.platform.location.assign(`${to.pathname}${to.search}`);
   }
 
   form: FormActions = {
-    options: () => this.flow<FormOptions>(""),
-    step: async (step, body) => {
-      const result = await this.flow<FlowResult>(`?step=${step}`, {
+    options: () => this.flowOptions(),
+    step: async (step, sent) => {
+      const body = await this.proven(step, sent);
+      const result = await this.flow<FlowResult>(`?step=${step}${this.inLanguage("&")}`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify(body),
@@ -316,6 +433,46 @@ export class ServerSession extends Store implements SessionSource {
     },
     hosted: async (returnTo) => this.open("sign-in", { hosted: "1", return_to: returnTo }),
   };
+
+  private inLanguage(join: "?" | "&"): string {
+    return this.language ? `${join}language=${encodeURIComponent(this.language)}` : "";
+  }
+
+  protected async flowOptions(): Promise<FormOptions> {
+    const options = await this.flow<FormOptions>(this.inLanguage("?"));
+    this.knows(options);
+    return options;
+  }
+
+  protected challenge() {
+    return this.flow<Challenge>("?challenge=1");
+  }
+
+  async phrases() {
+    // Only the words: the form shows the notice.
+    const found = await this.flow<FlowOptions>(`?words=1${this.inLanguage("&")}`);
+    return found.phrases ?? {};
+  }
+
+  private async others<T>(query = "", method = "GET"): Promise<T> {
+    const response = await this.platform.fetch(`${this.basePath}/accounts${query}`, {
+      method,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response.ok) throw await refusal(response);
+    return (await response.json()) as T;
+  }
+
+  async accounts(): Promise<OtherAccount[]> {
+    return (await this.others<{ accounts: OtherAccount[] }>()).accounts;
+  }
+
+  async switchTo(id: string): Promise<void> {
+    await this.others(`?switch=${encodeURIComponent(id)}`, "POST");
+    // The server renders pages for whoever is signed in, so load this one again.
+    this.platform.location.assign(here(this.platform.location.href).split("#")[0] ?? "/");
+  }
 
   private async flow<T>(query: string, init: RequestInit = {}): Promise<T> {
     const response = await this.platform.fetch(`${this.basePath}/flow${query}`, {
@@ -366,7 +523,7 @@ interface Pending {
   verifier: string;
   returnTo: string;
   redirectUri: string;
-  /** The form whose Google or GitHub button they pressed. */
+  /** The form whose provider button they pressed. */
   from?: string;
 }
 
@@ -375,13 +532,15 @@ export class BrowserSession extends Store implements SessionSource {
   private readonly refreshKey: string;
   private readonly pendingKey: string;
   private readonly noticeKey: string;
+  private readonly othersKey: string;
+  private readonly addingKey: string;
   private access: { value: string; expiresAt: number } | null = null;
   private renewing: Promise<string | null> | null = null;
   private stopWatching: (() => void) | null = null;
 
   constructor(
     private readonly options: BrowserSessionOptions,
-    private readonly platform: Platform = browserPlatform(),
+    protected readonly platform: Platform = browserPlatform(),
   ) {
     super(LOADING);
     this.auth = new Auth({
@@ -392,6 +551,8 @@ export class BrowserSession extends Store implements SessionSource {
     this.refreshKey = `multivrs:${options.clientId}:refresh`;
     this.pendingKey = `multivrs:${options.clientId}:pending`;
     this.noticeKey = `multivrs:${options.clientId}:notice`;
+    this.othersKey = `multivrs:${options.clientId}:others`;
+    this.addingKey = `multivrs:${options.clientId}:adding`;
   }
 
   private redirectUri(): string {
@@ -448,7 +609,23 @@ export class BrowserSession extends Store implements SessionSource {
     }
   }
 
+  /** What this browser holds now. */
+  private held() {
+    return {
+      access: this.access?.value,
+      refresh: this.platform.local.getItem(this.refreshKey) ?? undefined,
+      kept: readKept(this.platform.local.getItem(this.othersKey)),
+    };
+  }
+
   private async accept(tokens: Tokens) {
+    const adding = !!this.platform.pending.getItem(this.addingKey);
+    const before = this.held();
+    if (adding || before.kept.length) {
+      const kept = await keptAfterSignIn(this.auth, tokens, { ...before, adding });
+      this.platform.local.setItem(this.othersKey, JSON.stringify(kept));
+      this.platform.pending.removeItem(this.addingKey);
+    }
     if (tokens.refreshToken) this.platform.local.setItem(this.refreshKey, tokens.refreshToken);
     this.keep(tokens.accessToken);
     await this.loadProfile(tokens.accessToken);
@@ -460,6 +637,7 @@ export class BrowserSession extends Store implements SessionSource {
     const userId = String(claims.sub);
     this.set({
       isSignedIn: true,
+      isGuest: claims.guest === true,
       userId,
       sessionId: typeof claims.sid === "string" ? claims.sid : null,
       error: null,
@@ -475,7 +653,7 @@ export class BrowserSession extends Store implements SessionSource {
     }
   }
 
-  async getToken(): Promise<string | null> {
+  protected async accessToken(): Promise<string | null> {
     if (this.access && this.access.expiresAt - now() > MARGIN) return this.access.value;
     // One renewal at a time in this tab, and across tabs: each refresh token
     // works once, so two tabs racing would end the session.
@@ -513,13 +691,16 @@ export class BrowserSession extends Store implements SessionSource {
 
   form: FormActions = {
     options: async () => {
-      const options = await this.auth.flowOptions();
+      const options = await this.flowOptions();
       const notice = this.platform.pending.getItem(this.noticeKey);
       this.platform.pending.removeItem(this.noticeKey);
       return { ...options, notice };
     },
     step: async (step, body) => {
-      const { tokens, ...result } = await this.auth.flow(step, body);
+      const { tokens, ...result } = await this.auth.flow(step, await this.proven(step, body), {
+        session: this.state().isGuest ? this.held().refresh : undefined,
+        language: this.language,
+      });
       if (tokens) await this.accept(tokens);
       return result;
     },
@@ -532,10 +713,37 @@ export class BrowserSession extends Store implements SessionSource {
     const returnTo = options.returnTo ?? here(this.platform.location.href);
     const { signInUrl, signUpUrl = signInUrl } = this.options;
     const own = options.signUp ? signUpUrl : signInUrl;
-    if (!own) return this.leave({ returnTo, signUp: options.signUp });
+    if (options.addAccount) this.platform.pending.setItem(this.addingKey, "1");
+    else this.platform.pending.removeItem(this.addingKey);
+    const again = options.addAccount || options.fresh;
+    if (!own) return this.leave({ returnTo, signUp: options.signUp, again });
     const url = new URL(own, this.platform.location.href);
+    if (again) url.searchParams.set(options.addAccount ? "add_account" : "fresh", "1");
     url.searchParams.set("return_to", returnTo);
     this.platform.location.assign(here(url.toString()));
+  }
+
+  protected async flowOptions(): Promise<FlowOptions> {
+    const options = await this.auth.flowOptions(this.language);
+    this.knows(options);
+    return options;
+  }
+
+  protected challenge() {
+    return this.auth.challenge();
+  }
+
+  async accounts(): Promise<OtherAccount[]> {
+    return listed(this.held().kept);
+  }
+
+  async switchTo(id: string): Promise<void> {
+    const { tokens, kept } = await switchAccount(this.auth, id, this.held());
+    this.platform.local.setItem(this.othersKey, JSON.stringify(kept));
+    if (!tokens) return;
+    if (tokens.refreshToken) this.platform.local.setItem(this.refreshKey, tokens.refreshToken);
+    this.keep(tokens.accessToken);
+    await this.loadProfile(tokens.accessToken);
   }
 
   /** Off to Auth, to come back signed in. */
@@ -544,10 +752,23 @@ export class BrowserSession extends Store implements SessionSource {
     signUp?: boolean;
     provider?: Provider;
     from?: string;
+    again?: boolean;
   }): Promise<void> {
     const redirectUri = this.redirectUri();
     const { signUp, provider, returnTo, from } = options;
-    const started = await this.auth.signIn({ redirectUri, signUp, provider });
+    const { refresh } = this.held();
+    const started = await this.auth.signIn({
+      redirectUri,
+      signUp,
+      provider,
+      forceLogin: options.again,
+      language: this.language,
+      // A guest who can't be carried over can still sign in, as someone new.
+      guestToken:
+        this.state().isGuest && refresh
+          ? await this.auth.holdGuest(refresh).catch(() => undefined)
+          : undefined,
+    });
     const pending: Pending = {
       state: started.state,
       verifier: started.codeVerifier,
@@ -560,12 +781,17 @@ export class BrowserSession extends Store implements SessionSource {
   }
 
   async signOut(options: SignOutOptions = {}): Promise<void> {
-    const refreshToken = this.platform.local.getItem(this.refreshKey);
+    // Every account signed in here: someone may be leaving a shared computer.
+    const { refresh, kept } = this.held();
+    const tokens = [refresh, ...kept.map((one) => one.token)].filter((token) => !!token);
     this.platform.local.removeItem(this.refreshKey);
+    this.platform.local.removeItem(this.othersKey);
     this.access = null;
     this.signedOut();
     // Ends the session everywhere, Auth's own pages included.
-    if (refreshToken) await this.auth.revoke(refreshToken).catch(() => undefined);
+    await Promise.all(
+      tokens.map((token) => this.auth.revoke(token as string).catch(() => undefined)),
+    );
     if (options.redirectTo) this.platform.location.assign(options.redirectTo);
   }
 

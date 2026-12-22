@@ -3,8 +3,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use sqlx::{FromRow, PgPool};
 
-use crate::crypto;
-use crate::keys;
+use crate::config::Config;
+use crate::email::template::Emails;
+use crate::providers::{CUSTOM, Provider};
+use crate::words::{self, Wording};
+use crate::{claims, crypto, keys, outside};
 
 #[derive(Clone, Debug, FromRow, Serialize)]
 pub struct App {
@@ -19,6 +22,13 @@ pub struct App {
     pub production_id: Option<String>,
     pub settings: Json<AppSettings>,
     pub created_at: DateTime<Utc>,
+    /// Its own address for the sign-in pages, and whether it works yet.
+    pub domain: Option<String>,
+    pub domain_active: bool,
+    /// Whether this request came to that address. None outside of one.
+    #[sqlx(skip)]
+    #[serde(skip)]
+    pub on_domain: Option<bool>,
 }
 
 /// Each side of an app has its own users, keys and settings.
@@ -51,6 +61,16 @@ pub struct AppSettings {
     pub session: SessionSettings,
     pub password: PasswordSettings,
     pub branding: Branding,
+    pub custom_providers: Vec<CustomProvider>,
+    pub legal: Legal,
+    /// Browsers do a little work before anything a bot would want.
+    pub bot_protection: bool,
+    /// Added to every access token.
+    pub claims: serde_json::Map<String, serde_json::Value>,
+    pub token_templates: Vec<TokenTemplate>,
+    /// The app's own words for things, by language.
+    pub wording: Wording,
+    pub emails: Emails,
     /// Set by Multivrs billing, never by the app's owner.
     pub limits: Limits,
 }
@@ -75,6 +95,53 @@ pub struct Methods {
     pub username: bool,
     pub google: bool,
     pub github: bool,
+    /// The other providers that are on, by id.
+    pub social: Vec<String>,
+    /// Let people in without an account, to make one later.
+    pub guest: bool,
+    /// Offer Google's own prompt on the app's pages.
+    pub google_one_tap: bool,
+}
+
+/// What people agree to before they use the app.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Legal {
+    pub terms_url: Option<String>,
+    pub privacy_url: Option<String>,
+    /// Nobody gets in without agreeing, and when they did is kept.
+    pub required: bool,
+}
+
+/// A token for another service, such as a database that checks it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TokenTemplate {
+    pub name: String,
+    /// The service it's for.
+    pub audience: String,
+    pub seconds: i64,
+    pub claims: serde_json::Map<String, serde_json::Value>,
+}
+
+/// An OAuth or OpenID Connect provider the developer described.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CustomProvider {
+    /// `custom_` and a short name; people's accounts are tied to it.
+    pub id: String,
+    pub name: String,
+    pub icon_url: Option<String>,
+    /// Where the addresses below were read from, if anywhere.
+    pub issuer: Option<String>,
+    pub authorize_url: String,
+    pub token_url: String,
+    pub userinfo_url: String,
+    pub scopes: String,
+    /// Wants the client's credentials in a header, not the form.
+    pub basic_auth: bool,
+    /// Every address it gives is taken as proved, whether or not it says so.
+    pub trust_email: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -156,8 +223,27 @@ pub struct Branding {
     pub tagline: Option<String>,
     /// Where "Back to website" goes. Without one, there's no such link.
     pub home_url: Option<String>,
+    /// Added to the hosted pages, after our own.
+    pub custom_css: Option<String>,
     /// Hide the "Secured by Multivrs" line (paid plans).
     pub hide_badge: bool,
+}
+
+impl Branding {
+    fn check_css(&mut self) -> Result<(), (&'static str, String)> {
+        self.custom_css = self.custom_css.take().filter(|css| !css.trim().is_empty());
+        let Some(css) = &self.custom_css else {
+            return Ok(());
+        };
+        // It goes inside a <style>, which only a tag could end.
+        if css.len() > 20_000 || css.contains('<') {
+            return Err((
+                "invalid_css",
+                "Use up to 20,000 characters of CSS, with no < in it.".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl Default for AppSettings {
@@ -172,12 +258,30 @@ impl Default for AppSettings {
             session: SessionSettings::default(),
             password: PasswordSettings::default(),
             branding: Branding::default(),
+            custom_providers: Vec::new(),
+            legal: Legal::default(),
+            bot_protection: false,
+            claims: Default::default(),
+            token_templates: Vec::new(),
+            wording: Wording::new(),
+            emails: Emails::default(),
             limits: Limits::default(),
         }
     }
 }
 
 impl App {
+    /// Where its sign-in pages are, and what its tokens say they're from:
+    /// the address in use, so moving to a domain signs nobody out.
+    pub fn origin(&self, config: &Config) -> String {
+        match &self.domain {
+            Some(domain) if self.on_domain.unwrap_or(self.domain_active) => {
+                config.origin_at(domain)
+            }
+            _ => config.app_origin(&self.slug),
+        }
+    }
+
     /// The app as its pages behave: no sign-in by email while the account's
     /// emails are paused. Other ways in keep working.
     pub fn with_limits(mut self) -> Self {
@@ -192,7 +296,7 @@ impl App {
     /// on, so people know why the form is gone.
     pub fn paused_notice(&self) -> Option<String> {
         let methods = &self.settings.methods;
-        let other = methods.password || methods.passkey || methods.google || methods.github;
+        let other = methods.password || methods.passkey || methods.providers();
         (self.settings.limits.sign_in_emails_paused && !other).then(|| {
             format!(
                 "Signing in by email is paused for {} right now. Please try again later.",
@@ -207,6 +311,32 @@ impl Methods {
     pub fn emails(&self) -> bool {
         self.email_code || self.email_link
     }
+
+    /// Any provider is on.
+    pub fn providers(&self) -> bool {
+        self.google || self.github || !self.social.is_empty()
+    }
+
+    pub fn has(&self, provider: &str) -> bool {
+        match provider {
+            "google" => self.google,
+            "github" => self.github,
+            _ => self.social.iter().any(|id| id == provider),
+        }
+    }
+
+    pub fn set(&mut self, provider: &str, on: bool) {
+        match provider {
+            "google" => self.google = on,
+            "github" => self.github = on,
+            _ => {
+                self.social.retain(|id| id != provider);
+                if on {
+                    self.social.push(provider.to_string());
+                }
+            }
+        }
+    }
 }
 
 impl Default for Methods {
@@ -219,6 +349,9 @@ impl Default for Methods {
             username: false,
             google: false,
             github: false,
+            social: Vec::new(),
+            google_one_tap: false,
+            guest: false,
         }
     }
 }
@@ -253,6 +386,11 @@ impl Default for PasswordSettings {
 }
 
 impl App {
+    /// This person has to agree to the terms before they get in.
+    pub fn needs_terms(&self, user: &crate::users::User) -> bool {
+        self.settings.legal.required && user.legal_accepted_at.is_none()
+    }
+
     pub fn is_development(&self) -> bool {
         self.environment == Environment::Development
     }
@@ -306,14 +444,23 @@ fn is_hex_color(value: &str) -> bool {
     matches!(digits.len(), 3 | 6) && digits.chars().all(|c| c.is_ascii_hexdigit())
 }
 
-const APP_COLUMNS: &str =
-    "id, slug, name, owner_account, project_id, environment, production_id, settings, created_at";
+const APP_COLUMNS: &str = "id, slug, name, owner_account, project_id, environment, production_id, settings, created_at, domain, domain_active";
 
 pub async fn by_slug(db: &PgPool, slug: &str) -> sqlx::Result<Option<App>> {
     sqlx::query_as(&format!("SELECT {APP_COLUMNS} FROM apps WHERE slug = $1"))
         .bind(slug)
         .fetch_optional(db)
         .await
+}
+
+/// The app whose own address this is.
+pub async fn by_domain(db: &PgPool, domain: &str) -> sqlx::Result<Option<App>> {
+    sqlx::query_as(&format!(
+        "SELECT {APP_COLUMNS} FROM apps WHERE domain = $1 AND domain_active"
+    ))
+    .bind(domain)
+    .fetch_optional(db)
+    .await
 }
 
 pub async fn by_id(db: &PgPool, id: &str) -> sqlx::Result<Option<App>> {
@@ -470,8 +617,18 @@ impl AppSettings {
     /// Tidy what the dashboard sent and refuse values the service could not
     /// honour. Returns the error code and a message for the person editing.
     pub fn check(&mut self) -> Result<(), (&'static str, String)> {
+        self.check_providers()?;
+        self.check_claims()?;
+        self.check_legal()?;
+        if let Some(problem) = words::check(&mut self.wording) {
+            return Err(("invalid_wording", problem));
+        }
+        if let Some(problem) = self.emails.check() {
+            return Err(("invalid_emails", problem));
+        }
+        self.branding.check_css()?;
         let methods = &self.methods;
-        if !(methods.password || methods.emails() || methods.google || methods.github) {
+        if !(methods.password || methods.emails() || methods.providers()) {
             // Passkeys don't count: they're added to an account that exists.
             return Err(("no_methods", "Keep at least one way to sign in.".into()));
         }
@@ -612,6 +769,123 @@ impl AppSettings {
                 "invalid_tagline",
                 "Use a line up to 200 characters under the headline.".into(),
             ));
+        }
+        Ok(())
+    }
+}
+
+impl AppSettings {
+    fn check_claims(&self) -> Result<(), (&'static str, String)> {
+        if let Some(problem) = claims::problem(&self.claims) {
+            return Err(("invalid_claims", problem));
+        }
+        if self.token_templates.len() > 20 {
+            return Err(("invalid_claims", "Keep at most 20 token templates.".into()));
+        }
+        for (at, template) in self.token_templates.iter().enumerate() {
+            if let Some(problem) = claims::template_problem(template) {
+                return Err(("invalid_claims", problem));
+            }
+            if self.token_templates[..at]
+                .iter()
+                .any(|t| t.name == template.name)
+            {
+                return Err((
+                    "invalid_claims",
+                    "Two token templates have the same name.".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_legal(&mut self) -> Result<(), (&'static str, String)> {
+        let legal = &mut self.legal;
+        for url in [&mut legal.terms_url, &mut legal.privacy_url] {
+            *url = url
+                .take()
+                .map(|url| url.trim().to_string())
+                .filter(|url| !url.is_empty());
+            if url
+                .as_deref()
+                .is_some_and(|url| !outside::url_ok(url, false))
+            {
+                return Err((
+                    "invalid_legal",
+                    "Use full https addresses for your terms and privacy policy.".into(),
+                ));
+            }
+        }
+        if legal.required && legal.terms_url.is_none() && legal.privacy_url.is_none() {
+            return Err((
+                "invalid_legal",
+                "Add your terms or privacy policy before asking people to agree.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_providers(&mut self) -> Result<(), (&'static str, String)> {
+        if self.custom_providers.len() > 20 {
+            return Err((
+                "too_many_providers",
+                "Use at most 20 providers of your own.".into(),
+            ));
+        }
+        for (at, custom) in self.custom_providers.iter().enumerate() {
+            let short = custom.id.strip_prefix(CUSTOM).unwrap_or("");
+            let id_ok = (1..=40).contains(&short.len())
+                && short
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+            if !id_ok
+                || self.custom_providers[..at]
+                    .iter()
+                    .any(|o| o.id == custom.id)
+            {
+                return Err((
+                    "invalid_provider",
+                    "Give the provider a name no other one has.".into(),
+                ));
+            }
+            if custom.name.trim().is_empty() || custom.name.chars().count() > 40 {
+                return Err((
+                    "invalid_provider",
+                    "Give the provider a name up to 40 characters.".into(),
+                ));
+            }
+            if custom.scopes.len() > 500 {
+                return Err(("invalid_provider", "Ask for fewer scopes.".into()));
+            }
+            // Our server calls the last two, so they're checked again there.
+            let urls = [
+                &custom.authorize_url,
+                &custom.token_url,
+                &custom.userinfo_url,
+            ];
+            if !urls.into_iter().all(|url| outside::url_ok(url, true)) {
+                return Err((
+                    "invalid_provider",
+                    "Use full https addresses for the provider.".into(),
+                ));
+            }
+            if custom
+                .icon_url
+                .as_deref()
+                .is_some_and(|url| !outside::url_ok(url, false))
+            {
+                return Err((
+                    "invalid_provider",
+                    "Use an https address for the icon.".into(),
+                ));
+            }
+        }
+        let on = std::mem::take(&mut self.methods.social);
+        for id in on {
+            // One that's gone, or was sent twice, is simply not on.
+            if Provider::find(self, &id).is_some() && !matches!(&*id, "google" | "github") {
+                self.methods.set(&id, true);
+            }
         }
         Ok(())
     }

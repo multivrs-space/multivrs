@@ -4,6 +4,7 @@ use serde_json::Value;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 
 use crate::apps::App;
+use crate::providers::Provider;
 use crate::{crypto, invitations};
 
 #[derive(Clone, Debug, FromRow, Serialize)]
@@ -20,6 +21,9 @@ pub struct User {
     pub private_metadata: Value,
     pub unsafe_metadata: Value,
     pub banned: bool,
+    /// Using the app without an account, for now.
+    pub guest: bool,
+    pub legal_accepted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub last_active_at: Option<DateTime<Utc>>,
@@ -40,7 +44,7 @@ pub struct Identity {
 }
 
 pub const USER_COLUMNS: &str = "id, app_id, email, email_verified, username, name, image_url, public_metadata, \
-    private_metadata, unsafe_metadata, banned, created_at, updated_at, last_active_at, last_sign_in_at";
+    private_metadata, unsafe_metadata, banned, guest, legal_accepted_at, created_at, updated_at, last_active_at, last_sign_in_at";
 
 pub fn normalize_email(email: &str) -> Option<String> {
     let email = email.trim().to_ascii_lowercase();
@@ -299,15 +303,12 @@ pub async fn remove_way_in(
     else {
         return Ok(false);
     };
-    let mut usable = Vec::new();
-    for (on, kind) in [
-        (methods.password, "password"),
-        (methods.google, "google"),
-        (methods.github, "github"),
-    ] {
-        if on {
-            usable.push(kind);
-        }
+    let mut usable: Vec<String> = Provider::on(&app.settings)
+        .iter()
+        .map(|provider| provider.id().to_string())
+        .collect();
+    if methods.password {
+        usable.push("password".into());
     }
     let (others,): (i64,) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM identities WHERE app_id = $1 AND user_id = $2 AND id <> $3 AND kind = ANY($4)) \
@@ -387,6 +388,15 @@ pub async fn update_profile(
         .bind(user_id)
         .bind(name)
         .bind(image_url)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// They agreed to the app's terms.
+pub async fn accept_terms(db: impl sqlx::PgExecutor<'_>, user_id: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE users SET legal_accepted_at = now(), updated_at = now() WHERE id = $1")
+        .bind(user_id)
         .execute(db)
         .await?;
     Ok(())

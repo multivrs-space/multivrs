@@ -2,8 +2,13 @@ use anyhow::Context;
 use lettre::message::{Mailbox, MultiPart};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
+use crate::apps::App;
 use crate::config::EmailConfig;
 use crate::html::esc;
+use crate::words;
+
+pub mod sender;
+pub mod template;
 
 /// Sends the codes and notices Auth emails. SMTP covers the production relay
 /// and the local test inbox alike; `log` prints instead, for development.
@@ -35,45 +40,67 @@ impl Mailer {
         })
     }
 
-    pub async fn send(
-        &self,
-        to: &str,
-        subject: &str,
-        text: &str,
-        html: &str,
-    ) -> anyhow::Result<()> {
+    /// From the app's name where it set one, but always our address.
+    pub async fn send(&self, app: &App, to: &str, email: &Email) -> anyhow::Result<()> {
         match self {
             Self::Log => {
-                tracing::info!(to, subject, body = text, "email (log transport)");
+                tracing::info!(
+                    to,
+                    subject = email.subject,
+                    body = email.text,
+                    "email (log transport)"
+                );
                 Ok(())
             }
             Self::Smtp { transport, from } => {
-                let message = Message::builder()
-                    .from(from.clone())
-                    .to(to.parse().context("recipient is not a mailbox")?)
-                    .subject(subject)
-                    .multipart(MultiPart::alternative_plain_html(
-                        text.to_string(),
-                        html.to_string(),
-                    ))?;
-                transport.send(message).await.context("smtp send")?;
+                let mut from = from.clone();
+                if let Some(name) = &app.settings.emails.from_name {
+                    from.name = Some(name.clone());
+                }
+                transport
+                    .send(compose(app, from, to, email)?)
+                    .await
+                    .context("smtp send")?;
                 Ok(())
             }
         }
     }
 }
 
+fn compose(app: &App, from: Mailbox, to: &str, email: &Email) -> anyhow::Result<Message> {
+    let mut message = Message::builder()
+        .from(from)
+        .to(to.parse().context("recipient is not a mailbox")?)
+        .subject(&email.subject);
+    if let Some(address) = &app.settings.emails.reply_to {
+        message = message.reply_to(address.parse().context("reply-to is not a mailbox")?);
+    }
+    Ok(message.multipart(MultiPart::alternative_plain_html(
+        email.text.clone(),
+        email.html.clone(),
+    ))?)
+}
+
 /// Send an app's email and count it, for the plan's monthly emails.
 pub async fn send(
     state: &crate::State,
-    app: &crate::apps::App,
+    app: &App,
     to: &str,
     message: &Email,
 ) -> anyhow::Result<()> {
-    state
-        .mailer
-        .send(to, &message.subject, &message.text, &message.html)
-        .await?;
+    let message = template::own(app, message).unwrap_or_else(|| message.said());
+    if let Some(sender) = sender::find(&state.db, &app.id).await? {
+        match sender::send(state, app, &sender, to, &message).await {
+            // Their server, their bill: not one of the plan's.
+            Ok(()) => return Ok(()),
+            // Nobody should be locked out because of it.
+            Err(error) => {
+                tracing::warn!(?error, app = app.id, "own mail server refused");
+                sender::failed(&state.db, &app.id, &error).await;
+            }
+        }
+    }
+    state.mailer.send(app, to, &message).await?;
     let counted = sqlx::query(
         "INSERT INTO email_counts (app_id, day, sent) VALUES ($1, current_date, 1) \
          ON CONFLICT (app_id, day) DO UPDATE SET sent = email_counts.sent + 1",
@@ -87,10 +114,44 @@ pub async fn send(
     Ok(())
 }
 
+#[derive(Clone, Default)]
 pub struct Email {
     pub subject: String,
     pub text: String,
     pub html: String,
+    /// Which of the ones an app can write itself, or nothing.
+    pub kind: &'static str,
+    pub code: Option<String>,
+    pub button: Option<(&'static str, Link)>,
+}
+
+impl Email {
+    /// In the reader's language.
+    fn said(&self) -> Self {
+        let words = words::current();
+        let text: Vec<_> = self.text.split('\n').map(|line| words.say(line)).collect();
+        Self {
+            subject: words.say(&self.subject).into_owned(),
+            text: text.join("\n"),
+            html: words.html(&self.html),
+            ..self.clone()
+        }
+    }
+}
+
+/// To see that an app's own mail server works.
+pub fn test(app_name: &str) -> Email {
+    let line = format!("Emails from {app_name} now come from this address.");
+    Email {
+        subject: format!("{app_name} can send email"),
+        text: line.clone(),
+        html: wrap_with(
+            app_name,
+            &format!("<p style=\"margin:0\">{}</p>", esc(&line)),
+            "",
+        ),
+        ..Email::default()
+    }
 }
 
 fn wrap(app_name: &str, body_html: &str) -> String {
@@ -114,24 +175,25 @@ fn wrap_with(app_name: &str, body_html: &str, footer: &str) -> String {
 }
 
 /// A button that opens `url`, in the app's colour.
-pub struct Link<'a> {
-    pub url: &'a str,
-    pub color: &'a str,
-    pub ink: &'a str,
+#[derive(Clone)]
+pub struct Link {
+    pub url: String,
+    pub color: String,
+    pub ink: String,
 }
 
 fn button(link: &Link, label: &str) -> String {
     format!(
         "<p style=\"margin:0 0 16px\"><a href=\"{}\" style=\"display:inline-block;padding:12px 22px;border-radius:10px;\
          background:{};color:{};font-weight:600;text-decoration:none\">{label}</a></p>",
-        esc(link.url),
-        link.color,
-        link.ink
+        esc(&link.url),
+        esc(&link.color),
+        esc(&link.ink)
     )
 }
 
 /// Sent when an app lets someone in. `asked` when they were on its waitlist.
-pub fn invitation(app_name: &str, asked: bool, link: &Link) -> Email {
+pub fn invitation(app_name: &str, asked: bool, link: Link) -> Email {
     let (subject, line) = if asked {
         (
             format!("Your {app_name} account is ready to create"),
@@ -155,15 +217,18 @@ pub fn invitation(app_name: &str, asked: bool, link: &Link) -> Email {
             &format!(
                 "<p style=\"margin:0 0 20px\">{}</p>{}",
                 esc(&line),
-                button(link, "Create your account")
+                button(&link, "Create your account")
             ),
             "If you weren't expecting this, you can ignore this email.",
         ),
+        kind: "invitation",
+        code: None,
+        button: Some(("Create your account", link)),
     }
 }
 
 /// An email with a link, and the code beside it when there is one.
-pub fn link(app_name: &str, verifies: bool, link: &Link, code: Option<&str>) -> Email {
+pub fn link(app_name: &str, verifies: bool, link: Link, code: Option<&str>) -> Email {
     let (what, label, line) = if verifies {
         (
             "verification",
@@ -199,9 +264,12 @@ pub fn link(app_name: &str, verifies: bool, link: &Link, code: Option<&str>) -> 
             &format!(
                 "<p style=\"margin:0 0 20px\">{line}</p>{}{code_html}\
                  <p style=\"margin:0;color:#52525b\">It works once, for the next 10 minutes.</p>",
-                button(link, label)
+                button(&link, label)
             ),
         ),
+        kind: if verifies { "verify_email" } else { "sign_in" },
+        code: code.map(Into::into),
+        button: Some((label, link)),
     }
 }
 
@@ -218,24 +286,29 @@ pub fn security_change(app_name: &str, subject: &str, what: &str) -> Email {
             &format!("<p style=\"margin:0\">{}</p>", esc(&line)),
             &footer,
         ),
+        ..Email::default()
     }
 }
 
 pub fn code(app_name: &str, purpose: &str, code: &str) -> Email {
-    let (subject, line) = match purpose {
-        "verify_email" => (
+    let (kind, subject, line) = match purpose {
+        "verify_email" | "provider_email" => (
+            "verify_email",
             format!("{code} is your {app_name} verification code"),
             "Use this code to verify your email address.",
         ),
         "reset_password" => (
+            "reset_password",
             format!("{code} is your {app_name} password reset code"),
             "Use this code to reset your password.",
         ),
         "change_email" => (
+            "change_email",
             format!("{code} is your {app_name} email change code"),
             "Use this code to make this your account's email address.",
         ),
         _ => (
+            "sign_in",
             format!("{code} is your {app_name} sign-in code"),
             "Use this code to sign in.",
         ),
@@ -251,6 +324,9 @@ pub fn code(app_name: &str, purpose: &str, code: &str) -> Email {
             ),
         ),
         subject,
+        kind,
+        code: Some(code.into()),
+        button: None,
     }
 }
 
@@ -262,6 +338,7 @@ pub fn already_registered(app_name: &str) -> Email {
         subject: format!("You already have a {app_name} account"),
         text: line.to_string(),
         html: wrap(app_name, &format!("<p style=\"margin:0\">{line}</p>")),
+        ..Email::default()
     }
 }
 
@@ -273,6 +350,7 @@ pub fn address_in_use(app_name: &str) -> Email {
         subject: format!("This address already has a {app_name} account"),
         text: line.to_string(),
         html: wrap(app_name, &format!("<p style=\"margin:0\">{line}</p>")),
+        ..Email::default()
     }
 }
 
@@ -302,5 +380,6 @@ pub fn email_changed(app_name: &str, new_email: &str) -> Email {
             &format!("<p style=\"margin:0\">{}</p>", esc(&line)),
             &footer,
         ),
+        ..Email::default()
     }
 }

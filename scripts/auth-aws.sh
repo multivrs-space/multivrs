@@ -7,6 +7,7 @@
 #   scripts/auth-aws.sh images    build and upload both programs
 #   scripts/auth-aws.sh apply     everything else
 #   scripts/auth-aws.sh secrets   email login, shared keys, dashboard token
+#   scripts/auth-aws.sh edge      let apps' own sign-in domains reach Auth
 #   scripts/auth-aws.sh dns       the DNS records to add in Vercel
 #
 # Nothing secret is printed.
@@ -204,6 +205,16 @@ PY
   echo "Restarted Auth and the database API."
   echo
   echo "Last: copy the MULTIVRS_* lines from apps/web/.env.production to the dashboard's hosting."
+  ;;
+
+edge)
+  # The same value Auth works out from its admin token (config.rs).
+  aws secretsmanager get-secret-value --region "$REGION" \
+    --secret-id multivrs-auth/service --query SecretString --output text |
+    python3 -c 'import hashlib,hmac,json,sys
+token = json.load(sys.stdin)["AUTH_ADMIN_TOKEN"].encode()
+print(hmac.new(token, b"multivrs-auth-edge\x1f", hashlib.sha256).hexdigest(), end="")' |
+    (cd "$ROOT/apps/serve-worker" && bunx wrangler secret put AUTH_PROXY_SECRET)
   ;;
 
 dns)

@@ -11,12 +11,9 @@ import {
   SettingsCardBody,
   SettingsCardFooter,
 } from "@/features/dashboard/components/settings/SettingsCard";
-import type {
-  AuthAppDetail,
-  AuthProvider,
-} from "@/features/dashboard/types/auth-app.types";
+import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
 import { readableError } from "@/lib/api/request.client";
-import { AUTH_PROVIDER_LABEL } from "./AuthProviderMark";
+import { authProviderName } from "./AuthProviderMark";
 import { authRequest } from "./auth-api";
 
 /** Puts this environment's settings on the other one. */
@@ -29,12 +26,12 @@ export function AuthCopySettings({ app }: { app: AuthAppDetail }) {
   async function copy() {
     setBusy(true);
     try {
-      const { skipped } = await authRequest<{ skipped: AuthProvider[] }>(
+      const { skipped } = await authRequest<{ skipped: string[] }>(
         `/${app.id}/settings/copy`,
         "The settings weren't copied",
         { method: "POST" },
       );
-      const names = skipped.map((provider) => AUTH_PROVIDER_LABEL[provider]);
+      const names = skipped.map(authProviderName);
       toast.success(
         names.length
           ? `Copied. ${names.join(" and ")} stayed off in ${to}: add credentials there first.`
@@ -52,7 +49,7 @@ export function AuthCopySettings({ app }: { app: AuthAppDetail }) {
   return (
     <SettingsCard id="copy-settings">
       <SettingsCardBody
-        description={`Sign-in methods, who can join, branding and session length. Users, keys, redirect URLs and Google or GitHub credentials stay where they are.`}
+        description={`Sign-in methods, who can join, branding, emails, wording, terms and sessions. Users, keys, redirect URLs, webhooks, your domain, your mail server and social sign-in credentials stay where they are.`}
         icon={LiveBoxes}
         title={`Copy settings to ${to}`}
       />

@@ -5,7 +5,7 @@
 //! 60-second access token and a refresh token, and checks access tokens
 //! locally against `/.well-known/jwks.json`. The client id is the app id.
 
-use axum::extract::{OriginalUri, Query, State as AxState};
+use axum::extract::{OriginalUri, Path, Query, State as AxState};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -23,8 +23,9 @@ use crate::providers::Provider;
 use crate::ratelimit::MINUTE;
 use crate::routes::hosted::current_session;
 use crate::sessions::{self, Session};
+use crate::steps::{self, Stage};
 use crate::users::{self, User};
-use crate::{Client, HostApp, State, audit, crypto, keys};
+use crate::{Client, HostApp, State, audit, claims, crypto, guests, keys};
 
 pub const ACCESS_TOKEN_SECONDS: i64 = 60;
 const ID_TOKEN_SECONDS: i64 = 3600;
@@ -37,10 +38,12 @@ pub fn router() -> Router<State> {
         .route("/oauth/token", post(token))
         .route("/oauth/revoke", post(revoke))
         .route("/oauth/userinfo", get(userinfo))
+        .route("/v1/flow/tokens/{name}", post(template_token))
 }
 
 /// Lets a single-page app call the token, revoke and userinfo endpoints, and
-/// the ones behind its own sign-in form, from its own site. The discovery document and public keys are open to anyone.
+/// the ones behind its own sign-in form and profile, from its own site. The
+/// discovery document and public keys are open to anyone.
 pub async fn browser_access(
     HostApp(app): HostApp,
     request: axum::extract::Request,
@@ -49,7 +52,9 @@ pub async fn browser_access(
     let path = request.uri().path();
     let public = path.starts_with("/.well-known/");
     let api = matches!(path, "/oauth/token" | "/oauth/revoke" | "/oauth/userinfo")
-        || path.starts_with(super::embedded::BASE);
+        || path.starts_with(super::embedded::BASE)
+        || path == "/v1/me"
+        || path.starts_with("/v1/me/");
     let origin = request
         .headers()
         .get(header::ORIGIN)
@@ -84,7 +89,9 @@ pub async fn browser_access(
             );
             headers.insert(
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
-                HeaderValue::from_static("authorization, content-type"),
+                HeaderValue::from_static(
+                    "authorization, content-type, x-multivrs-session, x-multivrs-proof",
+                ),
             );
             headers.insert(
                 header::ACCESS_CONTROL_MAX_AGE,
@@ -96,7 +103,7 @@ pub async fn browser_access(
 }
 
 async fn discovery(AxState(state): AxState<State>, HostApp(app): HostApp) -> Json<Value> {
-    let issuer = state.config.app_origin(&app.slug);
+    let issuer = app.origin(&state.config);
     Json(json!({
         "issuer": issuer,
         "authorization_endpoint": format!("{issuer}/oauth/authorize"),
@@ -138,9 +145,13 @@ struct AuthorizeParams {
     prompt: Option<String>,
     /// `sign_up` opens the sign-up page instead of sign-in.
     screen_hint: Option<String>,
-    /// `google` or `github` goes straight there, for a button in the app's own
+    /// `google`, or another provider, goes straight there, for a button in the app's own
     /// form. Nobody sees a page of ours on the way.
     provider: Option<String>,
+    /// They chose to go on without an account.
+    as_guest: Option<String>,
+    /// The guest they are inside the app, who is about to get an account.
+    guest_token: Option<String>,
     /// Why that didn't work, on the way back to the app.
     provider_error: Option<String>,
 }
@@ -176,6 +187,7 @@ async fn authorize(
     AxState(state): AxState<State>,
     HostApp(app): HostApp,
     OriginalUri(uri): OriginalUri,
+    client: Client,
     jar: CookieJar,
     Query(params): Query<AuthorizeParams>,
 ) -> Response {
@@ -218,7 +230,7 @@ async fn authorize(
         );
     }
     if let Some(name) = params.provider.as_deref() {
-        let Some(provider) = Provider::parse(name).filter(|provider| provider.enabled(&app)) else {
+        let Some(provider) = Provider::usable(&app, name) else {
             return fail("access_denied");
         };
         // Back here afterwards, without asking for the provider again.
@@ -229,12 +241,17 @@ async fn authorize(
             )
             .finish();
         let resume = format!("/oauth/authorize?{rest}&{FROM_APP}");
-        let start = format!("/oauth/{}/start?return_to={}", provider.as_str(), q(&resume));
+        let start = format!("/oauth/{}/start?return_to={}", provider.id(), q(&resume));
         return Redirect::to(&start).into_response();
     }
 
     let force_login = params.prompt.as_deref() == Some("login");
+    // Asked without showing anyone anything, as a second site of the same app
+    // does to see whether they're signed in.
+    let silent = params.prompt.as_deref() == Some("none");
     let session = match current_session(&state, &app, &jar).await {
+        // A guest who comes to sign in wants an account, not to stay a guest.
+        Ok(Some((_, user))) if user.guest && params.as_guest.is_none() && !silent => None,
         Ok(found) if !force_login => found,
         Ok(_) => None,
         Err(error) => {
@@ -250,7 +267,10 @@ async fn authorize(
         .replace("&prompt=login", "")
         .replace("prompt=login&", "")
         .replace("?prompt=login", "?");
-    let Some((session, _user)) = session else {
+    let Some((session, mut user)) = session else {
+        if silent {
+            return fail("login_required");
+        }
         let screen = if params.screen_hint.as_deref() == Some("sign_up") {
             "/sign-up"
         } else {
@@ -259,7 +279,37 @@ async fn authorize(
         return Redirect::to(&format!("{screen}?return_to={}", q(&resume))).into_response();
     };
 
-    if app.settings.two_factor == TwoFactor::Required && !session.two_factor {
+    if let Some(token) = params.guest_token.as_deref().filter(|_| !user.guest) {
+        let joined = async {
+            anyhow::Ok(
+                match steps::spend(&state, &app, Stage::Guest, token).await? {
+                    Some(guest) => {
+                        guests::join(&state, &app, &client, &guest.user_id, user.clone()).await?
+                    }
+                    None => user.clone(),
+                },
+            )
+        };
+        match joined.await {
+            Ok(now) => user = now,
+            Err(error) => {
+                tracing::error!(?error, "guest join");
+                return fail("server_error");
+            }
+        }
+    }
+
+    if app.needs_terms(&user) {
+        if silent {
+            return fail("interaction_required");
+        }
+        return Redirect::to(&format!("/account/terms?return_to={}", q(&resume))).into_response();
+    }
+
+    if app.settings.two_factor == TwoFactor::Required && !session.two_factor && !user.guest {
+        if silent {
+            return fail("interaction_required");
+        }
         return Redirect::to(&format!("/account/two-factor?return_to={}", q(&resume)))
             .into_response();
     }
@@ -281,7 +331,7 @@ async fn authorize(
             &[
                 ("code", &code),
                 ("state", state_param),
-                ("iss", &state.config.app_origin(&app.slug)),
+                ("iss", &app.origin(&state.config)),
             ],
         ),
         Err(error) => {
@@ -409,35 +459,34 @@ async fn token(
                 .refresh_token
                 .as_deref()
                 .ok_or_else(|| invalid_grant("Refresh token is missing."))?;
-            let (session_id, rotates) =
-                match sessions::use_refresh_token(&state.db, &app.id, token).await? {
-                    sessions::RefreshUse::Live {
-                        session_id,
-                        rotates,
-                    } => (session_id, rotates),
-                    sessions::RefreshUse::Reused { session_id } => {
-                        // Someone else has a copy of this token: end the session
-                        // for both of them.
-                        if let Some(session) =
-                            sessions::by_id(&state.db, &app.id, &session_id).await?
-                        {
-                            sessions::revoke(&state.db, &app.id, &session_id).await?;
-                            audit::log(
-                                &state.db,
-                                &app.id,
-                                Some(&session.user_id),
-                                "session.revoked",
-                                &client,
-                                json!({ "session_id": session_id, "reason": "refresh_token_reused" }),
-                            )
-                            .await;
-                        }
-                        return Err(invalid_grant("The session has ended."));
+            let (session_id, rotates) = match sessions::use_refresh_token(&state.db, &app.id, token)
+                .await?
+            {
+                sessions::RefreshUse::Live {
+                    session_id,
+                    rotates,
+                } => (session_id, rotates),
+                sessions::RefreshUse::Reused { session_id } => {
+                    // Someone else has a copy of this token: end the session
+                    // for both of them.
+                    if let Some(session) = sessions::by_id(&state.db, &app.id, &session_id).await? {
+                        sessions::revoke(&state.db, &app.id, &session_id).await?;
+                        audit::log(
+                            &state.db,
+                            &app.id,
+                            Some(&session.user_id),
+                            "session.revoked",
+                            &client,
+                            json!({ "session_id": session_id, "reason": "refresh_token_reused" }),
+                        )
+                        .await;
                     }
-                    sessions::RefreshUse::Unknown => {
-                        return Err(invalid_grant("The session has ended."));
-                    }
-                };
+                    return Err(invalid_grant("The session has ended."));
+                }
+                sessions::RefreshUse::Unknown => {
+                    return Err(invalid_grant("The session has ended."));
+                }
+            };
             let session = sessions::by_id(&state.db, &app.id, &session_id)
                 .await?
                 .ok_or_else(|| invalid_grant("The session has ended."))?;
@@ -465,7 +514,7 @@ async fn token(
     }
     sessions::touch(&state.db, &app, &session.id).await?;
 
-    let access_token = access_token(&state, &app, &session).await?;
+    let access_token = access_token(&state, &app, &session, &user).await?;
     let mut body = json!({
         "access_token": access_token,
         "token_type": "Bearer",
@@ -498,14 +547,15 @@ async fn token(
     Ok(response)
 }
 
-pub async fn access_token(state: &State, app: &App, session: &Session) -> anyhow::Result<String> {
+pub async fn access_token(
+    state: &State,
+    app: &App,
+    session: &Session,
+    user: &User,
+) -> anyhow::Result<String> {
     let now = Utc::now().timestamp();
-    keys::sign(
-        &state.db,
-        &app.id,
-        &state.config.encryption_key,
-        &json!({
-            "iss": state.config.app_origin(&app.slug),
+    let mut token = json!({
+            "iss": app.origin(&state.config),
             "sub": session.user_id,
             "aud": app.id,
             "sid": session.id,
@@ -513,9 +563,63 @@ pub async fn access_token(state: &State, app: &App, session: &Session) -> anyhow
             "nbf": now - 5,
             "exp": now + ACCESS_TOKEN_SECONDS,
             "jti": crypto::random_token(12),
-        }),
-    )
-    .await
+    });
+    if user.guest {
+        token["guest"] = json!(true);
+    }
+    claims::add(&mut token, &app.settings.claims, app, session, user);
+    keys::sign(&state.db, &app.id, &state.config.encryption_key, &token).await
+}
+
+/// Whose access token this is, while their session lasts.
+pub async fn bearer(state: &State, app: &App, headers: &HeaderMap) -> ApiResult<(Session, User)> {
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or(ApiError::Unauthorized)?;
+    let claims = check_access_token(state, app, token).await?;
+    let session_id = claims["sid"].as_str().ok_or(ApiError::Unauthorized)?;
+    let session = sessions::by_id(&state.db, &app.id, session_id)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    let user = users::by_id(&state.db, &app.id, &session.user_id)
+        .await?
+        .filter(|user| !user.banned)
+        .ok_or(ApiError::Unauthorized)?;
+    Ok((session, user))
+}
+
+/// A token for another service, made the way the app's template says. That
+/// service checks it with the same public keys.
+async fn template_token(
+    AxState(state): AxState<State>,
+    HostApp(app): HostApp,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let (session, user) = bearer(&state, &app, &headers).await?;
+    let template = app
+        .settings
+        .token_templates
+        .iter()
+        .find(|template| template.name == name)
+        .ok_or(ApiError::NotFound)?;
+    let now = Utc::now().timestamp();
+    let mut token = json!({
+        "iss": app.origin(&state.config),
+        "sub": user.id,
+        "aud": template.audience,
+        "iat": now,
+        "nbf": now - 5,
+        "exp": now + template.seconds,
+        "jti": crypto::random_token(12),
+    });
+    claims::add(&mut token, &template.claims, &app, &session, &user);
+    let token = keys::sign(&state.db, &app.id, &state.config.encryption_key, &token).await?;
+    Ok(Json(
+        json!({ "token": token, "expires_in": template.seconds }),
+    ))
 }
 
 async fn id_token(
@@ -527,7 +631,7 @@ async fn id_token(
 ) -> anyhow::Result<String> {
     let now = Utc::now().timestamp();
     let mut claims = json!({
-        "iss": state.config.app_origin(&app.slug),
+        "iss": app.origin(&state.config),
         "sub": user.id,
         "aud": app.id,
         "sid": session.id,
@@ -594,7 +698,7 @@ pub async fn check_access_token(state: &State, app: &App, token: &str) -> ApiRes
     let jwks = keys::jwks(&state.db, &app.id).await?;
     let claims = keys::verify(token, &jwks).map_err(|_| ApiError::Unauthorized)?;
     let now = Utc::now().timestamp();
-    let valid = claims["iss"] == json!(state.config.app_origin(&app.slug))
+    let valid = claims["iss"] == json!(app.origin(&state.config))
         && claims["aud"] == json!(app.id)
         && claims["exp"].as_i64().is_some_and(|exp| exp > now)
         && claims["nbf"].as_i64().is_none_or(|nbf| nbf <= now + 5);
@@ -610,23 +714,7 @@ async fn userinfo(
     HostApp(app): HostApp,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let token = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .ok_or(ApiError::Unauthorized)?;
-    let claims = check_access_token(&state, &app, token).await?;
-    let user_id = claims["sub"].as_str().ok_or(ApiError::Unauthorized)?;
-    let session_id = claims["sid"].as_str().ok_or(ApiError::Unauthorized)?;
-    if sessions::by_id(&state.db, &app.id, session_id)
-        .await?
-        .is_none()
-    {
-        return Err(ApiError::Unauthorized);
-    }
-    let user = users::by_id(&state.db, &app.id, user_id)
-        .await?
-        .ok_or(ApiError::Unauthorized)?;
+    let (_, user) = bearer(&state, &app, &headers).await?;
     Ok(Json(json!({
         "sub": user.id,
         "email": user.email,
@@ -634,5 +722,6 @@ async fn userinfo(
         "name": user.name,
         "picture": user.image_url,
         "preferred_username": user.username,
+        "guest": user.guest,
     })))
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { DASH_FIELD } from "@/components/dashboard/menu";
 import { SegmentedControl } from "@/components/dashboard/SegmentedControl";
 import {
@@ -8,35 +8,35 @@ import {
   LiveLock,
   LiveMail,
   LiveShieldCheck,
+  LiveUserRound,
   LiveUsersRound,
 } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { SettingsBadge } from "@/features/dashboard/components/settings/SettingsCard";
-import {
-  AUTH_PROVIDERS,
-  type AuthAppDetail,
-  type AuthAppSettings,
-  type AuthProvider,
+import type {
+  AuthAppDetail,
+  AuthAppSettings,
+  AuthProviderSetup,
 } from "@/features/dashboard/types/auth-app.types";
 import type { AuthAppSettingsPatch } from "@/lib/schemas/auth-app.schemas";
 import { DEFAULT_BRAND } from "./AuthBranding";
 import { MethodGroup, MethodRow } from "./AuthMethodParts";
-import { AuthProviderDialog } from "./AuthProviderDialog";
-import { AUTH_PROVIDER_LABEL, AuthProviderMark } from "./AuthProviderMark";
+import {
+  AuthProviderDialog,
+  providerIsOn,
+  providerSwitch,
+} from "./AuthProviderDialog";
+import { AuthProviderMark } from "./AuthProviderMark";
+import { AuthProviderPicker } from "./AuthProviderPicker";
 import { AuthSignInPreview } from "./AuthSignInPreview";
 import { useAuthSettings } from "./auth-api";
 
-type Method = keyof AuthAppSettings["methods"];
+type Method = "password" | "email_code" | "email_link" | "passkey" | "username";
 
 /** Passkeys and usernames go with an account; these can make one. */
-const MAKES_ACCOUNTS: Method[] = [
-  "password",
-  "email_code",
-  "email_link",
-  ...AUTH_PROVIDERS,
-];
+const MAKES_ACCOUNTS: Method[] = ["password", "email_code", "email_link"];
 
 const TWO_FACTOR: Record<
   AuthAppSettings["two_factor"],
@@ -63,9 +63,17 @@ const TWO_FACTOR: Record<
 export function AuthMethods({ app }: { app: AuthAppDetail }) {
   const { busy, save } = useAuthSettings(app.id);
   const [settings, setSettings] = useState(app.settings);
-  const [setUp, setSetUp] = useState<AuthProvider | null>(null);
+  const [setUp, setSetUp] = useState<AuthProviderSetup | "custom" | null>(null);
+  const [picking, setPicking] = useState(false);
   const { methods, branding } = settings;
-  const on = MAKES_ACCOUNTS.filter((method) => methods[method]).length;
+  const isOn = (id: string) => providerIsOn(methods, id);
+  const on =
+    MAKES_ACCOUNTS.filter((method) => methods[method]).length +
+    app.providers.filter(({ id }) => isOn(id)).length;
+  /** Google and GitHub, and whatever else they've started on. */
+  const isAdded = ({ id, source }: AuthProviderSetup) =>
+    id === "google" || id === "github" || source !== "none" || isOn(id);
+  const last = "Turn on another method before turning this one off";
 
   /** Show the change at once, then what was stored, or undo it. */
   async function change(
@@ -96,15 +104,15 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
     }
     // The last method stays on: with none, nobody could sign in.
     if (methods[method] && on === 1 && MAKES_ACCOUNTS.includes(method)) {
-      return "Turn on another method before turning this one off";
+      return last;
     }
   }
 
-  const control = (method: Method, label: string, ready = true) => (
+  const control = (method: Method, label: string) => (
     <Switch
       aria-label={label}
       checked={methods[method]}
-      disabled={busy || !ready || blocked(method) !== undefined}
+      disabled={busy || blocked(method) !== undefined}
       onCheckedChange={(value) =>
         void change(
           { methods: { [method]: value } },
@@ -241,15 +249,19 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
           description="One press, with an account they already have."
           icon={LiveUsersRound}
           id="social"
-          title="Google and GitHub"
+          title="Social and company accounts"
+          aside={
+            <Button onClick={() => setPicking(true)} size="xs" variant="raised">
+              Add provider
+            </Button>
+          }
         >
-          {AUTH_PROVIDERS.map((provider) => {
-            const { source } = app.providers[provider];
-            const label = AUTH_PROVIDER_LABEL[provider];
-            return (
+          {app.providers.filter(isAdded).map((provider) => {
+            const { id, label, source } = provider;
+            const row = (
               <MethodRow
                 badge={
-                  source === "shared" && methods[provider] ? (
+                  source === "shared" && isOn(id) ? (
                     <SettingsBadge>Test credentials</SettingsBadge>
                   ) : null
                 }
@@ -262,7 +274,20 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
                     >
                       {source === "own" ? "Credentials" : "Set up"}
                     </Button>
-                    {control(provider, label, source !== "none")}
+                    <Switch
+                      aria-label={label}
+                      checked={isOn(id)}
+                      disabled={
+                        busy || source === "none" || (isOn(id) && on === 1)
+                      }
+                      onCheckedChange={(value) =>
+                        void change(
+                          { methods: providerSwitch(methods, id, value) },
+                          `${label} is ${value ? "on" : "off"}`,
+                        )
+                      }
+                      title={isOn(id) && on === 1 ? last : undefined}
+                    />
                   </>
                 }
                 description={
@@ -272,10 +297,34 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
                       ? `Works here with nothing to set up. Production needs your own ${label} app, so people see your name.`
                       : `Add your ${label} app's credentials to turn it on.`
                 }
-                key={provider}
+                key={id}
                 mark={<AuthProviderMark provider={provider} />}
                 title={label}
               />
+            );
+            if (id !== "google" || source !== "own" || !isOn(id)) return row;
+            return (
+              <Fragment key={id}>
+                {row}
+                <MethodRow
+                  control={
+                    <Switch
+                      aria-label="Google One Tap"
+                      checked={methods.google_one_tap === true}
+                      disabled={busy}
+                      onCheckedChange={(google_one_tap) =>
+                        void change(
+                          { methods: { google_one_tap } },
+                          `One Tap is ${google_one_tap ? "on" : "off"}`,
+                        )
+                      }
+                    />
+                  }
+                  description="Google's own prompt, in the corner of any page with <GoogleOneTap /> on it. Add your site to your Google app's authorised origins."
+                  nested
+                  title="One Tap"
+                />
+              </Fragment>
             );
           })}
         </MethodGroup>
@@ -285,6 +334,25 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
           icon={LiveFingerprint}
           id="passkeys"
           title="Passkeys"
+        />
+        <MethodGroup
+          aside={
+            <Switch
+              aria-label="Guests"
+              checked={methods.guest === true}
+              disabled={busy}
+              onCheckedChange={(guest) =>
+                void change(
+                  { methods: { guest } },
+                  guest ? "People can start as guests" : "Guests are off",
+                )
+              }
+            />
+          }
+          description="People can use your app before they make an account. When they sign up, they keep what they did."
+          icon={LiveUserRound}
+          id="guests"
+          title="Guests"
         />
         <MethodGroup
           choice={
@@ -317,12 +385,24 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
         layout={branding.layout ?? "centered"}
         logoUrl={branding.logo_url ?? ""}
         methods={methods}
+        providers={app.providers}
         name={branding.display_name ?? app.name}
         tagline={branding.tagline ?? ""}
       />
+      {picking ? (
+        <AuthProviderPicker
+          onClose={() => setPicking(false)}
+          onPick={(provider) => {
+            setPicking(false);
+            setSetUp(provider);
+          }}
+          providers={app.providers.filter((provider) => !isAdded(provider))}
+        />
+      ) : null}
       {setUp ? (
         <AuthProviderDialog
           app={app}
+          methods={methods}
           onDone={(next) =>
             setSettings((current) => ({
               ...current,

@@ -25,7 +25,7 @@ function Details() {
   return (
     <dl>
       <dt>useUser()</dt>
-      <dd>{isLoaded ? (user?.email ?? "loading profile…") : "checking…"}</dd>
+      <dd>{isLoaded ? (user ? (user.email ?? "a guest") : "loading profile…") : "checking…"}</dd>
       <dt>getToken()</dt>
       <dd>
         {left === null ? "not asked yet" : `expires in ${left}s`}{" "}

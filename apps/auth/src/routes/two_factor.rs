@@ -8,20 +8,19 @@ use axum_extra::extract::CookieJar;
 use axum_extra::extract::cookie::{Cookie, SameSite};
 use chrono::Utc;
 use serde::Deserialize;
-use serde_json::json;
 
+use super::account::{require_session, say_no, sender, sent_by, to_account};
 use super::hosted::{
-    csrf, csrf_failed, csrf_ok, limited, open_session, prove, require_session, safe_return,
-    server_error, sign_in_again, tell, tell_backup_used, to_account, with_jar,
+    csrf, csrf_failed, csrf_ok, open_session, safe_return, server_error, with_jar,
 };
+use crate::account::{Person, Refused, tell_backup_used};
 use crate::apps::{App, TwoFactor};
 use crate::html::q;
-use crate::ratelimit::TEN_MINUTES;
 use crate::second_factor;
-use crate::steps::{self, Held, SecondStep, SignedIn};
+use crate::steps::{self, Held, SecondStep, SignedIn, Stage};
 use crate::users::User;
 use crate::views::{self, Ctx};
-use crate::{Client, HostApp, State, audit, crypto, sessions};
+use crate::{Client, HostApp, State, crypto};
 
 /// Holds the half-finished sign-in between its two steps.
 const STEP_COOKIE: &str = "__mv_step";
@@ -57,7 +56,13 @@ pub async fn ask(
     method: &str,
     return_to: &str,
 ) -> Response {
-    let token = match steps::hold(state, app, user, method, return_to).await {
+    let held = Held {
+        user_id: user.id.clone(),
+        method: method.into(),
+        return_to: return_to.into(),
+        second: None,
+    };
+    let token = match steps::hold(state, app, Stage::Second, &held, 10).await {
         Ok(token) => token,
         Err(error) => return server_error(error.into()),
     };
@@ -67,7 +72,7 @@ pub async fn ask(
 
 async fn pending(state: &State, app: &App, jar: &CookieJar) -> sqlx::Result<Option<Held>> {
     match jar.get(STEP_COOKIE) {
-        Some(cookie) => steps::held(state, app, cookie.value()).await,
+        Some(cookie) => steps::held(state, app, Stage::Second, cookie.value()).await,
         None => Ok(None),
     }
 }
@@ -155,7 +160,7 @@ async fn answer(
             }
             (jar, Redirect::to(&pending.return_to)).into_response()
         }
-        Err(error) => server_error(error.into()),
+        Err(error) => server_error(error),
     }
 }
 
@@ -269,6 +274,7 @@ struct ProofForm {
 async fn set_up(
     AxState(state): AxState<State>,
     HostApp(app): HostApp,
+    client: Client,
     jar: CookieJar,
     Form(form): Form<ProofForm>,
 ) -> Response {
@@ -280,9 +286,16 @@ async fn set_up(
         Err(response) => return response,
     };
     let password = form.current_password.as_deref();
-    let notice = "Sign in again to set up two-factor.";
-    if let Err(response) = prove(&state, &app, &session, &user, password, notice).await {
-        return response;
+    let person = Person {
+        state: &state,
+        app: &app,
+        client: &client,
+        session: &session,
+        user: &user,
+    };
+    let again = "Sign in again to set up two-factor.";
+    if let Err(refused) = person.prove(password, again).await {
+        return say_no(refused);
     }
     let until = Utc::now().timestamp() + 600;
     let cookie = Cookie::build((ALLOW_COOKIE, allowance(&state, &session.id, until)))
@@ -309,56 +322,18 @@ async fn confirm(
     jar: CookieJar,
     Form(form): Form<ConfirmForm>,
 ) -> Response {
-    if !csrf_ok(&jar, &form.csrf) {
-        return csrf_failed();
-    }
+    sent_by!(person = state, app, client, jar, &form.csrf);
     let return_to = safe_return(form.return_to.as_deref());
-    let (session, user) = match require_session(&state, &app, &jar).await {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    let again =
-        |message: &str| Redirect::to(&set_up_url(&return_to, Some(message))).into_response();
-    if app.settings.two_factor == TwoFactor::Off {
-        return to_account(Some("This app doesn't use two-factor."), None);
-    }
-    if limited(&state, format!("2fa:{}", user.id), 10, TEN_MINUTES) {
-        return again("Too many attempts. Wait a few minutes and try again.");
-    }
-    let codes = match second_factor::confirm(&state, &app.id, &user.id, &form.code).await {
-        Ok(Some(codes)) => codes,
-        Ok(None) => {
-            return again("That code is incorrect. Use the newest one in your app.");
+    match person.confirm_two_factor(&form.code).await {
+        Ok(codes) => show_codes(&state, &app, jar, &codes, &return_to, true),
+        Err(Refused::Because(_)) if app.settings.two_factor == TwoFactor::Off => {
+            to_account(Some("This app doesn't use two-factor."), None)
         }
-        Err(error) => return server_error(error),
-    };
-    // Sessions from before never passed a second factor, so they end.
-    let outcome = async {
-        sessions::mark_two_factor(&state.db, &app.id, &session.id).await?;
-        sessions::revoke_all(&state.db, &app.id, &user.id, Some(&session.id)).await
+        Err(Refused::Because(reason)) => {
+            Redirect::to(&set_up_url(&return_to, Some(&reason))).into_response()
+        }
+        Err(refused) => say_no(refused),
     }
-    .await;
-    if let Err(error) = outcome {
-        return server_error(error.into());
-    }
-    audit::log(
-        &state.db,
-        &app.id,
-        Some(&user.id),
-        "two_factor.on",
-        &client,
-        json!({}),
-    )
-    .await;
-    tell(
-        &state,
-        &app,
-        &user,
-        "Two-factor is on",
-        "Two-factor was turned on",
-    )
-    .await;
-    show_codes(&state, &app, jar, &codes, &return_to, true)
 }
 
 fn show_codes(
@@ -385,33 +360,12 @@ async fn new_codes(
     jar: CookieJar,
     Form(form): Form<ProofForm>,
 ) -> Response {
-    if !csrf_ok(&jar, &form.csrf) {
-        return csrf_failed();
+    sent_by!(person = state, app, client, jar, &form.csrf);
+    let made = person.new_backup_codes(form.current_password.as_deref());
+    match made.await {
+        Ok(codes) => show_codes(&state, &app, jar, &codes, "/account", false),
+        Err(refused) => say_no(refused),
     }
-    let (session, user) = match require_session(&state, &app, &jar).await {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    let password = form.current_password.as_deref();
-    let notice = "Sign in again to get new backup codes.";
-    if let Err(response) = prove(&state, &app, &session, &user, password, notice).await {
-        return response;
-    }
-    let codes = match second_factor::new_backup_codes(&state, &app.id, &user.id).await {
-        Ok(Some(codes)) => codes,
-        Ok(None) => return to_account(Some("Two-factor isn't on."), None),
-        Err(error) => return server_error(error),
-    };
-    audit::log(
-        &state.db,
-        &app.id,
-        Some(&user.id),
-        "two_factor.new_codes",
-        &client,
-        json!({}),
-    )
-    .await;
-    show_codes(&state, &app, jar, &codes, "/account", false)
 }
 
 async fn turn_off(
@@ -421,54 +375,10 @@ async fn turn_off(
     jar: CookieJar,
     Form(form): Form<ProofForm>,
 ) -> Response {
-    if !csrf_ok(&jar, &form.csrf) {
-        return csrf_failed();
+    sent_by!(person = state, app, client, jar, &form.csrf);
+    let done = person.two_factor_off(form.current_password.as_deref());
+    match done.await {
+        Ok(()) => to_account(None, Some("Two-factor is off.")),
+        Err(refused) => say_no(refused),
     }
-    let (session, user) = match require_session(&state, &app, &jar).await {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    if app.settings.two_factor == TwoFactor::Required {
-        return to_account(Some("This app requires two-factor."), None);
-    }
-    // A session from before two-factor, or a password alone, isn't enough to
-    // take it away.
-    if !session.two_factor {
-        return sign_in_again("Sign in again to turn off two-factor.");
-    }
-    let password = form.current_password.as_deref();
-    let notice = "Sign in again to turn off two-factor.";
-    if let Err(response) = prove(&state, &app, &session, &user, password, notice).await {
-        return response;
-    }
-    let outcome = async {
-        let mut tx = state.db.begin().await?;
-        let was_on = second_factor::turn_off(&mut tx, &app.id, &user.id).await?;
-        tx.commit().await?;
-        Ok::<_, sqlx::Error>(was_on)
-    }
-    .await;
-    match outcome {
-        Ok(true) => {}
-        Ok(false) => return to_account(None, None),
-        Err(error) => return server_error(error.into()),
-    }
-    audit::log(
-        &state.db,
-        &app.id,
-        Some(&user.id),
-        "two_factor.off",
-        &client,
-        json!({}),
-    )
-    .await;
-    tell(
-        &state,
-        &app,
-        &user,
-        "Two-factor is off",
-        "Two-factor was turned off",
-    )
-    .await;
-    to_account(None, Some("Two-factor is off."))
 }

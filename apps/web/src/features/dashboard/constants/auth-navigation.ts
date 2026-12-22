@@ -1,14 +1,17 @@
 import {
+  LiveEarth,
   LiveFingerprint,
   LiveHistory,
   LiveKeyRound,
   LiveLayoutGrid,
+  LiveMail,
   LiveMailPlus,
   LiveScrollText,
   LiveSettings,
   LiveShieldCheck,
   LiveSparkles,
   LiveUsersRound,
+  LiveWebhook,
 } from "@/components/icons/animated";
 
 export const AUTH_VIEWS = [
@@ -18,8 +21,11 @@ export const AUTH_VIEWS = [
   "methods",
   "access",
   "branding",
+  "emails",
+  "languages",
   "connect",
   "sessions",
+  "webhooks",
   "logs",
   "settings",
 ] as const;
@@ -42,9 +48,12 @@ export const AUTH_NAVIGATION = [
   { label: "Methods", view: "methods", icon: LiveFingerprint },
   { label: "Who can join", view: "access", icon: LiveShieldCheck },
   { label: "Branding", view: "branding", icon: LiveSparkles },
+  { label: "Emails", view: "emails", icon: LiveMail },
+  { label: "Languages", view: "languages", icon: LiveEarth },
   { divider: "Connect" },
   { label: "Keys and URLs", view: "connect", icon: LiveKeyRound },
   { label: "Sessions", view: "sessions", icon: LiveHistory },
+  { label: "Webhooks", view: "webhooks", icon: LiveWebhook },
   { divider: "Manage" },
   { label: "Logs", view: "logs", icon: LiveScrollText },
   { label: "Settings", view: "settings", icon: LiveSettings },

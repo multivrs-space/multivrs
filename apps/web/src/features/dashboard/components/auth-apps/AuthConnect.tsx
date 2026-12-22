@@ -28,6 +28,7 @@ import type {
   AuthSecretKey,
 } from "@/features/dashboard/types/auth-app.types";
 import { readableError } from "@/lib/api/request.client";
+import { AuthDomainCard } from "./AuthDomainCard";
 import { authRequest, useAuthResource, useAuthSettings } from "./auth-api";
 import { AUTH_KEY_PREFIX } from "./auth-keys";
 import { SecretKeyReveal } from "./SecretKeyReveal";
@@ -48,6 +49,7 @@ export function AuthConnect({ app }: { app: AuthAppDetail }) {
           </dl>
         </SettingsCardBody>
       </SettingsCard>
+      <AuthDomainCard app={app} />
       <RedirectUrls app={app} />
       <SecretKeys app={app} />
     </>
@@ -196,7 +198,16 @@ function RedirectUrls({ app }: { app: AuthAppDetail }) {
               MULTIVRS_AUTH_COOKIE_DOMAIN
             </code>{" "}
             to your domain, such as example.com, on every site. Only do this if
-            you control every subdomain.
+            you control every subdomain. Sites on different domains can share it
+            too: list the others in{" "}
+            <code className="font-geist-mono text-[11.5px] break-all">
+              MULTIVRS_AUTH_SITES
+            </code>{" "}
+            on your main site, and set{" "}
+            <code className="font-geist-mono text-[11.5px] break-all">
+              MULTIVRS_AUTH_MAIN_SITE
+            </code>{" "}
+            on each of them.
           </>
         }
       />
