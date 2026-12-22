@@ -12,6 +12,7 @@
 #   scripts/auth-aws.sh move      give apps their address on multivrs.app
 #   scripts/auth-aws.sh sender    send Auth's emails from multivrs.app
 #   scripts/auth-aws.sh providers shared Google and GitHub through multivrs.app
+#   scripts/auth-aws.sh databases give databases their address on multivrs.app
 #
 # Nothing secret is printed.
 set -euo pipefail
@@ -24,6 +25,8 @@ REGION=us-east-1
 DOMAIN=multivrs.space
 APP_DOMAIN=auth.multivrs.app
 MAIL_DOMAIN=multivrs.app
+DATA_DOMAIN=data.multivrs.app
+DATA_CERT="module.data_api.aws_acm_certificate.more[\"$DATA_DOMAIN\"]"
 APP_CERT="module.service.aws_acm_certificate.more[\"$APP_DOMAIN\"]"
 
 # The AWS sign-in saved on this Mac (aws configure --profile multivrs-databases),
@@ -115,7 +118,7 @@ apply)
   # A certificate AWS refused (say, before the CAA record let Amazon issue
   # for the domain) can't be retried, only made again.
   replace=()
-  for cert in module.service.aws_acm_certificate.this module.data_api.aws_acm_certificate.this "$APP_CERT"; do
+  for cert in module.service.aws_acm_certificate.this module.data_api.aws_acm_certificate.this "$APP_CERT" "$DATA_CERT"; do
     status=$(cert_status "$cert")
     if [ "$status" = "FAILED" ]; then
       echo "Making the refused certificate again: $cert"
@@ -343,8 +346,66 @@ providers)
   tf apply -var-file="$VARS"
   ;;
 
+databases)
+  # The database API and the servers themselves. Their old addresses keep
+  # working, so nothing already connected has to change.
+  if [ -z "$(cert_status "$DATA_CERT")" ]; then
+    tf apply -var-file="$VARS" -target="$DATA_CERT"
+  fi
+  # Each server's name, such as iad1-pg17.db, and where it leads.
+  servers=$(terraform -chdir="$ROOT/infra/terraform/envs/us-east-1" output -json dns_records |
+    python3 -c 'import json,sys
+for name, to in json.load(sys.stdin).items(): print(name, to)')
+  [ -n "$servers" ] || { echo "Couldn't read the database servers from Terraform." >&2; exit 1; }
+  balancer=$(tf output -json dns_records | DOMAIN="auth.$DOMAIN" python3 -c 'import json,os,sys; print(json.load(sys.stdin)[os.environ["DOMAIN"]])')
+  wanted=$(printf '%s %s\n%s\n' "${DATA_DOMAIN%".$MAIL_DOMAIN"}" "$balancer" "$servers")
+  missing=
+  while read -r name to; do
+    found=$(dig +short CNAME "$name.$MAIL_DOMAIN" | tr 'A-Z' 'a-z' | sed 's/\.$//')
+    [ "$found" = "$(echo "$to" | tr 'A-Z' 'a-z')" ] || missing=yes
+  done <<<"$wanted"
+  status=$(cert_status "$DATA_CERT")
+  if [ -n "$missing" ] || [ "$status" != "ISSUED" ]; then
+    arn=$(tf state show -no-color "$DATA_CERT" | sed -nE 's/^ *arn *= *"(.*)"/\1/p' | head -n 1)
+    read -r proof proof_to < <(aws acm describe-certificate --region "$REGION" --certificate-arn "$arn" \
+      --query 'Certificate.DomainValidationOptions[0].ResourceRecord.[Name,Value]' --output text)
+    proof=${proof%.}
+    echo
+    echo "Add these in Cloudflare > $MAIL_DOMAIN > DNS, with the proxy off (grey cloud):"
+    echo
+    printf '  CNAME  %-42s  %s\n' "${proof%".$MAIL_DOMAIN"}" "${proof_to%.}"
+    while read -r name to; do printf '  CNAME  %-42s  %s\n' "$name" "$to"; done <<<"$wanted"
+    echo
+    echo "Then run scripts/auth-aws.sh databases again in a few minutes (certificate: ${status:-not made yet})."
+    exit 0
+  fi
+  set_var data_app_domain_ready true
+  tf apply -var-file="$VARS"
+  # What the dashboard shows and saves from now on.
+  python3 - "$WEB_PROD" "https://$DATA_DOMAIN" <<'PY'
+import re, sys
+path, url = sys.argv[1:]
+text = open(path).read()
+line = f'MULTIVRS_DATA_API_URL="{url}"'
+if re.search(r"^MULTIVRS_DATA_API_URL=.*$", text, re.M):
+    text = re.sub(r"^MULTIVRS_DATA_API_URL=.*$", line, text, flags=re.M)
+else:
+    text += ("" if text.endswith("\n") else "\n") + line + "\n"
+text = re.sub(
+    r"^DATABASES_SERVERS=.*$",
+    lambda found: found[0].replace(".db.multivrs.space", ".db.multivrs.app"),
+    text,
+    flags=re.M,
+)
+open(path, "w").write(text)
+PY
+  echo
+  echo "Last: copy MULTIVRS_DATA_API_URL and DATABASES_SERVERS from apps/web/.env.production"
+  echo "to the dashboard's hosting, and deploy it again."
+  ;;
+
 *)
-  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
   ;;
 esac

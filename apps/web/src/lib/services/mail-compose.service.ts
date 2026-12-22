@@ -62,8 +62,8 @@ export async function composeMail(
     ...(forward?.attachments ?? []),
     ...input.attachments.map((file) => ({
       ...file,
-      inline: false,
-      contentId: null,
+      inline: Boolean(file.contentId),
+      contentId: file.contentId ?? null,
     })),
   ];
   const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;

@@ -10,6 +10,12 @@ variable "domain" {
   type = string
 }
 
+variable "more_domains" {
+  description = "Other addresses it answers at, and whether each has its certificate's record in the DNS yet."
+  type        = map(bool)
+  default     = {}
+}
+
 variable "vpc_id" {
   type = string
 }
@@ -58,6 +64,8 @@ data "aws_region" "current" {}
 locals {
   port = 4500
   runs = var.image_tag == null ? 0 : 1
+
+  ready_domains = { for domain, ready in var.more_domains : domain => ready if ready && local.runs == 1 }
 }
 
 resource "aws_ecr_repository" "this" {
@@ -124,6 +132,27 @@ resource "aws_lb_listener_certificate" "this" {
   certificate_arn = aws_acm_certificate_validation.this[0].certificate_arn
 }
 
+resource "aws_acm_certificate" "more" {
+  for_each          = var.more_domains
+  domain_name       = each.key
+  validation_method = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_acm_certificate_validation" "more" {
+  for_each        = local.ready_domains
+  certificate_arn = aws_acm_certificate.more[each.key].arn
+}
+
+resource "aws_lb_listener_certificate" "more" {
+  for_each        = local.ready_domains
+  listener_arn    = var.balancer.listener_arn
+  certificate_arn = aws_acm_certificate_validation.more[each.key].certificate_arn
+}
+
 resource "aws_lb_target_group" "this" {
   count                = local.runs
   name                 = var.name
@@ -147,7 +176,7 @@ resource "aws_lb_listener_rule" "this" {
 
   condition {
     host_header {
-      values = [var.domain]
+      values = concat([var.domain], keys(local.ready_domains))
     }
   }
 
@@ -321,4 +350,17 @@ output "certificate_record" {
       value = option.resource_record_value
     }
   ])
+}
+
+# The same for each of `more_domains`, by domain.
+output "more_certificate_records" {
+  value = {
+    for domain, certificate in aws_acm_certificate.more : domain => one([
+      for option in certificate.domain_validation_options : {
+        name  = option.resource_record_name
+        type  = option.resource_record_type
+        value = option.resource_record_value
+      }
+    ])
+  }
 }

@@ -1,3 +1,4 @@
+import { ForbiddenError } from "@multivrs/error-utils";
 import { after } from "next/server";
 import { parseBody } from "@/lib/api/parse-body";
 import { fail, ok } from "@/lib/api/respond";
@@ -21,7 +22,9 @@ export async function POST(request: Request) {
       select: { id: true },
     });
     if (!mailbox)
-      throw new Error("The SMTP sender is outside this credential scope");
+      throw new ForbiddenError(
+        `This login can't send as ${input.from}. Use an active mailbox it covers.`,
+      );
     const message = await composeMail(
       credential.userId,
       { ...input, mailboxId: mailbox.id },

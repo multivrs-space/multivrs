@@ -29,5 +29,5 @@ variable "jobs_image_tag" {
 variable "public_domain" {
   description = "Customers connect to <location>-pg<version>.<public_domain>, a CNAME to the server."
   type        = string
-  default     = "db.multivrs.space"
+  default     = "db.multivrs.app"
 }

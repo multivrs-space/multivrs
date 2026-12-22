@@ -28,10 +28,11 @@ output "dashboard_environment" {
   }
 }
 
-# A CNAME per server, for the DNS of the public domain.
+# A CNAME per server, for the DNS of the public domain. The same names on
+# multivrs.space stay, for connection strings made before.
 output "dns_records" {
   value = {
-    for server in local.servers : trimsuffix(server.host, ".multivrs.space") => server.adminHost
+    for server in local.servers : replace(server.host, "/\\.multivrs\\.(app|space)$/", "") => server.adminHost
   }
 }
 
