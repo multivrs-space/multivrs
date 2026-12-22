@@ -12,7 +12,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { toastConnections } from "@/features/dashboard/components/toast-connections";
+import type { ProjectConnections } from "@/features/dashboard/types/project-connections.types";
 import { MAIL_SELECT } from "@/features/mail/MailFormControls";
+import {
+  MAILBOX_CONNECTS,
+  MailProjectSelect,
+} from "@/features/mail/MailProjectSelect";
 
 const KINDS = [
   { value: "shared", label: "Shared: everyone on the team" },
@@ -27,7 +33,13 @@ export function MailboxEditDialog({
   open,
   onOpenChange,
 }: {
-  mailbox: { id: string; name: string; address: string; kind: string };
+  mailbox: {
+    id: string;
+    name: string;
+    address: string;
+    kind: string;
+    projectId: string | null;
+  };
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -36,10 +48,14 @@ export function MailboxEditDialog({
 
   async function save(form: FormData) {
     setSaving(true);
+    const chosen = String(form.get("projectId") ?? "") || null;
     const response = await fetch(`/api/mail/mailboxes/${mailbox.id}`, {
       body: JSON.stringify({
         name: String(form.get("name") ?? "").trim(),
         kind: String(form.get("kind") ?? mailbox.kind),
+        ...(form.has("projectId") && chosen !== mailbox.projectId
+          ? { connect: form.get("connect") === "yes", projectId: chosen }
+          : {}),
       }),
       headers: { "content-type": "application/json" },
       method: "PATCH",
@@ -49,7 +65,10 @@ export function MailboxEditDialog({
       toast.error(await responseError(response, "Couldn't save the mailbox."));
       return;
     }
-    toast.success("Mailbox saved");
+    const { connections } = (await response.json()) as {
+      connections: ProjectConnections | null;
+    };
+    toastConnections("Mailbox saved", connections);
     onOpenChange(false);
     router.refresh();
   }
@@ -115,6 +134,10 @@ export function MailboxEditDialog({
               ))}
             </select>
           </div>
+          <MailProjectSelect
+            connects={MAILBOX_CONNECTS}
+            value={mailbox.projectId}
+          />
           <DialogFooter>
             <Button disabled={saving} size="sm" type="submit" variant="hero">
               {saving ? "Saving…" : "Save"}

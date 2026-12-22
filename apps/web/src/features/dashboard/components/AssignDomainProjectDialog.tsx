@@ -28,6 +28,7 @@ export function AssignDomainProjectDialog({
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [projectSearch, setProjectSearch] = useState("");
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false);
+  const [connect, setConnect] = useState<boolean | null>(null);
   const [pending, startTransition] = useTransition();
   const fullDomain = subdomain ? `${subdomain}.${hostname}` : hostname;
   const selectedProject = projects.find((project) => project.id === projectId);
@@ -41,12 +42,12 @@ export function AssignDomainProjectDialog({
   }
 
   function submit() {
-    if (!projectId) return;
+    if (!projectId || connect === null) return;
     startTransition(async () => {
       const response = await fetch(`/api/domains/${domainId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ projectId }),
+        body: JSON.stringify({ connect: Boolean(connect), projectId }),
       });
       if (!response.ok) {
         toast.error(`Unable to connect ${fullDomain}`);
@@ -87,6 +88,8 @@ export function AssignDomainProjectDialog({
           <AssignDomainTargetStep
             fullDomain={fullDomain}
             pending={pending}
+            connect={connect}
+            onConnectChange={setConnect}
             projectId={projectId}
             projectSearch={projectSearch}
             projects={projects}
@@ -96,6 +99,7 @@ export function AssignDomainProjectDialog({
             onDropdownChange={setProjectDropdownOpen}
             onProjectChange={(id) => {
               setProjectId(id);
+              setConnect(null);
               setProjectDropdownOpen(false);
             }}
             onSearchChange={setProjectSearch}

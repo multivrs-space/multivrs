@@ -52,7 +52,10 @@ import {
 } from "@/lib/services/account-access";
 import { assertResourceAvailable } from "@/lib/services/billing-entitlement.service";
 import { logError } from "@/lib/services/logger.service";
-import { mailAccount } from "@/lib/services/mail-access.service";
+import {
+  assertMailProject,
+  mailAccount,
+} from "@/lib/services/mail-access.service";
 
 type DomainInput = z.infer<typeof createMailDomainSchema>;
 type DnsMode = "automatic" | "manual";
@@ -160,6 +163,7 @@ export async function verifyMailDomain(actorId: string, domainId: string) {
   );
   const dkim = required.filter(({ purpose }) => purpose.startsWith("dkim"));
   return {
+    id: domain.id,
     automaticDnsConfigured,
     dnsMode: managedZone ? ("automatic" as const) : ("manual" as const),
     status,
@@ -244,12 +248,24 @@ export async function reconcilePendingMailDomains() {
       ],
     },
     orderBy: [{ verificationCheckedAt: "asc" }, { createdAt: "asc" }],
-    select: { id: true, userId: true },
+    select: { id: true, projectId: true, status: true, userId: true },
     take: 5,
   });
   // Provider calls stay sequential so a legacy-domain backfill cannot burst API limits.
   const settled = await reconcileSequentially(domains, cutoff);
   return {
+    /** The ones that just started working, in a project they may want connected. */
+    ready: domains.filter(
+      ({ id, projectId, status }) =>
+        projectId &&
+        status !== "verified" &&
+        settled.some(
+          (result) =>
+            result.status === "fulfilled" &&
+            result.value.id === id &&
+            result.value.verified,
+        ),
+    ),
     checked: settled.length,
     failed: settled.filter((result) => result.status === "rejected").length,
     verified: settled.filter(
@@ -297,6 +313,36 @@ export async function refreshMailDomainFromProvider(providerDomainId: string) {
   if (!domain) return { matched: false };
   await persistSnapshot(domain.id, await getSesDomain(providerDomainId));
   return { matched: true };
+}
+
+/** Change a domain's project; its mailboxes in the old one go with it. */
+export async function moveMailDomain(
+  actorId: string,
+  domainId: string,
+  projectId: string | null,
+) {
+  const domain = await ownedMailDomain(actorId, domainId, "manage");
+  if (projectId) await assertMailProject(actorId, domain.userId, projectId);
+  if (domain.projectId !== projectId) {
+    await prisma.$transaction([
+      prisma.mailbox.updateMany({
+        where: {
+          domainId,
+          kind: { not: "personal" },
+          projectId: domain.projectId,
+        },
+        data: { projectId },
+      }),
+      prisma.mailDomain.update({
+        where: { id: domainId },
+        data: { projectId },
+      }),
+    ]);
+  }
+  return {
+    domain: domain.domain,
+    leftProjectId: domain.projectId === projectId ? null : domain.projectId,
+  };
 }
 
 export async function deleteMailDomain(actorId: string, domainId: string) {

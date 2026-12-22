@@ -14,6 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ConnectChoice } from "@/features/dashboard/components/ConnectChoice";
 import { DashboardSearchInput } from "@/features/dashboard/components/DashboardSearchInput";
 import type { DomainProjectOption } from "@/lib/services/domain.service";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,8 @@ import { cn } from "@/lib/utils";
 interface AssignDomainTargetStepProps {
   fullDomain: string;
   pending: boolean;
+  connect: boolean | null;
+  onConnectChange: (connect: boolean) => void;
   projectId: string;
   projectSearch: string;
   projects: DomainProjectOption[];
@@ -104,12 +107,21 @@ export function AssignDomainTargetStep(props: AssignDomainTargetStepProps) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {props.selectedProject ? (
+        <ConnectChoice
+          description="If the project has an Auth app, people can sign in on this domain too, once it's verified."
+          key={props.projectId}
+          onChange={props.onConnectChange}
+          project={`${props.selectedProject.name}'s sign-in`}
+          value={props.connect}
+        />
+      ) : null}
       <DialogFooter className="gap-2">
         <Button onClick={props.onBack} size="sm" type="button" variant="quiet">
           Back
         </Button>
         <Button
-          disabled={!props.projectId || props.pending}
+          disabled={!props.projectId || props.connect === null || props.pending}
           onClick={props.onSubmit}
           size="sm"
           type="button"

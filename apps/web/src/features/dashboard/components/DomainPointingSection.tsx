@@ -9,6 +9,10 @@ import { DashCard, DashCardHeader } from "@/components/dashboard/DashCard";
 import { StatusOrb } from "@/components/dashboard/StatusOrb";
 import { LiveLink, LiveRefresh } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
+import { toastConnections } from "@/features/dashboard/components/toast-connections";
+import { apiRequest } from "@/features/dashboard/lib/api-resource";
+import type { ProjectConnections } from "@/features/dashboard/types/project-connections.types";
+import { readableError } from "@/lib/api/request.client";
 import type { DomainDetail } from "@/lib/domains/dns.types";
 import type {
   CertificateValidation,
@@ -46,11 +50,28 @@ function Value({ value, full }: { value: string; full?: string }) {
   );
 }
 
+/** Yes to signing in on a domain, from the message about it. */
+async function allowSignIn(domainId: string, projectId: string) {
+  try {
+    const { connections } = await apiRequest<{
+      connections: ProjectConnections | null;
+    }>(`/api/domains/${domainId}`, "Sign-in wasn't allowed", {
+      body: { connect: true, projectId },
+      method: "PATCH",
+    });
+    toastConnections("Done", connections);
+  } catch (error) {
+    toast.error(readableError(error, "Sign-in wasn't allowed"));
+  }
+}
+
 function CheckRecordsButton({
   domainId,
+  projectId,
   verified,
 }: {
   domainId: string;
+  projectId: string | null;
   verified: boolean;
 }) {
   const router = useRouter();
@@ -76,6 +97,18 @@ function CheckRecordsButton({
           toast.success(
             verified ? "Records checked" : "Domain ownership verified",
           );
+          if (!verified && projectId) {
+            toast("Let people sign in on this domain?", {
+              action: {
+                label: "Allow",
+                onClick: () => void allowSignIn(domainId, projectId),
+              },
+              cancel: { label: "No", onClick: () => undefined },
+              description:
+                "It's added to the project's Auth app, if there is one.",
+              duration: 60_000,
+            });
+          }
         }
         router.refresh();
       })
@@ -178,7 +211,11 @@ export function DomainPointingSection({
     <DashCard aria-label="Point your domain">
       <DashCardHeader
         action={
-          <CheckRecordsButton domainId={domain.id} verified={domain.verified} />
+          <CheckRecordsButton
+            projectId={domain.projectId}
+            domainId={domain.id}
+            verified={domain.verified}
+          />
         }
         description={`Add these records ${where}, then check them.`}
         icon={LiveLink}

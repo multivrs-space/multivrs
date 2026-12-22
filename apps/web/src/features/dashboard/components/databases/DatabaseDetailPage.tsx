@@ -4,6 +4,7 @@ import { PageBody } from "@/features/dashboard/components/PageBody";
 import type { DatabaseView } from "@/features/dashboard/constants/database-navigation";
 import type { DashboardAuthApp } from "@/features/dashboard/types/auth-app.types";
 import type { DatabaseDetail } from "@/features/dashboard/types/database.types";
+import type { DomainProjectOption } from "@/lib/services/domain.service";
 import { DatabaseApiView } from "./api/DatabaseApiView";
 import { DatabaseAway } from "./DatabaseAway";
 import { DatabaseBackups } from "./DatabaseBackups";
@@ -24,6 +25,7 @@ export function DatabaseDetailPage({
   view,
   backHref,
   initialTable,
+  projects,
 }: {
   /** The account's Auth apps, whose sign-ins the API can trust. */
   authApps: DashboardAuthApp[];
@@ -32,6 +34,8 @@ export function DatabaseDetailPage({
   backHref: string;
   /** "schema.table" to open on the Tables tab. */
   initialTable: string | null;
+  /** The account's projects, for its settings. */
+  projects: DomainProjectOption[];
 }) {
   const href = `${backHref}/${database.id}`;
   const ready = database.status === "ready";
@@ -65,7 +69,11 @@ export function DatabaseDetailPage({
         <DatabaseMove database={database} />
       ) : null}
       {view === "settings" ? (
-        <DatabaseSettings backHref={backHref} database={database} />
+        <DatabaseSettings
+          backHref={backHref}
+          database={database}
+          projects={projects}
+        />
       ) : !ready ? (
         <DatabaseAway database={database} />
       ) : view === "tables" ? (

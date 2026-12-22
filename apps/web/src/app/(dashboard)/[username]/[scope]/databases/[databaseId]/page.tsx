@@ -5,6 +5,7 @@ import { DATABASE_VIEWS } from "@/features/dashboard/constants/database-navigati
 import { getServerSession } from "@/lib/auth/session";
 import { databaseIdSchema } from "@/lib/schemas/database.schemas";
 import { dashboardAuthApps } from "@/lib/services/auth-app.service";
+import { domainProjectOptions } from "@/lib/services/domain.service";
 import { getDatabaseDetail } from "@/lib/services/project-database.service";
 
 export default async function DatabasePage({
@@ -40,6 +41,11 @@ export default async function DatabasePage({
       backHref={`/${username}/${scope}/databases`}
       database={database}
       initialTable={table ?? null}
+      projects={
+        requested === "settings"
+          ? await domainProjectOptions(session.user.id, username)
+          : []
+      }
       view={
         // SQL and Settings change things; viewers get the read-only tabs.
         !database.canEdit && (requested === "sql" || requested === "settings")

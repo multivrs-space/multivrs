@@ -6,6 +6,8 @@ import { mailAddressSchema } from "@/lib/schemas/mail-message.schemas";
 const account = z.string().trim().min(1).max(100).optional();
 
 export const createMailboxSchema = z.object({
+  /** They said yes to linking it to the rest of the project. */
+  connect: z.boolean().optional(),
   account,
   address: mailAddressSchema,
   name: z.string().trim().min(1).max(120),
@@ -16,12 +18,21 @@ export const createMailboxSchema = z.object({
 /** What can change on a mailbox; the address is fixed (it's wired to DNS and routing). */
 export const updateMailboxSchema = z
   .object({
+    /** They said yes to linking it to the rest of the project. */
+    connect: z.boolean().optional(),
     name: z.string().trim().min(1).max(120).optional(),
     kind: z.enum(["personal", "shared", "sending", "no-reply"]).optional(),
+    projectId: z.uuid().nullable().optional(),
   })
-  .refine((value) => value.name !== undefined || value.kind !== undefined, {
-    message: "Change the name or the kind",
+  .refine((value) => Object.values(value).some((one) => one !== undefined), {
+    message: "Change the name, the kind or the project",
   });
+
+export const updateMailDomainSchema = z.object({
+  /** They said yes to linking it to the rest of the project. */
+  connect: z.boolean().optional(),
+  projectId: z.uuid().nullable(),
+});
 
 export const createMailDomainSchema = z.object({
   account,
@@ -114,6 +125,8 @@ export const createMailAutomationSchema = z.object({
 });
 
 export const createMailCredentialSchema = z.object({
+  /** They said yes to linking it to the rest of the project. */
+  connect: z.boolean().optional(),
   account,
   name: z.string().trim().min(1).max(120),
   kind: z.enum(["api", "smtp"]),

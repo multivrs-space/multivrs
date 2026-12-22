@@ -3,6 +3,7 @@ import { parseBody } from "@/lib/api/parse-body";
 import { fail, ok } from "@/lib/api/respond";
 import { requireUserId } from "@/lib/api/session";
 import { projectKeySchema } from "@/lib/schemas/storage.schemas";
+import { saveKeyToProject } from "@/lib/services/project-connections.service";
 import {
   createProjectKey,
   listProjectKeys,
@@ -22,9 +23,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const { name } = await parseBody(request, projectKeySchema);
+    const { connect, name } = await parseBody(request, projectKeySchema);
     const userId = await requireUserId();
-    return ok(await createProjectKey(userId, (await params).id, name), 201);
+    const { id } = await params;
+    const made = await createProjectKey(userId, id, name);
+    const savedToProject =
+      connect && (await saveKeyToProject(userId, id, "project", made.key));
+    return ok({ ...made, savedToProject }, 201);
   } catch (error) {
     return fail(error);
   }

@@ -18,7 +18,7 @@ function secret(prefix: string) {
 /** Keys and webhooks act as the whole account, so they need an admin. */
 export async function createCredential(
   actorId: string,
-  credentialInput: z.infer<typeof createMailCredentialSchema>,
+  credentialInput: Omit<z.infer<typeof createMailCredentialSchema>, "connect">,
 ) {
   const { account: _, ...input } = credentialInput;
   const { ownerId: userId } = await mailAccount(

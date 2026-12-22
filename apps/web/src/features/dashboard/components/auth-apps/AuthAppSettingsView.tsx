@@ -3,25 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import {
-  DASH_FIELD,
-  DASH_MENU,
-  DASH_MENU_ITEM,
-} from "@/components/dashboard/menu";
-import {
-  LiveBoxes,
-  LiveSettings,
-  LiveTrash,
-} from "@/components/icons/animated";
+import { DASH_FIELD } from "@/components/dashboard/menu";
+import { LiveSettings, LiveTrash } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { ProjectChoiceCard } from "@/features/dashboard/components/ProjectChoiceCard";
 import {
   SettingsCard,
   SettingsCardBody,
@@ -32,8 +18,6 @@ import { readableError } from "@/lib/api/request.client";
 import type { DomainProjectOption } from "@/lib/services/domain.service";
 import { AuthCopySettings } from "./AuthCopySettings";
 import { authRequest } from "./auth-api";
-
-const NO_PROJECT = "none";
 
 /** Rename an app, move it between projects, or delete it. */
 export function AuthAppSettingsView({
@@ -48,8 +32,6 @@ export function AuthAppSettingsView({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState(app.name);
-  const linked = app.project?.id ?? NO_PROJECT;
-  const [projectId, setProjectId] = useState(linked);
 
   async function update(body: unknown, done: string) {
     setBusy(true);
@@ -105,54 +87,18 @@ export function AuthAppSettingsView({
           />
         </form>
       </SettingsCard>
-      <SettingsCard id="project">
-        <SettingsCardBody
-          description="People who can open the project can open this app, with the same role. Without one, it's open to your whole team."
-          icon={LiveBoxes}
-          title="Project"
-        >
-          <Select onValueChange={setProjectId} value={projectId}>
-            <SelectTrigger
-              aria-label="Project"
-              className={`${DASH_FIELD} w-full max-w-md`}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className={DASH_MENU}>
-              <SelectItem className={DASH_MENU_ITEM} value={NO_PROJECT}>
-                No project
-              </SelectItem>
-              {projects.map((option) => (
-                <SelectItem
-                  className={DASH_MENU_ITEM}
-                  key={option.id}
-                  value={option.id}
-                >
-                  {option.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingsCardBody>
-        <SettingsCardFooter
-          action={
-            <Button
-              disabled={busy || projectId === linked}
-              onClick={() =>
-                void update(
-                  { projectId: projectId === NO_PROJECT ? null : projectId },
-                  "Project saved",
-                )
-              }
-              size="sm"
-              variant="hero"
-            >
-              Save
-            </Button>
-          }
-          helperText="Environment variables aren't moved between projects."
-        />
-      </SettingsCard>
+      <ProjectChoiceCard
+        connects="Production's keys are saved to the project's variables. The project's databases recognise its users, its domains are allowed for sign-in, and Auth emails come from its Mail domain."
+        description="People who can open the project can open this app, with the same role."
+        helperText={
+          app.project
+            ? "The old project loses its keys at its next deployment."
+            : undefined
+        }
+        path={`/api/auth-apps/${app.id}`}
+        projectId={app.project?.id ?? null}
+        projects={projects}
+      />
       {app.siblingId ? <AuthCopySettings app={app} /> : null}
       {app.canDelete ? <DeleteApp app={app} backHref={backHref} /> : null}
     </>

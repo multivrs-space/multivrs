@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { ConnectChoice } from "@/features/dashboard/components/ConnectChoice";
 import type { DatabaseLocationOption } from "@/features/dashboard/constants/database-options";
 import type { DashboardDatabase } from "@/features/dashboard/types/database.types";
 import { readableError } from "@/lib/api/request.client";
@@ -64,7 +65,7 @@ export function CreateDatabaseDialog({
     allowNoProject ? NO_PROJECT : (projects[0]?.id ?? ""),
   );
   const [name, setName] = useState("main");
-  const [saveVariable, setSaveVariable] = useState(true);
+  const [connect, setConnect] = useState<boolean | null>(null);
   const [variable, setVariable] = useState("DATABASE_URL");
   const [development, setDevelopment] = useState(true);
   const [location, setLocation] = useState(locations[0]?.location ?? "");
@@ -81,7 +82,7 @@ export function CreateDatabaseDialog({
       ? "Use lowercase letters, numbers and dashes."
       : null;
   const variableError =
-    project && saveVariable && variable && !KEY.test(variable)
+    project && connect && variable && !KEY.test(variable)
       ? "Letters, numbers and underscores, not starting with a number."
       : null;
   const ready =
@@ -89,7 +90,7 @@ export function CreateDatabaseDialog({
     Boolean(location && postgresVersion) &&
     !nameError &&
     !variableError &&
-    (!project || !saveVariable || Boolean(variable));
+    (!project || connect === false || Boolean(connect && variable));
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,7 +101,7 @@ export function CreateDatabaseDialog({
         body: JSON.stringify({
           account,
           development,
-          environmentKey: project && saveVariable ? variable : null,
+          environmentKey: project && connect ? variable : null,
           location,
           name,
           postgresVersion,
@@ -265,23 +266,14 @@ export function CreateDatabaseDialog({
             />
           </div>
           {project ? (
-            <div className="grid gap-3 rounded-tile border border-border/60 p-3.5">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-[13px] font-medium">
-                    Save to environment variables
-                  </p>
-                  <p className="mt-0.5 text-[12px] text-muted-foreground">
-                    {`${project.name}'s next deployment can connect to Production with it.`}
-                  </p>
-                </div>
-                <Switch
-                  aria-label="Save to environment variables"
-                  checked={saveVariable}
-                  onCheckedChange={setSaveVariable}
-                />
-              </div>
-              {saveVariable ? (
+            <div className="grid gap-3">
+              <ConnectChoice
+                description="Its connection string is saved to the project's variables, and its rules recognise the project's Auth users."
+                onChange={setConnect}
+                project={project.name}
+                value={connect}
+              />
+              {connect ? (
                 <div className="grid gap-2">
                   <Input
                     aria-invalid={Boolean(variableError)}

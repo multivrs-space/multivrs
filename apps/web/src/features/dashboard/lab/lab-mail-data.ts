@@ -174,6 +174,7 @@ export const LAB_SHELL: MailDashboardData = {
       name: "Support",
       kind: "shared",
       status: "active",
+      projectId: null,
     },
   ],
   recentThreads: LAB_THREADS,
