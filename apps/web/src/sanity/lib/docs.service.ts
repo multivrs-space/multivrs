@@ -20,7 +20,6 @@ interface RawNavChild {
   order?: number;
   icon?: string;
   summary?: string;
-  perSdk?: boolean;
   sdks?: string[] | null;
 }
 
@@ -33,7 +32,6 @@ interface RawNavItem {
   icon?: string;
   section?: string;
   summary?: string;
-  perSdk?: boolean;
   sdks?: string[] | null;
   children?: RawNavChild[];
 }
@@ -81,7 +79,6 @@ export async function getDocsNavigation(
           href: `/docs/${child.slug}`,
           summary: child.summary,
           badge: child.badge as any,
-          perSdk: child.perSdk === true,
           sdks: sdkList(child.sdks),
         }));
 
@@ -101,7 +98,6 @@ export async function getDocsNavigation(
             stegaClean(cat.section) === "reference"
               ? "reference"
               : "guides",
-          perSdk: item.perSdk === true,
           sdks: sdkList(item.sdks),
           hasChevron: hasChildren,
           children: hasChildren ? children : undefined,

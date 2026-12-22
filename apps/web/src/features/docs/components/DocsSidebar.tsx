@@ -57,25 +57,25 @@ export function DocsSidebar({
     setExpandedItems((prev) => ({ ...prev, [itemId]: !open }));
   };
 
-  // The tab holding the page being read, unless the reader picked the other
-  // one on this page.
-  const pathSection = useMemo<DocsSection>(() => {
-    // The longest matching address wins, so /docs/auth/reference/client
-    // belongs to auth/reference rather than to auth.
-    let best: { length: number; section: DocsSection } | undefined;
+  // The page being read. The longest matching address wins, so
+  // /docs/auth/reference/client belongs to auth/reference rather than to auth.
+  const current = useMemo(() => {
+    let best: { href: string; section: DocsSection } | undefined;
     for (const category of categories) {
       for (const item of category.items) {
         const hrefs = [item.href, ...(item.children ?? []).map((c) => c.href)];
         for (const href of hrefs) {
           const matches = pathname === href || pathname.startsWith(`${href}/`);
-          if (matches && href.length > (best?.length ?? 0)) {
-            best = { length: href.length, section: item.section };
+          if (matches && href.length > (best?.href.length ?? 0)) {
+            best = { href, section: item.section };
           }
         }
       }
     }
-    return best?.section ?? "guides";
+    return best;
   }, [categories, pathname]);
+  // Its tab is open, unless the reader picked the other one on this page.
+  const pathSection = current?.section ?? "guides";
   const [picked, setPicked] = useState<{
     section: DocsSection;
     path: string;
@@ -141,12 +141,7 @@ export function DocsSidebar({
     );
   };
 
-  const isItemActive = (href: string) => {
-    if (href === "/docs") {
-      return pathname === "/docs" || pathname === "/docs/";
-    }
-    return pathname === href || pathname.startsWith(`${href}/`);
-  };
+  const isItemActive = (href: string) => current?.href === href;
 
   return (
     <aside className="w-72 lg:w-80 xl:w-[320px] shrink-0 border-r border-border bg-card h-[calc(100vh-4rem)] sticky top-16 overflow-y-auto px-4 py-4 flex flex-col select-none scrollbar-thin">
@@ -228,7 +223,7 @@ export function DocsSidebar({
                 const active = !hasChildren && isItemActive(item.href);
                 const hasActiveChild =
                   hasChildren &&
-                  (pathname === item.href ||
+                  (isItemActive(item.href) ||
                     item.children?.some((c) => isItemActive(c.href)));
                 // Open by default when the page being read is inside it.
                 const isExpanded =
@@ -311,7 +306,7 @@ export function DocsSidebar({
                         <Link
                           href={docsHref(item.href)}
                           className={`flex items-center justify-between rounded px-2.5 py-1.5 text-xs transition-colors ${
-                            pathname === item.href
+                            isItemActive(item.href)
                               ? "bg-muted text-foreground font-semibold"
                               : "text-foreground hover:bg-muted"
                           }`}

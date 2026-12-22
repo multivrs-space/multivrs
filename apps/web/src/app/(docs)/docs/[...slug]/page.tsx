@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { stegaClean } from "next-sanity";
 import { Suspense } from "react";
 import { DocsContentRenderer } from "@/features/docs/components/DocsContentRenderer";
@@ -31,10 +31,11 @@ export async function generateStaticParams() {
       if (item?.slug && item.slug.trim()) {
         const segments = item.slug.split("/");
         paths.push({ slug: segments });
-        // Each SDK's version of the page, e.g. /docs/nextjs/auth/quickstart.
-        if (item.perSdk) {
-          for (const sdk of DOCS_SDKS)
-            paths.push({ slug: [sdk.id, ...segments] });
+        // /docs/nextjs/auth/quickstart. A page that reads the same for every
+        // SDK is built ahead for the default one, and for others when asked.
+        for (const { id } of DOCS_SDKS) {
+          if (item.perSdk || id === DEFAULT_DOCS_SDK)
+            paths.push({ slug: [id, ...segments] });
         }
       }
     }
@@ -42,11 +43,7 @@ export async function generateStaticParams() {
   return paths;
 }
 
-/**
- * /docs/<sdk>/<page> is that SDK's version of a page; anything else is the
- * page itself. A page whose own slug matches wins, so /docs/swift-rust stays
- * the swift-rust page.
- */
+/** /docs/<sdk>/<page>, or a page's plain address, which adds the SDK. */
 async function resolveDoc(
   slug: string[],
   fetchOptions: Awaited<ReturnType<typeof getDynamicFetchOptions>>,
@@ -83,9 +80,8 @@ export async function generateMetadata({
     description:
       doc.summary || "Multivrs developer documentation and API reference.",
     alternates: {
-      canonical: doc.perSdk
-        ? `/docs/${sdk ?? DEFAULT_DOCS_SDK}/${doc.slug}`
-        : `/docs/${doc.slug}`,
+      // One address counts for search when every SDK's version is the same.
+      canonical: `/docs/${(doc.perSdk && sdk) || DEFAULT_DOCS_SDK}/${doc.slug}`,
     },
   };
 }
@@ -139,10 +135,6 @@ async function SlugContent({
   if (!doc) {
     notFound();
   }
-  // The page is the same for every SDK: one address is enough.
-  if (sdk && !doc.perSdk) {
-    redirect(`/docs/${doc.slug}`);
-  }
 
   const headings = extractHeadings(doc.body, sdk ?? DEFAULT_DOCS_SDK);
 
@@ -155,7 +147,7 @@ async function SlugContent({
 
       {/* Right On This Page TOC extracted dynamically from document headings */}
       {headings.length > 0 && <DocsTOC headings={headings} />}
-      {doc.perSdk && !sdk && <DocsSdkRedirect />}
+      {!sdk && <DocsSdkRedirect />}
     </div>
   );
 }

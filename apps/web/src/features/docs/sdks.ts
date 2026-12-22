@@ -86,10 +86,10 @@ export function docsSdk(id?: string | null): DocsSdk | undefined {
 }
 
 /**
- * Pages written for each SDK live under /docs/<sdk>/..., like
- * /docs/nextjs/auth/quickstart; pages that are the same for every SDK keep
- * their plain address. A page slug must not start with an SDK id followed by
- * more segments, or its address would read as that SDK's version of a page.
+ * Every page lives under /docs/<sdk>/..., like /docs/nextjs/auth/quickstart,
+ * so an address always says which SDK it's for. A page slug must not start
+ * with an SDK id followed by more segments, or its address would read as that
+ * SDK's version of a page.
  */
 export function splitDocsSdk(pathname: string): {
   sdk: string | null;

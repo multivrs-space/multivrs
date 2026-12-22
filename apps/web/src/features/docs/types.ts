@@ -15,8 +15,6 @@ export interface DocSubItem {
   href: string;
   summary?: string;
   badge?: DocsBadge;
-  /** Has a version for each SDK, at /docs/<sdk>/<slug>. */
-  perSdk: boolean;
   /** Listed in the sidebar only for these SDKs; every SDK when missing. */
   sdks?: string[];
 }
@@ -34,8 +32,6 @@ export interface DocItem {
   order: number;
   /** Which sidebar tab the page sits under. */
   section: DocsSection;
-  /** Has a version for each SDK, at /docs/<sdk>/<slug>. */
-  perSdk: boolean;
   /** Listed in the sidebar only for these SDKs; every SDK when missing. */
   sdks?: string[];
   children?: DocSubItem[];
@@ -61,7 +57,7 @@ export interface DocContent {
   icon?: string;
   readTime?: string;
   body?: any[];
-  /** Has a version for each SDK, at /docs/<sdk>/<slug>. */
+  /** Its code or sections change with the SDK. */
   perSdk: boolean;
   headings?: Array<{ id: string; text: string; level: number }>;
 }

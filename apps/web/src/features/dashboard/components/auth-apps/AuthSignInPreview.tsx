@@ -8,26 +8,10 @@ import type {
   AuthAppSettings,
   AuthProviderSetup,
 } from "@/features/dashboard/types/auth-app.types";
+import { AuthLivePreview, type LivePageLook } from "./AuthLivePreview";
 import { providerIsOn } from "./AuthProviderDialog";
 import { AuthProviderMark } from "./AuthProviderMark";
-
-/** White or near-black, whichever reads better: the form's own rule. */
-function inkFor(color: string): string {
-  const digits =
-    color.length === 4
-      ? [...color.slice(1)].map((digit) => digit + digit)
-      : [color.slice(1, 3), color.slice(3, 5), color.slice(5, 7)];
-  const [r = 0, g = 0, b = 0] = digits.map((pair) => {
-    const channel = Number.parseInt(pair, 16) / 255;
-    return channel <= 0.03928
-      ? channel / 12.92
-      : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return 1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.06
-    ? "#ffffff"
-    : "#0a0a0c";
-}
+import { inkFor } from "./auth-ink";
 
 type Variables = Record<`--${string}`, string>;
 
@@ -54,7 +38,12 @@ const THEMES: Record<"dark" | "light", Variables> = {
 const LINK =
   "font-medium underline decoration-current/35 underline-offset-[3px]";
 
-/** A still picture of `<SignIn />` with the settings being edited. */
+export type PreviewPlace = "app" | "live";
+
+/**
+ * A still picture of signing in with the settings being edited: `<SignIn />`
+ * in the app and, given its look, the live page.
+ */
 export function AuthSignInPreview({
   name,
   color,
@@ -63,7 +52,13 @@ export function AuthSignInPreview({
   providers: offered,
   badge,
   development,
+  live,
 }: {
+  live?: {
+    look: LivePageLook;
+    place: PreviewPlace;
+    onPlace: (place: PreviewPlace) => void;
+  };
   badge: boolean;
   development: boolean;
   name: string;
@@ -84,6 +79,7 @@ export function AuthSignInPreview({
     "--p-brand": color,
     "--p-ink": inkFor(color),
   };
+  const onLive = live?.place === "live";
   return (
     <DashCard className="xl:sticky xl:top-20">
       <DashCardHeader
@@ -98,94 +94,129 @@ export function AuthSignInPreview({
             value={theme}
           />
         }
-        description="A preview of <SignIn />, which you put on a page of your own app."
+        description={
+          onLive
+            ? "The live page, in the design you picked."
+            : "<SignIn />, which you put on a page of your own app."
+        }
         icon={LiveMonitor}
         title="How it looks"
       />
-      <div
-        aria-label={`Preview of the ${name} sign-in form`}
-        className="m-5 mt-4 rounded-tile border border-hairline bg-(--p-page) px-5 py-9 text-(--p-text)"
-        role="img"
-        style={style}
-      >
-        <div className="mx-auto grid w-full max-w-90 gap-4.5 rounded-[12px] border border-(--p-line) bg-(--p-bg) p-7 text-[13px]">
-          <div className="min-w-0">
-            {logoUrl && logoUrl !== brokenLogo ? (
-              // biome-ignore lint/performance/noImgElement: any address the person types.
-              <img
-                alt=""
-                className="mb-4 h-8 max-w-36 object-contain object-left"
-                onError={() => setBrokenLogo(logoUrl)}
-                src={logoUrl}
-              />
-            ) : null}
-            <p className="wrap-anywhere text-[19px] leading-tight font-semibold tracking-[-0.01em] text-balance">
-              Sign in to {name}
-            </p>
-          </div>
-          {providers.length ? (
-            <div className="grid gap-2">
-              {providers.map((provider) => (
-                <span
-                  className={`${box} border border-(--p-line)`}
-                  key={provider.id}
-                >
-                  <AuthProviderMark provider={provider} />
-                  <span className="truncate">
-                    Continue with {provider.label}
+      <div className="grid gap-4 p-5 pt-4">
+        {live ? (
+          <SegmentedControl
+            aria-label="What to preview"
+            className="justify-self-start"
+            onChange={live.onPlace}
+            options={[
+              { label: "In your app", value: "app" },
+              { label: "Live page", value: "live" },
+            ]}
+            value={live.place}
+          />
+        ) : null}
+        {live && onLive ? (
+          <AuthLivePreview
+            badge={badge}
+            color={color}
+            logoUrl={logoUrl}
+            look={live.look}
+            methods={methods}
+            name={name}
+            providers={providers}
+            theme={theme}
+          />
+        ) : (
+          <div
+            aria-label={`Preview of the ${name} sign-in form`}
+            className="rounded-tile border border-hairline bg-(--p-page) px-5 py-9 text-(--p-text)"
+            role="img"
+            style={style}
+          >
+            <div className="mx-auto grid w-full max-w-90 gap-4.5 rounded-[12px] border border-(--p-line) bg-(--p-bg) p-7 text-[13px]">
+              <div className="min-w-0">
+                {logoUrl && logoUrl !== brokenLogo ? (
+                  // biome-ignore lint/performance/noImgElement: any address the person types.
+                  <img
+                    alt=""
+                    className="mb-4 h-8 max-w-36 object-contain object-left"
+                    onError={() => setBrokenLogo(logoUrl)}
+                    src={logoUrl}
+                  />
+                ) : null}
+                <p className="wrap-anywhere text-[19px] leading-tight font-semibold tracking-[-0.01em] text-balance">
+                  Sign in to {name}
+                </p>
+              </div>
+              {providers.length ? (
+                <div className="grid gap-2">
+                  {providers.map((provider) => (
+                    <span
+                      className={`${box} border border-(--p-line)`}
+                      key={provider.id}
+                    >
+                      <AuthProviderMark provider={provider} />
+                      <span className="truncate">
+                        Continue with {provider.label}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              {providers.length && typed ? (
+                <div className="flex items-center gap-3 text-[12px] text-(--p-text-2) before:h-px before:flex-1 before:bg-(--p-line) after:h-px after:flex-1 after:bg-(--p-line)">
+                  or
+                </div>
+              ) : null}
+              {typed ? (
+                <div className="grid gap-3.5">
+                  <Field
+                    label={
+                      methods.username && methods.password
+                        ? "Email or username"
+                        : "Email"
+                    }
+                  />
+                  {methods.password ? (
+                    <Field
+                      aside={<span className={LINK}>Forgot password?</span>}
+                      label="Password"
+                    />
+                  ) : null}
+                  <span className={`${box} bg-(--p-brand) text-(--p-ink)`}>
+                    {methods.password ? "Sign in" : "Email me a code"}
                   </span>
+                </div>
+              ) : null}
+              {methods.password && emails ? (
+                <span className={`${LINK} justify-self-center`}>
+                  Email me a code instead
                 </span>
-              ))}
-            </div>
-          ) : null}
-          {providers.length && typed ? (
-            <div className="flex items-center gap-3 text-[12px] text-(--p-text-2) before:h-px before:flex-1 before:bg-(--p-line) after:h-px after:flex-1 after:bg-(--p-line)">
-              or
-            </div>
-          ) : null}
-          {typed ? (
-            <div className="grid gap-3.5">
-              <Field
-                label={
-                  methods.username && methods.password
-                    ? "Email or username"
-                    : "Email"
-                }
-              />
-              {methods.password ? (
-                <Field
-                  aside={<span className={LINK}>Forgot password?</span>}
-                  label="Password"
-                />
               ) : null}
-              <span className={`${box} bg-(--p-brand) text-(--p-ink)`}>
-                {methods.password ? "Sign in" : "Email me a code"}
-              </span>
-            </div>
-          ) : null}
-          {methods.password && emails ? (
-            <span className={`${LINK} justify-self-center`}>
-              Email me a code instead
-            </span>
-          ) : null}
-          {methods.guest ? (
-            <span className={`${LINK} justify-self-center`}>
-              Continue as a guest
-            </span>
-          ) : null}
-          <p className="text-center text-(--p-text-2)">
-            New to {name}?{" "}
-            <span className={`${LINK} text-(--p-text)`}>Create an account</span>
-          </p>
-          {badge || development ? (
-            <p className="flex justify-center gap-2 border-t border-(--p-line) pt-4 text-[12px] text-(--p-text-2)">
-              {development ? (
-                <span className="font-medium text-(--p-dev)">Development</span>
+              {methods.guest ? (
+                <span className={`${LINK} justify-self-center`}>
+                  Continue as a guest
+                </span>
               ) : null}
-              {badge ? <span>Secured by Multivrs</span> : null}
-            </p>
-          ) : null}
-        </div>
+              <p className="text-center text-(--p-text-2)">
+                New to {name}?{" "}
+                <span className={`${LINK} text-(--p-text)`}>
+                  Create an account
+                </span>
+              </p>
+              {badge || development ? (
+                <p className="flex justify-center gap-2 border-t border-(--p-line) pt-4 text-[12px] text-(--p-text-2)">
+                  {development ? (
+                    <span className="font-medium text-(--p-dev)">
+                      Development
+                    </span>
+                  ) : null}
+                  {badge ? <span>Secured by Multivrs</span> : null}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        )}
       </div>
     </DashCard>
   );

@@ -1,8 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import type { SanityLanguage } from "@/sanity/lib/languages.service";
+import { DocsLink } from "./DocsLink";
 
 interface SupportedLanguagesGridProps {
   languages: SanityLanguage[];
@@ -62,7 +62,7 @@ export function SupportedLanguagesGrid({
           SUPPORTED LANGUAGES &amp; FRAMEWORKS
         </span>
         {viewAllHref && (
-          <Link
+          <DocsLink
             href={viewAllHref}
             className="text-xs text-purple-400 hover:text-purple-300 font-medium transition-colors inline-flex items-center gap-1 group"
           >
@@ -73,7 +73,7 @@ export function SupportedLanguagesGrid({
             >
               &rarr;
             </span>
-          </Link>
+          </DocsLink>
         )}
       </div>
 
@@ -93,7 +93,7 @@ export function SupportedLanguagesGrid({
           const cardHref = `/docs/mail/sending-examples?lang=${rawSlug}`;
 
           return (
-            <Link
+            <DocsLink
               key={lang._id}
               href={cardHref}
               className="rounded-2xl border border-border bg-card hover:bg-muted p-5 flex flex-col justify-between min-h-[105px] transition-all group shadow-sm"
@@ -117,7 +117,7 @@ export function SupportedLanguagesGrid({
               <span className="text-sm font-semibold text-foreground group-hover:text-purple-300 transition-colors">
                 {title}
               </span>
-            </Link>
+            </DocsLink>
           );
         })}
       </div>

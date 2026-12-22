@@ -1,14 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { DEFAULT_DOCS_SDK, docsSdk, docsSdkPath, splitDocsSdk } from "../sdks";
 
 const STORAGE_KEY = "multivrs:docs-sdk";
@@ -53,8 +46,8 @@ function useSavedSdk() {
 
 /**
  * The SDK the docs are shown in: the one in the address when there is one,
- * else the reader's last choice. Picking another on a page written for each
- * SDK moves to that SDK's version of it.
+ * else the reader's last choice. Picking another moves to that SDK's version
+ * of the page.
  */
 export function useDocsSdk() {
   const pathname = usePathname() ?? "";
@@ -74,50 +67,31 @@ export function useDocsSdk() {
   return [urlSdk ?? saved, setSdk] as const;
 }
 
-/** Slugs of the pages that have a version for each SDK. */
-const PerSdkPages = createContext<ReadonlySet<string>>(new Set());
-
-export function DocsSdkProvider({
-  perSdkSlugs,
-  children,
-}: {
-  perSdkSlugs: string[];
-  children: React.ReactNode;
-}) {
+/** An address with an SDK in it is a choice too, e.g. a shared link. */
+export function useRememberDocsSdk() {
   const pathname = usePathname() ?? "";
   const saved = useSavedSdk();
   const { sdk: urlSdk } = splitDocsSdk(pathname);
-  // An address with an SDK in it is a choice too, e.g. a shared link.
   useEffect(() => {
     if (urlSdk && urlSdk !== saved) save(urlSdk);
   }, [urlSdk, saved]);
-  const slugs = useMemo(() => new Set(perSdkSlugs), [perSdkSlugs]);
-  return <PerSdkPages.Provider value={slugs}>{children}</PerSdkPages.Provider>;
 }
 
-/**
- * Turns a docs link into the reader's SDK's version when the page has one;
- * other links are returned as they are.
- */
+/** Puts the reader's SDK in a docs link; other links are left as they are. */
 export function useDocsHref() {
-  const perSdk = useContext(PerSdkPages);
   const [sdk] = useDocsSdk();
   return useCallback(
     (href: string, forSdk?: string) => {
       const [, path = "", rest = ""] = href.match(/^([^?#]*)(.*)$/) ?? [];
       const plain = splitDocsSdk(path).path.replace(/\/+$/, "");
-      const slug = plain.replace(/^\/docs\/?/, "");
-      if (!plain.startsWith("/docs") || !perSdk.has(slug)) return href;
+      if (!plain.startsWith("/docs/")) return href;
       return docsSdkPath(plain, forSdk ?? sdk) + rest;
     },
-    [perSdk, sdk],
+    [sdk],
   );
 }
 
-/**
- * On the plain address of a page written for each SDK (an old link, say),
- * moves to the reader's SDK's version.
- */
+/** On a page's plain address (an old link, say), adds the reader's SDK. */
 export function DocsSdkRedirect() {
   const pathname = usePathname() ?? "";
   const router = useRouter();
