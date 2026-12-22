@@ -65,6 +65,8 @@ export interface FlowOptions {
   oneTapClientId: string | null;
   /** Who the invitation they opened was for. */
   invitedEmail: string | null;
+  /** The organization it was to, when it was to one. */
+  invitedTo?: string | null;
   /** The form's words in the visitor's language, by the English. */
   phrases: Record<string, string>;
 }
@@ -209,6 +211,62 @@ export interface Session {
   two_factor: boolean;
 }
 
+/** A team, company or workspace made of your users. */
+export interface Organization {
+  id: string;
+  /** For addresses, such as `/acme`. */
+  slug: string;
+  name: string;
+  image_url: string | null;
+  /** Its members can read this. */
+  public_metadata: Record<string, unknown>;
+  /** Only your server can. */
+  private_metadata: Record<string, unknown>;
+  /** How many people are in it. */
+  members: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type OrganizationDetails = Partial<
+  Pick<Organization, "name" | "slug" | "image_url" | "public_metadata" | "private_metadata">
+>;
+
+export interface OrganizationMember {
+  user_id: string;
+  email: string | null;
+  name: string | null;
+  image_url: string | null;
+  role: string;
+  joined_at: string;
+}
+
+export interface OrganizationInvitation {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  organization_image_url: string | null;
+  email: string;
+  role: string;
+  sent_at: string;
+  expires_at: string;
+}
+
+interface Page {
+  query?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/** `?limit=10`, or nothing. */
+function queryOf(values: object): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(values))
+    if (value !== undefined) query.set(key, String(value));
+  return query.size ? `?${query}` : "";
+}
+
 function randomToken(bytes = 32): string {
   return base64UrlEncode(crypto.getRandomValues(new Uint8Array(bytes)));
 }
@@ -342,6 +400,7 @@ export class Auth {
       botProtection: body.bot_protection === true,
       oneTapClientId: text(body.one_tap_client_id),
       invitedEmail: text(body.invited_email),
+      invitedTo: text(body.invited_to),
       phrases: (body.phrases as Record<string, string> | undefined) ?? {},
     };
   }
@@ -532,7 +591,7 @@ export class Auth {
 
   private async api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!this.secretKey)
-      throw new AuthError("config", "Multivrs Auth: secretKey is required for the users API.");
+      throw new AuthError("config", "Multivrs Auth: secretKey is required for the server API.");
     const response = await this.fetcher(`${this.issuer}${path}`, {
       ...init,
       headers: {
@@ -546,12 +605,8 @@ export class Auth {
   }
 
   readonly users = {
-    list: (options: { limit?: number; offset?: number; email?: string } = {}) => {
-      const query = new URLSearchParams();
-      for (const [key, value] of Object.entries(options))
-        if (value !== undefined) query.set(key, String(value));
-      return this.api<{ data: User[]; total: number }>(`/v1/users?${query}`);
-    },
+    list: (options: { limit?: number; offset?: number; email?: string } = {}) =>
+      this.api<{ data: User[]; total: number }>(`/v1/users${queryOf(options)}`),
     get: (id: string) =>
       this.api<User & { identities: { id: string; kind: string; email: string | null }[] }>(
         `/v1/users/${encodeURIComponent(id)}`,
@@ -576,6 +631,11 @@ export class Auth {
       }),
     delete: (id: string) =>
       this.api<void>(`/v1/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    /** The organizations they're in, and their role in each. */
+    organizations: (id: string) =>
+      this.api<{
+        data: (Pick<Organization, "id" | "slug" | "name" | "image_url"> & { role: string })[];
+      }>(`/v1/users/${encodeURIComponent(id)}/organizations`),
     sessions: (id: string) =>
       this.api<{ data: Session[] }>(`/v1/users/${encodeURIComponent(id)}/sessions`),
     /**
@@ -597,12 +657,66 @@ export class Auth {
       }),
   };
 
+  /** Turn organizations on in your Auth app first. An `id` can also be its slug. */
+  readonly organizations = {
+    list: (options: Page = {}) =>
+      this.api<{ data: Organization[]; total: number }>(`/v1/organizations${queryOf(options)}`),
+    get: (id: string) => this.api<Organization>(organizationPath(id)),
+    /** `created_by` is the id of the user to make its first admin. */
+    create: (details: OrganizationDetails & { name: string; created_by?: string }) =>
+      this.api<Organization>("/v1/organizations", {
+        method: "POST",
+        body: JSON.stringify(details),
+      }),
+    update: (id: string, changes: OrganizationDetails) =>
+      this.api<Organization>(organizationPath(id), {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      }),
+    delete: (id: string) => this.api<void>(organizationPath(id), { method: "DELETE" }),
+    members: (id: string, options: Page = {}) =>
+      this.api<{ data: OrganizationMember[]; total: number }>(
+        `${organizationPath(id)}/members${queryOf(options)}`,
+      ),
+    /** Straight in, with no email. Default role: `member`. */
+    addMember: (id: string, userId: string, role?: string) =>
+      this.api<void>(`${organizationPath(id)}/members`, {
+        method: "POST",
+        body: JSON.stringify({ user_id: userId, role }),
+      }),
+    setRole: (id: string, userId: string, role: string) =>
+      this.api<void>(`${organizationPath(id)}/members/${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
+      }),
+    removeMember: (id: string, userId: string) =>
+      this.api<void>(`${organizationPath(id)}/members/${encodeURIComponent(userId)}`, {
+        method: "DELETE",
+      }),
+    invitations: (id: string) =>
+      this.api<{ data: OrganizationInvitation[] }>(`${organizationPath(id)}/invitations`),
+    /** Email people a link to join. `skipped` says who it left out, and why. */
+    invite: (id: string, emails: string[], role?: string) =>
+      this.api<{ invited: string[]; skipped: { email: string; reason: string }[] }>(
+        `${organizationPath(id)}/invitations`,
+        { method: "POST", body: JSON.stringify({ emails, role }) },
+      ),
+    revokeInvitation: (id: string, invitationId: string) =>
+      this.api<void>(`${organizationPath(id)}/invitations/${encodeURIComponent(invitationId)}`, {
+        method: "DELETE",
+      }),
+  };
+
   readonly sessions = {
     /** Is this session still live? Use when a 60-second-old token isn't fresh enough. */
     get: (id: string) => this.api<Session>(`/v1/sessions/${encodeURIComponent(id)}`),
     revoke: (id: string) =>
       this.api<void>(`/v1/sessions/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
   };
+}
+
+function organizationPath(id: string): string {
+  return `/v1/organizations/${encodeURIComponent(id)}`;
 }
 
 export function createAuth(config: AuthConfig): Auth {

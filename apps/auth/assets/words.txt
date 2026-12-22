@@ -1,11 +1,14 @@
 en|fr|es|de|pt
+(you)|(vous)|(tú)|(Sie)|(você)
 6 digits|6 chiffres|6 dígitos|6 Ziffern|6 dígitos
 A code from your phone, on top of how you sign in.|Un code de votre téléphone, en plus de votre connexion.|Un código de tu teléfono, además de tu forma de iniciar sesión.|Ein Code von Ihrem Telefon, zusätzlich zur Anmeldung.|Um código do seu celular, além da sua forma de entrar.
 A new code is on its way.|Un nouveau code est en route.|Te hemos enviado un código nuevo.|Ein neuer Code ist unterwegs.|Um novo código está a caminho.
+Accept invitation|Accepter l'invitation|Aceptar invitación|Einladung annehmen|Aceitar convite
 Account menu|Menu du compte|Menú de la cuenta|Kontomenü|Menu da conta
 Account menu for {name}|Menu du compte de {name}|Menú de la cuenta de {name}|Kontomenü für {name}|Menu da conta de {name}
 Add|Ajouter|Añadir|Hinzufügen|Adicionar
 Add another account|Ajouter un autre compte|Añadir otra cuenta|Weiteres Konto hinzufügen|Adicionar outra conta
+Admin|Administrateur|Administrador|Administrator|Administrador
 Agree and continue|Accepter et continuer|Aceptar y continuar|Zustimmen und weiter|Aceitar e continuar
 Already have an account?|Vous avez déjà un compte ?|¿Ya tienes una cuenta?|Sie haben schon ein Konto?|Já tem uma conta?
 At least {count} characters.|Au moins {count} caractères.|Al menos {count} caracteres.|Mindestens {count} Zeichen.|Pelo menos {count} caracteres.
@@ -15,6 +18,7 @@ Back to sign up|Retour à l'inscription|Volver al registro|Zurück zur Registrie
 Back to website|Retour au site|Volver al sitio web|Zurück zur Website|Voltar ao site
 Back to your account|Retour à votre compte|Volver a tu cuenta|Zurück zu Ihrem Konto|Voltar para sua conta
 Backup code|Code de secours|Código de respaldo|Backup-Code|Código de backup
+Blocked from signing up|Inscription bloquée|Tiene bloqueado el registro|Registrierung gesperrt|Cadastro bloqueado
 By continuing, you agree to the {documents}.|En continuant, vous acceptez : {documents}.|Al continuar, aceptas: {documents}.|Wenn Sie fortfahren, stimmen Sie zu: {documents}.|Ao continuar, você aceita: {documents}.
 By continuing you agree to our|En continuant, vous acceptez :|Al continuar, aceptas:|Wenn Sie fortfahren, stimmen Sie zu:|Ao continuar, você aceita:
 Can't scan it? Enter this key instead:|Impossible de le scanner ? Saisissez cette clé :|¿No puedes escanearlo? Introduce esta clave:|Scannen klappt nicht? Geben Sie diesen Schlüssel ein:|Não consegue escanear? Digite esta chave:
@@ -86,6 +90,7 @@ If a code was due, a new one is on its way.|Si un code était attendu, un nouvea
 If {email} has an account, a code is on its way there.|Si {email} a un compte, un code est en route.|Si {email} tiene una cuenta, le hemos enviado un código.|Falls {email} ein Konto hat, ist ein Code unterwegs.|Se {email} tiver uma conta, um código está a caminho.
 Join the waitlist|Rejoindre la liste d'attente|Unirme a la lista de espera|Auf die Warteliste|Entrar na lista de espera
 Join the {app} waitlist|Rejoignez la liste d'attente de {app}|Únete a la lista de espera de {app}|Auf die Warteliste von {app}|Entre na lista de espera do {app}
+Join {organization} on {app}|Rejoignez {organization} sur {app}|Únete a {organization} en {app}|Treten Sie {organization} auf {app} bei|Participe de {organization} no {app}
 Last used|Dernière utilisation|Último usado|Zuletzt verwendet|Usado por último
 Leave your email and we'll let you know when you can sign up.|Laissez votre e-mail : nous vous préviendrons quand vous pourrez vous inscrire.|Deja tu correo y te avisaremos cuando puedas registrarte.|Hinterlassen Sie Ihre E-Mail. Wir melden uns, sobald Sie sich registrieren können.|Deixe seu e-mail e avisaremos quando você puder se cadastrar.
 Manage|Gérer|Gestionar|Verwalten|Gerenciar
@@ -96,6 +101,7 @@ New email address|Nouvelle adresse e-mail|Correo electrónico nuevo|Neue E-Mail-
 New password|Nouveau mot de passe|Contraseña nueva|Neues Passwort|Nova senha
 New to {app}?|Nouveau sur {app} ?|¿Es tu primera vez en {app}?|Neu bei {app}?|Novo no {app}?
 No code?|Pas de code ?|¿No te llegó?|Kein Code?|Não recebeu?
+Not an email address|Pas une adresse e-mail|No es un correo electrónico|Keine E-Mail-Adresse|Não é um endereço de e-mail
 Not connected|Non associé|No conectado|Nicht verbunden|Não conectado
 Not set|Non défini|Sin definir|Nicht festgelegt|Não definido
 Not set. Add one to sign in without a code.|Non défini. Ajoutez-en un pour vous connecter sans code.|Sin definir. Añade una para entrar sin código.|Nicht festgelegt. Legen Sie eins fest, um sich ohne Code anzumelden.|Não definida. Crie uma para entrar sem código.
@@ -115,6 +121,8 @@ Other devices were signed out.|Les autres appareils ont été déconnectés.|Se 
 Passkey|Clé d'accès|Llave de acceso|Passkey|Chave de acesso
 Passkeys|Clés d'accès|Llaves de acceso|Passkeys|Chaves de acesso
 Add a passkey|Ajouter une clé d'accès|Añadir una llave de acceso|Passkey hinzufügen|Adicionar uma chave de acesso
+Already in it|Déjà membre|Ya es miembro|Bereits Mitglied|Já é membro
+Invited a moment ago|Invité il y a un instant|Invitado hace un momento|Gerade erst eingeladen|Convidado há pouco
 Use a passkey|Utiliser une clé d'accès|Usar una llave de acceso|Passkey verwenden|Usar uma chave de acesso
 Passkey added. Use it next time you sign in.|Clé d'accès ajoutée. Utilisez-la à la prochaine connexion.|Llave de acceso añadida. Úsala la próxima vez.|Passkey hinzugefügt. Verwenden Sie ihn bei der nächsten Anmeldung.|Chave de acesso adicionada. Use-a na próxima vez.
 Passkey removed.|Clé d'accès supprimée.|Llave de acceso eliminada.|Passkey entfernt.|Chave de acesso removida.
@@ -192,6 +200,7 @@ That sign-in link has expired or was already used.|Ce lien de connexion a expir�
 That username is taken. Try another.|Ce nom d'utilisateur est pris. Essayez-en un autre.|Ese usuario ya existe. Prueba con otro.|Dieser Benutzername ist vergeben. Versuchen Sie einen anderen.|Esse nome de usuário já existe. Tente outro.
 That's already your email address.|C'est déjà votre adresse e-mail.|Ese ya es tu correo.|Das ist bereits Ihre E-Mail-Adresse.|Esse já é o seu e-mail.
 That's already your username.|C'est déjà votre nom d'utilisateur.|Ese ya es tu usuario.|Das ist bereits Ihr Benutzername.|Esse já é o seu nome de usuário.
+The email couldn't be sent|L'e-mail n'a pas pu être envoyé|No se pudo enviar el correo|Die E-Mail konnte nicht gesendet werden|Não foi possível enviar o e-mail
 The ways you can get into your account.|Vos moyens d'accéder à votre compte.|Las formas de entrar en tu cuenta.|So kommen Sie in Ihr Konto.|As formas de entrar na sua conta.
 This account can't sign in.|Ce compte ne peut pas se connecter.|Esta cuenta no puede iniciar sesión.|Dieses Konto kann sich nicht anmelden.|Esta conta não pode entrar.
 This device|Cet appareil|Este dispositivo|Dieses Gerät|Este dispositivo
@@ -201,6 +210,31 @@ Checked against known breaches|Vérifié dans les fuites connues|Comprobada en f
 To use {app}, agree to the {documents}.|Pour utiliser {app}, acceptez : {documents}.|Para usar {app}, acepta: {documents}.|Um {app} zu nutzen, stimmen Sie zu: {documents}.|Para usar o {app}, aceite: {documents}.
 {app} asks everyone to agree to this first.|{app} demande à chacun d'accepter ceci d'abord.|{app} pide a todos aceptar esto primero.|{app} bittet alle, dem zuerst zuzustimmen.|{app} pede que todos aceitem isto primeiro.
 Agree to the terms to create an account.|Acceptez les conditions pour créer un compte.|Acepta los términos para crear una cuenta.|Stimmen Sie den Bedingungen zu, um ein Konto zu erstellen.|Aceite os termos para criar uma conta.
+An organization needs an admin. Make someone else one first.|Une organisation a besoin d'un administrateur. Nommez d'abord quelqu'un d'autre.|Una organización necesita un administrador. Nombra antes a otra persona.|Eine Organisation braucht einen Administrator. Ernennen Sie zuerst jemand anderen.|Uma organização precisa de um administrador. Escolha outra pessoa antes.
+Choose an organization|Choisir une organisation|Elige una organización|Organisation wählen|Escolha uma organização
+Create an organization|Créer une organisation|Crear una organización|Organisation erstellen|Criar uma organização
+Create|Créer|Crear|Erstellen|Criar
+Decline {name}|Refuser {name}|Rechazar {name}|{name} ablehnen|Recusar {name}
+Decline|Refuser|Rechazar|Ablehnen|Recusar
+Delete organization|Supprimer l'organisation|Eliminar organización|Organisation löschen|Excluir organização
+Email addresses|Adresses e-mail|Correos electrónicos|E-Mail-Adressen|Endereços de e-mail
+For everyone in it, for good.|Pour tous ses membres, définitivement.|Para todos sus miembros, para siempre.|Für alle Mitglieder, endgültig.|Para todos os membros, para sempre.
+Give it a name up to 64 characters, without a web address.|Donnez-lui un nom de 64 caractères au plus, sans adresse web.|Ponle un nombre de hasta 64 caracteres, sin una dirección web.|Geben Sie einen Namen mit bis zu 64 Zeichen ohne Webadresse ein.|Dê um nome de até 64 caracteres, sem endereço web.
+Invitation taken back.|Invitation annulée.|Invitación retirada.|Einladung zurückgezogen.|Convite cancelado.
+Invite people|Inviter des personnes|Invitar personas|Personen einladen|Convidar pessoas
+Invited you to join|Vous invite à la rejoindre|Te ha invitado a unirte|Hat Sie eingeladen|Convidou você para participar
+Invited: {emails}.|Invités : {emails}.|Invitados: {emails}.|Eingeladen: {emails}.|Convidados: {emails}.
+Invited|Invités|Invitados|Eingeladen|Convidados
+Join {name}|Rejoindre {name}|Unirse a {name}|{name} beitreten|Participar de {name}
+Join|Rejoindre|Unirse|Beitreten|Participar
+Leave organization|Quitter l'organisation|Salir de la organización|Organisation verlassen|Sair da organização
+Leave {name}?|Quitter {name} ?|¿Salir de {name}?|{name} verlassen?|Sair de {name}?
+Leave|Quitter|Salir|Verlassen|Sair
+Short name|Nom court|Nombre corto|Kurzname|Nome curto
+Someone|Quelqu'un|Alguien|Jemand|Alguém
+Take back|Annuler|Retirar|Zurückziehen|Cancelar
+That short name is taken.|Ce nom court est déjà pris.|Ese nombre corto ya está en uso.|Dieser Kurzname ist vergeben.|Esse nome curto já está em uso.
+The first {count} of {total}. Search for anyone else.|Les {count} premiers sur {total}. Recherchez les autres.|Los primeros {count} de {total}. Busca a los demás.|Die ersten {count} von {total}. Suchen Sie nach weiteren.|Os primeiros {count} de {total}. Busque os demais.
 Too many attempts. Wait a few minutes and try again.|Trop de tentatives. Patientez quelques minutes et réessayez.|Demasiados intentos. Espera unos minutos e inténtalo de nuevo.|Zu viele Versuche. Warten Sie ein paar Minuten und versuchen Sie es erneut.|Tentativas demais. Espere alguns minutos e tente de novo.
 Too many attempts. Wait a minute and try again.|Trop de tentatives. Patientez une minute et réessayez.|Demasiados intentos. Espera un minuto e inténtalo de nuevo.|Zu viele Versuche. Warten Sie eine Minute und versuchen Sie es erneut.|Tentativas demais. Espere um minuto e tente de novo.
 Too many codes requested. Wait a few minutes and try again.|Trop de codes demandés. Patientez quelques minutes et réessayez.|Pediste demasiados códigos. Espera unos minutos e inténtalo de nuevo.|Zu viele Codes angefordert. Warten Sie ein paar Minuten und versuchen Sie es erneut.|Códigos demais solicitados. Espere alguns minutos e tente de novo.
@@ -300,10 +334,14 @@ If you lose your phone, each one signs you in once. We can't show them again.|Si
 It took too long or was already used. Go back to the app and try again.|Cela a pris trop de temps ou a déjà servi. Revenez à l'application et réessayez.|Tardó demasiado o ya se usó. Vuelve a la aplicación e inténtalo de nuevo.|Es hat zu lange gedauert oder wurde schon benutzt. Geh zurück zur App und versuche es noch einmal.|Demorou demais ou já foi usado. Volte ao app e tente de novo.
 Link expired|Lien expiré|Enlace caducado|Link abgelaufen|Link expirado
 Links work once, for 10 minutes. Ask for a new one and open the latest email.|Un lien fonctionne une fois, pendant 10 minutes. Demandez-en un nouveau et ouvrez le dernier e-mail.|Los enlaces funcionan una vez, durante 10 minutos. Pide uno nuevo y abre el último correo.|Links funktionieren einmal, 10 Minuten lang. Fordere einen neuen an und öffne die neueste E-Mail.|Os links funcionam uma vez, por 10 minutos. Peça um novo e abra o e-mail mais recente.
+Lowercase letters, numbers and dashes. Used in addresses.|Minuscules, chiffres et tirets. Utilisé dans les adresses.|Minúsculas, números y guiones. Se usa en las direcciones.|Kleinbuchstaben, Ziffern und Bindestriche. Wird in Adressen verwendet.|Letras minúsculas, números e hífens. Usado nos endereços.
 Make new codes|Créer de nouveaux codes|Crear códigos nuevos|Neue Codes erstellen|Criar novos códigos
+Manage organization|Gérer l'organisation|Gestionar organización|Organisation verwalten|Gerenciar organização
+Member|Membre|Miembro|Mitglied|Membro
 Missing or invalid credentials.|Identifiants absents ou incorrects.|Faltan las credenciales o no son válidas.|Zugangsdaten fehlen oder sind ungültig.|Credenciais ausentes ou inválidas.
 New accounts on {app} are by invitation.|Les nouveaux comptes sur {app} se font sur invitation.|Las cuentas nuevas en {app} son por invitación.|Neue Konten bei {app} gibt es nur auf Einladung.|Novas contas em {app} são por convite.
 New passkey|Nouvelle clé d'accès|Nueva clave de acceso|Neuer Passkey|Nova chave de acesso
+Nobody by that name.|Personne à ce nom.|Nadie con ese nombre.|Niemand mit diesem Namen.|Ninguém com esse nome.
 Not available|Indisponible|No disponible|Nicht verfügbar|Indisponível
 Not found|Introuvable|No encontrado|Nicht gefunden|Não encontrado
 Not found.|Introuvable.|No encontrado.|Nicht gefunden.|Não encontrado.
@@ -315,12 +353,26 @@ Open this where you started|Ouvrez ceci là où vous avez commencé|Abre esto do
 Open the link in the email to sign in.|Ouvrez le lien dans l'e-mail pour vous connecter.|Abre el enlace del correo para iniciar sesión.|Öffne den Link in der E-Mail, um dich anzumelden.|Abra o link no e-mail para entrar.
 Open the link we sent to|Ouvrez le lien envoyé à|Abre el enlace que enviamos a|Öffne den Link, den wir geschickt haben an|Abra o link que enviamos para
 in this browser, or enter the six-digit code here.|dans ce navigateur, ou entrez ici le code à six chiffres.|en este navegador, o escribe aquí el código de seis dígitos.|in diesem Browser, oder gib hier den sechsstelligen Code ein.|neste navegador ou digite aqui o código de seis dígitos.
+Organization saved.|Organisation enregistrée.|Organización guardada.|Organisation gespeichert.|Organização salva.
+Organization: {name}|Organisation : {name}|Organización: {name}|Organisation: {name}|Organização: {name}
+Organizations are off for this app.|Les organisations sont désactivées pour cette application.|Las organizaciones están desactivadas en esta aplicación.|Organisationen sind für diese App deaktiviert.|As organizações estão desativadas neste aplicativo.
+Organization|Organisation|Organización|Organisation|Organização
+Search people|Rechercher des personnes|Buscar personas|Personen suchen|Buscar pessoas
+Send invitations|Envoyer les invitations|Enviar invitaciones|Einladungen senden|Enviar convites
 to sign in. It works once, for 10 minutes.|pour vous connecter. Il fonctionne une fois, pendant 10 minutes.|para iniciar sesión. Funciona una vez, durante 10 minutos.|, um dich anzumelden. Er funktioniert einmal, 10 Minuten lang.|para entrar. Funciona uma vez, por 10 minutos.
 , or enter the six-digit code here.|, ou entrez ici le code à six chiffres.|, o escribe aquí el código de seis dígitos.|, oder gib hier den sechsstelligen Code ein.|, ou digite aqui o código de seis dígitos.
 Page expired|Page expirée|Página caducada|Seite abgelaufen|Página expirada
 Passkeys are turned off for this app.|Les clés d'accès sont désactivées pour cette application.|Las claves de acceso están desactivadas en esta aplicación.|Passkeys sind für diese App ausgeschaltet.|As chaves de acesso estão desativadas neste app.
 Password sign-in is turned off for this app.|La connexion par mot de passe est désactivée pour cette application.|El acceso con contraseña está desactivado en esta aplicación.|Die Anmeldung mit Passwort ist für diese App ausgeschaltet.|O acesso com senha está desativado neste app.
+People|Personnes|Personas|Personen|Pessoas
+Personal|Personnel|Personal|Persönlich|Pessoal
+Remove {name} from this organization?|Retirer {name} de cette organisation ?|¿Quitar a {name} de esta organización?|{name} aus dieser Organisation entfernen?|Remover {name} desta organização?
+Remove {name}|Retirer {name}|Quitar a {name}|{name} entfernen|Remover {name}
+Role changed.|Rôle modifié.|Rol cambiado.|Rolle geändert.|Função alterada.
+Role of {name}|Rôle de {name}|Rol de {name}|Rolle von {name}|Função de {name}
+Role|Rôle|Rol|Rolle|Função
 Scan this with an authenticator app, such as the one in your phone's password manager.|Scannez ceci avec une application d'authentification, comme celle du gestionnaire de mots de passe de votre téléphone.|Escanéalo con una aplicación de autenticación, como la del gestor de contraseñas de tu teléfono.|Scanne dies mit einer Authenticator-App, etwa der im Passwortmanager deines Handys.|Escaneie com um app autenticador, como o do gerenciador de senhas do seu celular.
+Separate several with commas.|Séparez-les par des virgules.|Sepáralos con comas.|Mehrere durch Kommas trennen.|Separe vários com vírgulas.
 Sign in again to add a passkey.|Reconnectez-vous pour ajouter une clé d'accès.|Inicia sesión de nuevo para añadir una clave de acceso.|Melde dich erneut an, um einen Passkey hinzuzufügen.|Entre de novo para adicionar uma chave de acesso.
 Sign in again to change your email.|Reconnectez-vous pour changer votre e-mail.|Inicia sesión de nuevo para cambiar tu correo.|Melde dich erneut an, um deine E-Mail-Adresse zu ändern.|Entre de novo para mudar seu e-mail.
 Sign in again to connect another account.|Reconnectez-vous pour associer un autre compte.|Inicia sesión de nuevo para conectar otra cuenta.|Melde dich erneut an, um ein weiteres Konto zu verbinden.|Entre de novo para conectar outra conta.
@@ -337,6 +389,7 @@ Someone tried to move their account to this email address, but you already have 
 Something went wrong|Un problème est survenu|Algo salió mal|Etwas ist schiefgelaufen|Algo deu errado
 Start the email change again.|Recommencez le changement d'e-mail.|Empieza de nuevo el cambio de correo.|Beginne die Änderung der E-Mail-Adresse noch einmal.|Comece de novo a mudança de e-mail.
 That device is already signed out.|Cet appareil est déjà déconnecté.|Ese dispositivo ya cerró sesión.|Dieses Gerät ist schon abgemeldet.|Esse dispositivo já saiu.
+That invitation has expired, was already used, or is for another email address.|Cette invitation a expiré, a déjà servi ou concerne une autre adresse e-mail.|Esa invitación ha caducado, ya se usó o es para otro correo.|Diese Einladung ist abgelaufen, wurde bereits verwendet oder gilt für eine andere E-Mail-Adresse.|Esse convite expirou, já foi usado ou é para outro e-mail.
 That link has expired or was already used. Ask for a new one.|Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.|Ese enlace caducó o ya se usó. Pide uno nuevo.|Dieser Link ist abgelaufen oder wurde schon benutzt. Fordere einen neuen an.|Esse link expirou ou já foi usado. Peça um novo.
 That return address isn't on one of this app's sites.|Cette adresse de retour n'appartient pas à un site de cette application.|Esa dirección de regreso no es de un sitio de esta aplicación.|Diese Rücksprungadresse gehört zu keiner Website dieser App.|Esse endereço de retorno não é de um site deste app.
 That sign-in method is not turned on for this app.|Ce mode de connexion n'est pas activé pour cette application.|Ese método de acceso no está activado en esta aplicación.|Diese Anmeldemethode ist für diese App nicht eingeschaltet.|Esse método de acesso não está ativado neste app.
@@ -344,6 +397,8 @@ That username isn't available.|Ce nom d'utilisateur n'est pas disponible.|Ese no
 That {provider} account is already linked to another user.|Ce compte {provider} est déjà associé à un autre utilisateur.|Esa cuenta de {provider} ya está vinculada a otro usuario.|Dieses {provider}-Konto ist schon mit einem anderen Nutzer verknüpft.|Essa conta {provider} já está vinculada a outro usuário.
 The email address on your {app} account was changed to {email}. You can't sign in with this address any more.|L'adresse e-mail de votre compte {app} a été remplacée par {email}. Vous ne pouvez plus vous connecter avec cette adresse.|El correo de tu cuenta de {app} cambió a {email}. Ya no puedes iniciar sesión con esta dirección.|Die E-Mail-Adresse deines {app}-Kontos wurde auf {email} geändert. Mit dieser Adresse kannst du dich nicht mehr anmelden.|O e-mail da sua conta {app} mudou para {email}. Você não pode mais entrar com este endereço.
 The old ones no longer work. Each of these signs you in once, and we can't show them again.|Les anciens ne fonctionnent plus. Chacun de ceux-ci vous connecte une fois, et nous ne pourrons plus les afficher.|Los anteriores ya no funcionan. Cada uno de estos te permite entrar una vez y no podremos mostrarlos de nuevo.|Die alten funktionieren nicht mehr. Mit jedem von diesen kannst du dich einmal anmelden, und wir können sie nicht noch einmal zeigen.|Os antigos não funcionam mais. Cada um destes permite entrar uma vez, e não podemos mostrá-los de novo.
+There's no role with that name.|Aucun rôle ne porte ce nom.|No hay ningún rol con ese nombre.|Es gibt keine Rolle mit diesem Namen.|Não há função com esse nome.
+They're already in it.|Cette personne en fait déjà partie.|Ya forma parte de ella.|Ist bereits Mitglied.|Já faz parte dela.
 This address already has a {app} account|Cette adresse a déjà un compte {app}|Esta dirección ya tiene una cuenta de {app}|Zu dieser Adresse gibt es schon ein {app}-Konto|Este endereço já tem uma conta {app}
 This app doesn't accept that email address.|Cette application n'accepte pas cette adresse e-mail.|Esta aplicación no acepta ese correo.|Diese App akzeptiert diese E-Mail-Adresse nicht.|Este app não aceita esse e-mail.
 This app doesn't use two-factor.|Cette application n'utilise pas la double authentification.|Esta aplicación no usa la verificación en dos pasos.|Diese App nutzt keine Zwei-Faktor-Anmeldung.|Este app não usa verificação em duas etapas.
@@ -371,6 +426,9 @@ Two-factor was turned on|La double authentification a été activée|Se activó 
 Use an https:// address for the picture.|Utilisez une adresse https:// pour l'image.|Usa una dirección https:// para la imagen.|Nimm für das Bild eine https://-Adresse.|Use um endereço https:// para a imagem.
 Use letters, numbers, dots, dashes and underscores, starting and ending with a letter or number.|Utilisez des lettres, chiffres, points, tirets et tirets bas, en commençant et finissant par une lettre ou un chiffre.|Usa letras, números, puntos, guiones y guiones bajos, empezando y terminando con una letra o un número.|Nutze Buchstaben, Zahlen, Punkte, Binde- und Unterstriche. Am Anfang und Ende steht ein Buchstabe oder eine Zahl.|Use letras, números, pontos, hífens e sublinhados, começando e terminando com letra ou número.
 We'll email you when you can create your {app} account. Already have one, or an invitation? Check your inbox now.|Nous vous écrirons quand vous pourrez créer votre compte {app}. Vous en avez déjà un, ou une invitation ? Regardez vos e-mails.|Te escribiremos cuando puedas crear tu cuenta de {app}. ¿Ya tienes una, o una invitación? Revisa tu correo.|Wir schreiben dir, sobald du dein {app}-Konto erstellen kannst. Du hast schon eins oder eine Einladung? Schau in dein Postfach.|Avisaremos quando você puder criar sua conta {app}. Já tem uma, ou um convite? Veja sua caixa de entrada.
+Work with other people in one place.|Travaillez à plusieurs au même endroit.|Trabaja con otras personas en un solo lugar.|Arbeiten Sie mit anderen an einem Ort.|Trabalhe com outras pessoas em um só lugar.
+You can't create an organization here.|Vous ne pouvez pas créer d'organisation ici.|No puedes crear una organización aquí.|Sie können hier keine Organisation erstellen.|Você não pode criar uma organização aqui.
+You need a new invitation to come back.|Il vous faudra une nouvelle invitation pour revenir.|Necesitarás otra invitación para volver.|Für eine Rückkehr brauchen Sie eine neue Einladung.|Você precisará de um novo convite para voltar.
 You'll be signed in as|Vous serez connecté en tant que|Iniciarás sesión como|Du wirst angemeldet als|Você vai entrar como
 You're on the list.|Vous êtes sur la liste.|Estás en la lista.|Du bist auf der Liste.|Você está na lista.
 Your Google account has no verified email address. Sign in another way.|Votre compte Google n'a pas d'adresse e-mail vérifiée. Connectez-vous autrement.|Tu cuenta de Google no tiene un correo verificado. Inicia sesión de otra forma.|Dein Google-Konto hat keine bestätigte E-Mail-Adresse. Melde dich anders an.|Sua conta do Google não tem e-mail verificado. Entre de outra forma.
@@ -398,9 +456,20 @@ Email me a sign-in code instead|M'envoyer plutôt un code de connexion|Prefiero 
 Browser|Navigateur|Navegador|Browser|Navegador
 Close|Fermer|Cerrar|Schließen|Fechar
 Continue as {email}?|Continuer en tant que {email} ?|¿Continuar como {email}?|Als {email} fortfahren?|Continuar como {email}?
+This app hasn't said where its sign-in page is, so an invitation would lead nowhere.|Cette application n'a pas indiqué sa page de connexion ; une invitation ne mènerait nulle part.|Esta aplicación no ha indicado su página de inicio de sesión, así que la invitación no llevaría a ningún sitio.|Diese App hat keine Anmeldeseite angegeben, eine Einladung würde ins Leere führen.|Este aplicativo não informou sua página de entrada, então o convite não levaria a lugar nenhum.
+Too many invitations today. Try again tomorrow.|Trop d'invitations aujourd'hui. Réessayez demain.|Demasiadas invitaciones hoy. Inténtalo mañana.|Zu viele Einladungen heute. Versuchen Sie es morgen erneut.|Convites demais hoje. Tente novamente amanhã.
+Type the organization's name to confirm.|Saisissez le nom de l'organisation pour confirmer.|Escribe el nombre de la organización para confirmar.|Geben Sie zur Bestätigung den Namen der Organisation ein.|Digite o nome da organização para confirmar.
+Use 2 to 48 lowercase letters, numbers and dashes for the short name.|Utilisez 2 à 48 minuscules, chiffres et tirets pour le nom court.|Usa de 2 a 48 minúsculas, números y guiones para el nombre corto.|Verwenden Sie 2 bis 48 Kleinbuchstaben, Ziffern und Bindestriche für den Kurznamen.|Use de 2 a 48 letras minúsculas, números e hífens no nome curto.
+You left {name}.|Vous avez quitté {name}.|Has salido de {name}.|Sie haben {name} verlassen.|Você saiu de {name}.
+You're the only admin of {name}. Make someone else an admin, or delete it first.|Vous êtes le seul administrateur de {name}. Nommez quelqu'un d'autre ou supprimez-la d'abord.|Eres el único administrador de {name}. Nombra a otra persona o elimínala antes.|Sie sind der einzige Administrator von {name}. Ernennen Sie jemand anderen oder löschen Sie sie zuerst.|Você é o único administrador de {name}. Escolha outra pessoa ou exclua-a antes.
+You've been invited to join {organization}.|Vous êtes invité à rejoindre {organization}.|Te han invitado a unirte a {organization}.|Sie wurden eingeladen, {organization} beizutreten.|Você foi convidado para {organization}.
+You've been invited to join {organization} on {app}. Use this button to sign in or create your account with this email address.|Vous êtes invité à rejoindre {organization} sur {app}. Utilisez ce bouton pour vous connecter ou créer votre compte avec cette adresse.|Te han invitado a unirte a {organization} en {app}. Usa este botón para iniciar sesión o crear tu cuenta con este correo.|Sie wurden eingeladen, {organization} auf {app} beizutreten. Melden Sie sich hiermit an oder erstellen Sie Ihr Konto mit dieser E-Mail-Adresse.|Você foi convidado para {organization} no {app}. Use este botão para entrar ou criar sua conta com este e-mail.
 Your email|Votre e-mail|Tu correo|Ihre E-Mail-Adresse|Seu e-mail
+{name} was deleted.|{name} a été supprimé.|{name} se ha eliminado.|{name} wurde gelöscht.|{name} foi excluído.
 {provider} didn't share a verified email. We'll send a code to the one you enter.|{provider} n'a pas transmis d'adresse e-mail vérifiée. Nous enverrons un code à celle que vous saisissez.|{provider} no compartió un correo verificado. Enviaremos un código al que escribas.|{provider} hat keine bestätigte E-Mail-Adresse übermittelt. Wir senden einen Code an die, die Sie eingeben.|{provider} não compartilhou um e-mail verificado. Enviaremos um código para o que você digitar.
 You're invited. Use {email} to join.|Vous êtes invité. Utilisez {email} pour nous rejoindre.|Tienes una invitación. Usa {email} para unirte.|Sie sind eingeladen. Treten Sie mit {email} bei.|Você recebeu um convite. Use {email} para participar.
 That invitation has expired or was already used. Ask for a new one.|Cette invitation a expiré ou a déjà été utilisée. Demandez-en une nouvelle.|Esa invitación caducó o ya se usó. Pide una nueva.|Diese Einladung ist abgelaufen oder wurde schon verwendet. Bitten Sie um eine neue.|Esse convite expirou ou já foi usado. Peça um novo.
 It took too long or was already used. Try connecting it again.|Cela a pris trop de temps ou a déjà servi. Réessayez de l'associer.|Tardó demasiado o ya se usó. Intenta conectarla de nuevo.|Es hat zu lange gedauert oder wurde schon verwendet. Verbinden Sie es noch einmal.|Demorou demais ou já foi usado. Tente conectar de novo.
 Google didn't confirm the sign-in. Try again.|Google n'a pas confirmé la connexion. Réessayez.|Google no confirmó el inicio de sesión. Inténtalo de nuevo.|Google hat die Anmeldung nicht bestätigt. Versuchen Sie es noch einmal.|O Google não confirmou o login. Tente de novo.
+Your role doesn't allow that.|Votre rôle ne le permet pas.|Tu rol no lo permite.|Ihre Rolle erlaubt das nicht.|Sua função não permite isso.
+{name} was removed.|{name} a été retiré.|{name} ya no está.|{name} wurde entfernt.|{name} foi removido.

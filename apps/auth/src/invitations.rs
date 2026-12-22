@@ -22,6 +22,13 @@ pub struct Invitation {
     pub created_at: DateTime<Utc>,
 }
 
+/// An address that wasn't invited, and why.
+#[derive(Serialize)]
+pub struct Skipped {
+    pub email: String,
+    pub reason: &'static str,
+}
+
 const STATUS: &str = "CASE WHEN joined_at IS NOT NULL THEN 'joined' \
     WHEN invited_at IS NOT NULL THEN 'invited' ELSE 'waiting' END";
 
@@ -78,7 +85,8 @@ pub async fn joined(
 
 pub async fn sent_today(db: &PgPool, app_id: &str) -> sqlx::Result<i64> {
     sqlx::query_scalar(
-        "SELECT count(*) FROM invitations WHERE app_id = $1 AND invited_at > now() - interval '1 day'",
+        "SELECT (SELECT count(*) FROM invitations WHERE app_id = $1 AND invited_at > now() - interval '1 day') \
+         + (SELECT count(*) FROM organization_invitations WHERE app_id = $1 AND sent_at > now() - interval '1 day')",
     )
     .bind(app_id)
     .fetch_one(db)

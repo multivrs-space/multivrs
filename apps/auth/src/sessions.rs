@@ -18,6 +18,8 @@ pub struct Session {
     pub expires_at: DateTime<Utc>,
     /// Passed a second factor, or a passkey.
     pub two_factor: bool,
+    /// The organization they're working in.
+    pub organization_id: Option<String>,
 }
 
 impl Session {
@@ -29,7 +31,8 @@ impl Session {
 }
 
 const SESSION_COLUMNS: &str =
-    "id, app_id, user_id, user_agent, ip, created_at, last_active_at, expires_at, two_factor";
+    "id, app_id, user_id, user_agent, ip, created_at, last_active_at, expires_at, two_factor, \
+     organization_id";
 
 /// Start a session; returns it with the cookie token (shown once, stored hashed).
 pub async fn create(
@@ -45,8 +48,8 @@ pub async fn create(
     let max = now + Duration::days(i64::from(settings.max_days.max(1)));
     let idle = (now + Duration::days(i64::from(settings.inactivity_days.max(1)))).min(max);
     let session: Session = sqlx::query_as(&format!(
-        "INSERT INTO sessions (id, app_id, user_id, token_hash, user_agent, ip, expires_at, max_expires_at, two_factor) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {SESSION_COLUMNS}"
+        "INSERT INTO sessions (id, app_id, user_id, token_hash, user_agent, ip, expires_at, max_expires_at, two_factor, organization_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT last_organization_id FROM users WHERE id = $3)) RETURNING {SESSION_COLUMNS}"
     ))
     .bind(crypto::new_id("sess"))
     .bind(&app.id)

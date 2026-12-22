@@ -16,6 +16,8 @@
 //   <SignedOut><SignInButton /></SignedOut>
 //   <SignIn /> // the sign-in form itself, on a page of yours
 //   <UserProfile /> // their account, on a page of yours
+//   <OrganizationSwitcher /> // the team they're working in, and their others
+//   <OrganizationProfile /> // that team: its people, roles and invitations
 //   <UserButton /> // their picture, with a menu: manage account, sign out
 
 export {
@@ -26,10 +28,24 @@ export {
   SignOutButton,
   SignUpButton,
 } from "./components";
+export {
+  CreateOrganization,
+  type CreateOrganizationProps,
+} from "./create-organization";
 export { GoogleOneTap } from "./google-one-tap";
 export { type UseAccounts, type UseAuth, useAccounts, useAuth, useUser } from "./hooks";
+export {
+  OrganizationProfile,
+  type OrganizationProfileProps,
+} from "./organization-profile";
+export {
+  OrganizationSwitcher,
+  type OrganizationSwitcherProps,
+} from "./organization-switcher";
+export { type MyOrganization, type UseOrganizations, useOrganizations } from "./organizations";
 export { MultivrsProvider, type MultivrsProviderProps, useMultivrs } from "./provider";
 export type {
+  ActiveOrganization,
   InitialSession,
   OtherAccount,
   Profile,

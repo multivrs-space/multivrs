@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AuthError, createAuth } from "../src";
+import { AuthError, allows, createAuth } from "../src";
 import { base64UrlEncode } from "../src/jwt";
 
 const ISSUER = "https://acme.auth.example.test";
@@ -115,5 +115,16 @@ describe("signIn", () => {
   test("the users API needs the secret key", async () => {
     const auth = createAuth({ issuer: ISSUER, clientId: CLIENT });
     await expect(auth.users.list()).rejects.toThrow("secretKey");
+  });
+});
+
+describe("allows", () => {
+  const org = { id: "org_1", slug: "acme", role: "finance", permissions: ["invoices:write"] };
+  test("goes by the organization in the token, and nobody passes without one", () => {
+    expect(allows({ org }, { permission: "invoices:write" })).toBe(true);
+    expect(allows({ org }, { permission: "invoices:read" })).toBe(false);
+    expect(allows({ org }, { role: "admin" })).toBe(false);
+    expect(allows({ org }, { role: "finance", permission: "invoices:write" })).toBe(true);
+    for (const claims of [null, undefined, {}]) expect(allows(claims, {})).toBe(false);
   });
 });

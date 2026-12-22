@@ -9,6 +9,7 @@
 //   one on every use.
 
 import {
+  type ActiveOrganization,
   Auth,
   AuthError,
   type Challenge,
@@ -28,7 +29,16 @@ import {
   type Tokens,
 } from "@multivrs/auth";
 
-export type { FlowOptions, FlowResult, FlowStep, OtherAccount, Profile, Provider, ProviderButton };
+export type {
+  ActiveOrganization,
+  FlowOptions,
+  FlowResult,
+  FlowStep,
+  OtherAccount,
+  Profile,
+  Provider,
+  ProviderButton,
+};
 
 export interface SessionState {
   /** False until the first check is done. Render nothing auth-related before. */
@@ -40,6 +50,8 @@ export interface SessionState {
   sessionId: string | null;
   /** The signed-in person's public profile. */
   user: Profile | null;
+  /** The organization they're working in, and what they can do there. */
+  organization: ActiveOrganization | null;
   /** Why the last sign-in failed, such as "access_denied". */
   error: string | null;
 }
@@ -93,6 +105,11 @@ export interface SessionSource {
   load(): Promise<void>;
   /** A fresh access token for Multivrs APIs, or null when signed out. */
   getToken(options?: TokenOptions): Promise<string | null>;
+  /**
+   * Get a new token now, for a change the one they have can't know of. When it
+   * moves them to another organization, a page from a server loads again.
+   */
+  update(): Promise<void>;
   /** The form's words in `language`, by the English. */
   phrases(): Promise<Record<string, string>>;
   /** Their own account, for `<UserProfile />`. */
@@ -163,6 +180,7 @@ const SIGNED_OUT: SessionState = {
   userId: null,
   sessionId: null,
   user: null,
+  organization: null,
   error: null,
 };
 
@@ -186,6 +204,14 @@ function isGuest(token: string): boolean {
     return decodeJwt(token).claims.guest === true;
   } catch {
     return false;
+  }
+}
+
+function organizationIn(token: string): ActiveOrganization | null {
+  try {
+    return (decodeJwt(token).claims.org as ActiveOrganization | undefined) ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -299,6 +325,9 @@ abstract class Store {
   }
 
   protected set(next: Partial<SessionState>) {
+    // The same object while nothing changed, so effects can depend on it.
+    if (JSON.stringify(next.organization) === JSON.stringify(this.current.organization))
+      next.organization = this.current.organization;
     this.current = { ...this.current, ...next, isLoaded: true };
     for (const listener of this.listeners) listener();
   }
@@ -316,6 +345,7 @@ export interface InitialSession {
   userId: string;
   sessionId: string;
   isGuest?: boolean;
+  organization?: ActiveOrganization | null;
   user?: Profile | null;
 }
 
@@ -359,6 +389,7 @@ export class ServerSession extends Store implements SessionSource {
               user: initial.user ?? null,
               isSignedIn: true,
               isGuest: initial.isGuest ?? false,
+              organization: initial.organization ?? null,
             }
           : SIGNED_OUT,
     );
@@ -375,12 +406,20 @@ export class ServerSession extends Store implements SessionSource {
     return this.ask(false);
   }
 
-  private ask(withProfile: boolean): Promise<string | null> {
+  async update(): Promise<void> {
+    const before = this.state().organization?.id;
+    await this.ask(true, true);
+    // The server renders pages for one organization, so load this one again.
+    if (this.state().organization?.id !== before)
+      this.platform.location.assign(here(this.platform.location.href).split("#")[0] ?? "/");
+  }
+
+  private ask(withProfile: boolean, renew = false): Promise<string | null> {
     // Several components asking at once share one request.
     if (this.asking && !withProfile) return this.asking;
     const asking = (async () => {
       const response = await this.platform.fetch(
-        `${this.basePath}/session${withProfile ? "" : "?profile=0"}`,
+        `${this.basePath}/session${renew ? "?renew=1" : withProfile ? "" : "?profile=0"}`,
         { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } },
       );
       if (!response.ok)
@@ -398,6 +437,7 @@ export class ServerSession extends Store implements SessionSource {
         isGuest: isGuest(body.token),
         userId: body.userId ?? null,
         sessionId: body.sessionId ?? null,
+        organization: organizationIn(body.token),
         ...(withProfile ? { user: body.user ?? null } : changed ? { user: null } : {}),
       });
       return body.token;
@@ -668,6 +708,7 @@ export class BrowserSession extends Store implements SessionSource {
       isGuest: claims.guest === true,
       userId,
       sessionId: typeof claims.sid === "string" ? claims.sid : null,
+      organization: organizationIn(accessToken),
       error: null,
       ...(userId !== this.state().userId ? { user: null } : {}),
     });
@@ -691,6 +732,12 @@ export class BrowserSession extends Store implements SessionSource {
         this.renewing = null;
       });
     return this.renewing;
+  }
+
+  async update(): Promise<void> {
+    this.access = null;
+    const token = await this.accessToken();
+    if (token) await this.loadProfile(token);
   }
 
   private async renew(): Promise<string | null> {

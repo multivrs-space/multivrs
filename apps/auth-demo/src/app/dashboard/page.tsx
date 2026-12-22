@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { auth, currentUser, issuer, paths } from "@/lib/auth";
-import { LiveSession } from "./live-session";
+import { auth, currentUser, paths } from "@/lib/auth";
+import { LiveSession, Team } from "./live-session";
 
 const when = (value: string | number | null | undefined) => {
   if (value === null || value === undefined) return "—";
@@ -25,9 +25,6 @@ export default async function Dashboard() {
           <i>N</i>Northwind
         </Link>
         <nav className="row">
-          <a className="btn" href={`${issuer}/account`}>
-            Manage account
-          </a>
           <form method="post" action={paths.signOut}>
             <button className="btn" type="submit">
               Sign out
@@ -60,6 +57,7 @@ export default async function Dashboard() {
             </div>
           </section>
           <LiveSession />
+          <Team />
           <section className="card">
             <h2>Session</h2>
             <dl>

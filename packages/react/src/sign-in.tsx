@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { joinNow } from "./organizations";
 import { useMultivrs, useSessionState } from "./provider";
 import type { FlowResult, FlowStep, FormOptions, ProviderButton } from "./session";
 import { FORM_CSS } from "./sign-in-styles";
@@ -134,7 +135,8 @@ function Form({
         setOptions(found);
         if (found.notice) setError(found.notice);
         if (found.invitedEmail) {
-          setMode("sign-up");
+          // To an organization, it can be for someone who has an account.
+          if (!found.invitedTo) setMode("sign-up");
           setEmail(found.invitedEmail);
         } else if (invite) setInviteOver(true);
         if (link.current) open.current(link.current);
@@ -154,8 +156,11 @@ function Form({
   const leave = useCallback(() => {
     if (left.current) return;
     left.current = true;
-    window.location.assign(landing(redirectTo, window.location.search));
-  }, [redirectTo]);
+    const go = () => window.location.assign(landing(redirectTo, window.location.search));
+    // A slow network shouldn't keep them here; the next page finishes it.
+    const longEnough = new Promise((done) => setTimeout(done, 4000));
+    void Promise.race([joinNow(source), longEnough]).then(go);
+  }, [redirectTo, source]);
 
   // Signed in already, so there's nothing to do here. Not when this is the
   // page they'd land on, or it would load over and over.
@@ -679,11 +684,15 @@ function Form({
   const typed = ready.password || ready.emailCode;
   return shell(
     heading,
-    signingUp && ready.invitedEmail
-      ? withParts(t("You're invited. Use {email} to join."), {
-          email: <strong>{ready.invitedEmail}</strong>,
+    ready.invitedTo
+      ? withParts(t("You've been invited to join {organization}."), {
+          organization: <strong>{ready.invitedTo}</strong>,
         })
-      : null,
+      : signingUp && ready.invitedEmail
+        ? withParts(t("You're invited. Use {email} to join."), {
+            email: <strong>{ready.invitedEmail}</strong>,
+          })
+        : null,
     <>
       {inviteOver && (
         <p className="mv-form-note" role="status">
@@ -850,6 +859,7 @@ type FieldProps = {
   optional?: boolean;
 } & Pick<
   React.InputHTMLAttributes<HTMLInputElement>,
+  | "autoCapitalize"
   | "autoComplete"
   | "autoFocus"
   | "defaultValue"

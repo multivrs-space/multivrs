@@ -100,7 +100,7 @@ struct UpdateUser {
     unsafe_metadata: Option<Value>,
 }
 
-fn metadata(value: Option<Value>) -> ApiResult<Option<Value>> {
+pub fn metadata(value: Option<Value>) -> ApiResult<Option<Value>> {
     match value {
         Some(value) if !value.is_object() => Err(ApiError::BadRequest(
             "invalid_metadata",

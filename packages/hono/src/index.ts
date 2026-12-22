@@ -18,7 +18,7 @@ import { AuthError } from "@multivrs/auth";
 import { type AuthState, createWebAuth, type WebAuthOptions } from "@multivrs/auth/web";
 import type { Context, MiddlewareHandler } from "hono";
 
-export { verifyWebhook, type WebhookEvent } from "@multivrs/auth";
+export { allows, verifyWebhook, type WebhookEvent } from "@multivrs/auth";
 export type { AuthState, User };
 export { AuthError };
 

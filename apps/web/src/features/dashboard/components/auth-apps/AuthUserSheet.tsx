@@ -339,7 +339,7 @@ export function AuthUserSheet({
   );
 }
 
-function Section({
+export function Section({
   title,
   action,
   children,
@@ -361,7 +361,13 @@ function Section({
   );
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+export function Fact({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-w-0 items-center justify-between gap-6">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>

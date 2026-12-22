@@ -6,5 +6,3 @@ export const { handlers, proxy, auth, currentUser, paths } = multivrsAuth({
   protect: ["/dashboard"],
   fetch: localFetch,
 });
-
-export const issuer = process.env.MULTIVRS_AUTH_ISSUER ?? "";

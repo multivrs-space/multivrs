@@ -618,7 +618,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
   }
 }
 
-function Row({
+export function Row({
   title,
   detail,
   action,

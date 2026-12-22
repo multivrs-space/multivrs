@@ -377,8 +377,9 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
     if (action === "session") {
       if (crossSite(request.headers)) return new Response("Forbidden", { status: 403 });
       // auth() refreshes an old token and, in a route handler, saves the new one.
-      const state = await auth();
-      const withProfile = request.nextUrl.searchParams.get("profile") !== "0";
+      const params = request.nextUrl.searchParams;
+      const state = await current(params.has("renew"));
+      const withProfile = params.get("profile") !== "0";
       return new Response(JSON.stringify(await sessionBody(getClient(), state, withProfile)), {
         headers: NO_STORE,
       });
@@ -465,12 +466,15 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
   // ------------------------------------------------------------ server components
 
   /** The signed-in user's ids and claims, or null. */
-  async function auth(): Promise<AuthState | null> {
+  const auth = () => current();
+
+  /** `renew` asks for a new token, for changes the one they have can't know of. */
+  async function current(renew = false): Promise<AuthState | null> {
     const store = await cookies();
     const scope = scopeOf(await headers());
     let token = store.get(scope.access)?.value;
     const client = getClient();
-    if (stale(token)) {
+    if (renew || stale(token)) {
       const refreshToken = store.get(scope.refresh)?.value;
       if (!refreshToken) return null;
       try {

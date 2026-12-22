@@ -21,6 +21,12 @@ const EVENT_LABELS: Record<string, string> = {
   "user.guest_joined": "A guest signs in to an account",
   "session.created": "Someone signs in",
   "session.ended": "Someone signs out",
+  "organization.created": "An organization is made",
+  "organization.updated": "Its details change",
+  "organization.deleted": "It's deleted",
+  "organization.member_added": "Someone joins one",
+  "organization.member_updated": "Their role changes",
+  "organization.member_removed": "Someone leaves one",
 };
 
 /** Add a webhook, or change where one goes and what it hears. */

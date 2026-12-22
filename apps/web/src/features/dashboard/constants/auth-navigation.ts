@@ -6,6 +6,7 @@ import {
   LiveLayoutGrid,
   LiveMail,
   LiveMailPlus,
+  LiveNetwork,
   LiveScrollText,
   LiveSettings,
   LiveShieldCheck,
@@ -17,6 +18,7 @@ import {
 export const AUTH_VIEWS = [
   "overview",
   "users",
+  "organizations",
   "invitations",
   "methods",
   "access",
@@ -35,6 +37,7 @@ export type AuthView = (typeof AUTH_VIEWS)[number];
 export const AUTH_READ_ONLY_VIEWS: readonly AuthView[] = [
   "overview",
   "users",
+  "organizations",
   "invitations",
   "logs",
 ];
@@ -43,6 +46,7 @@ export const AUTH_READ_ONLY_VIEWS: readonly AuthView[] = [
 export const AUTH_NAVIGATION = [
   { label: "Overview", view: "overview", icon: LiveLayoutGrid },
   { label: "Users", view: "users", icon: LiveUsersRound },
+  { label: "Organizations", view: "organizations", icon: LiveNetwork },
   { label: "Invitations", view: "invitations", icon: LiveMailPlus },
   { divider: "Sign-in" },
   { label: "Methods", view: "methods", icon: LiveFingerprint },

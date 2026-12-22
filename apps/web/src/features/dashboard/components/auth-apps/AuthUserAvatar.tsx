@@ -3,7 +3,11 @@
 import { useState } from "react";
 import type { AuthUser } from "@/features/dashboard/types/auth-app.types";
 
-export function AuthUserAvatar({ user }: { user: AuthUser }) {
+export function AuthUserAvatar({
+  user,
+}: {
+  user: Pick<AuthUser, "name" | "email" | "image_url">;
+}) {
   const [broken, setBroken] = useState(false);
   const image = user.image_url?.startsWith("https://") ? user.image_url : null;
   if (image && !broken) {

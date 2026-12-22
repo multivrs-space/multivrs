@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 
 use crate::apps::{App, AppSettings, DEVELOPMENT_USERS, SignUpMode};
-use crate::invitations;
+use crate::{invitations, organizations};
 
 /// Short list of throwaway-inbox domains; extended over time.
 const DISPOSABLE_DOMAINS: &[&str] = &[
@@ -91,7 +91,10 @@ pub async fn refusal(db: &PgPool, app: &App, email: &str) -> sqlx::Result<Option
             ));
         }
     }
-    if open_to(&app.settings, email) || invitations::is_invited(db, &app.id, email).await? {
+    if open_to(&app.settings, email)
+        || invitations::is_invited(db, &app.id, email).await?
+        || organizations::is_invited(db, app, email).await?
+    {
         return Ok(None);
     }
     Ok(Some(match app.settings.restrictions.mode {

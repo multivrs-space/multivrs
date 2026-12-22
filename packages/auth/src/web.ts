@@ -467,9 +467,10 @@ export function createWebAuth(options: WebAuthOptions = {}) {
     }
 
     if (action === "session") {
+      const params = url.searchParams;
       if (crossSite(request.headers)) return new Response("Forbidden", { status: 403 });
-      const { state, cookies } = await session(request);
-      const body = await sessionBody(auth, state, url.searchParams.get("profile") !== "0");
+      const { state, cookies } = await session(request, undefined, params.has("renew"));
+      const body = await sessionBody(auth, state, params.get("profile") !== "0");
       const headers = new Headers(NO_STORE);
       for (const cookie of cookies) headers.append("set-cookie", cookie);
       return new Response(JSON.stringify(body), { headers });
@@ -483,9 +484,10 @@ export function createWebAuth(options: WebAuthOptions = {}) {
   /**
    * Who sent the request. Refreshes an expiring token on the way, so send
    * `cookies` back with the response when there are any.
-   * `token` is a fresh access token this request already received.
+   * `token` is a fresh access token this request already received; `renew`
+   * asks for another, for changes the one they have can't know of.
    */
-  async function session(request: Request, token?: string): Promise<WebSession> {
+  async function session(request: Request, token?: string, renew = false): Promise<WebSession> {
     const auth = getClient();
     const scope = scopeOf(request);
     const cookies = readCookies(request);
@@ -498,7 +500,7 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       changes,
     });
 
-    if (stale(access) && refreshToken) {
+    if ((renew || stale(access)) && refreshToken) {
       try {
         const tokens = await auth.refresh(refreshToken);
         access = tokens.accessToken;

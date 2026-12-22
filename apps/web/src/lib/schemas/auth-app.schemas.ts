@@ -17,6 +17,12 @@ export const authKeyIdSchema = z.string().regex(/^key_[A-Za-z0-9]{1,60}$/);
 export const authInvitationIdSchema = z
   .string()
   .regex(/^inv_[A-Za-z0-9]{1,60}$/);
+export const authOrganizationIdSchema = z
+  .string()
+  .regex(/^org_[A-Za-z0-9]{1,60}$/);
+export const authOrganizationInvitationIdSchema = z
+  .string()
+  .regex(/^oinv_[A-Za-z0-9]{1,60}$/);
 export const authWebhookIdSchema = z.string().regex(/^wh_[A-Za-z0-9]{1,60}$/);
 export const authDeliveryIdSchema = z.string().regex(/^evt_[A-Za-z0-9]{1,60}$/);
 export const authProviderSchema = z.string().regex(/^[a-z0-9_-]{1,60}$/);
@@ -115,6 +121,23 @@ export const authAppSettingsPatchSchema = z.strictObject({
     .partial()
     .optional(),
   bot_protection: z.boolean().optional(),
+  organizations: z
+    .strictObject({
+      enabled: z.boolean(),
+      people_can_create: z.boolean(),
+      permissions: z.array(z.string().max(60)).max(100),
+      roles: z
+        .array(
+          z.strictObject({
+            key: z.string().max(60),
+            name: z.string().max(60),
+            permissions: z.array(z.string().max(60)).max(100),
+          }),
+        )
+        .max(30),
+    })
+    .partial()
+    .optional(),
   claims: z.record(z.string().max(100), z.unknown()).optional(),
   token_templates: z
     .array(
@@ -201,6 +224,29 @@ export const inviteAuthUsersSchema = z.object({
     .min(1, "Enter at least one email address")
     .max(50, "Invite up to 50 people at a time"),
 });
+
+export const authOrganizationSearchSchema = z.object(search);
+
+const organizationName = z.string().trim().min(1, "Give it a name").max(64);
+const roleKey = z.string().min(1).max(60);
+
+export const createAuthOrganizationSchema = z.object({
+  name: organizationName,
+});
+
+export const updateAuthOrganizationSchema = z
+  .object({
+    name: organizationName,
+    slug: z.string().trim().min(1, "Give it a short name").max(48),
+    image_url: z.string().trim().max(2000),
+  })
+  .partial();
+
+export const inviteToAuthOrganizationSchema = inviteAuthUsersSchema.extend({
+  role: roleKey,
+});
+
+export const authOrganizationRoleSchema = z.object({ role: roleKey });
 
 export const authLogQuerySchema = z.object({
   kind: z.enum(["all", "users", "failures", "dashboard"]).catch("all"),

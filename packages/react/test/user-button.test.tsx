@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { type InitialSession, MultivrsProvider, UserButton, type UserButtonProps } from "../src";
-import { initials, placeMenu } from "../src/user-button";
+import { placeMenu } from "../src/overlay";
+import { initials } from "../src/user-button";
 
 const user = {
   id: "user_1",

@@ -25,7 +25,7 @@ use crate::routes::hosted::current_session;
 use crate::sessions::{self, Session};
 use crate::steps::{self, Stage};
 use crate::users::{self, User};
-use crate::{Client, HostApp, State, audit, claims, crypto, guests, keys};
+use crate::{Client, HostApp, State, audit, claims, crypto, guests, keys, organizations};
 
 pub const ACCESS_TOKEN_SECONDS: i64 = 60;
 const ID_TOKEN_SECONDS: i64 = 3600;
@@ -612,7 +612,13 @@ pub async fn access_token(
     if user.guest {
         token["guest"] = json!(true);
     }
-    claims::add(&mut token, &app.settings.claims, app, session, user);
+    let working_in = session.organization_id.as_deref();
+    let org = organizations::active(&state.db, app, &user.id, working_in).await?;
+    if let Some(org) = &org {
+        token["org"] = organizations::claim(app, org);
+    }
+    let own = &app.settings.claims;
+    claims::add(&mut token, own, app, session, user, org.as_ref());
     keys::sign(&state.db, &app.id, &state.config.encryption_key, &token).await
 }
 
@@ -660,7 +666,10 @@ async fn template_token(
         "exp": now + template.seconds,
         "jti": crypto::random_token(12),
     });
-    claims::add(&mut token, &template.claims, &app, &session, &user);
+    let working_in = session.organization_id.as_deref();
+    let org = organizations::active(&state.db, &app, &user.id, working_in).await?;
+    let own = &template.claims;
+    claims::add(&mut token, own, &app, &session, &user, org.as_ref());
     let token = keys::sign(&state.db, &app.id, &state.config.encryption_key, &token).await?;
     Ok(Json(
         json!({ "token": token, "expires_in": template.seconds }),

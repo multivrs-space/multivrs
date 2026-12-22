@@ -16,6 +16,9 @@ import type {
   AuthInviteResult,
   AuthLogKind,
   AuthLogPage,
+  AuthOrganization,
+  AuthOrganizationInvitation,
+  AuthOrganizationMember,
   AuthOverviewBy,
   AuthProviderSetup,
   AuthSecretKey,
@@ -29,10 +32,14 @@ import { prisma } from "@/lib/prisma";
 import type {
   AuthAppSettingsPatch,
   authInvitationSearchSchema,
+  authOrganizationSearchSchema,
   authProviderCredentialsSchema,
   authUserSearchSchema,
   createAuthAppSchema,
+  createAuthOrganizationSchema,
+  inviteToAuthOrganizationSchema,
   updateAuthAppSchema,
+  updateAuthOrganizationSchema,
 } from "@/lib/schemas/auth-app.schemas";
 import { releaseAuthDomain } from "@/lib/services/auth-domain-edge";
 import { resolveBillingEntitlements } from "@/lib/services/billing-entitlement.service";
@@ -597,6 +604,158 @@ export async function removeAuthInvitation(
     actor: userId,
     method: "DELETE",
   });
+}
+
+type OrganizationPart =
+  | "/members"
+  | `/members/${string}`
+  | "/invitations"
+  | `/invitations/${string}`;
+
+/** Read or change something about one of the app's organizations. */
+async function organizationCall<T>(
+  userId: string,
+  appId: string,
+  id: string | null,
+  part: OrganizationPart | "",
+  init: {
+    method?: "POST" | "PATCH" | "DELETE";
+    body?: unknown;
+    query?: Record<string, string | number>;
+  } = {},
+): Promise<T> {
+  await findApp(userId, appId, init.method ? "update" : "read");
+  const one = id ? `/${id}` : "";
+  return authAdmin<T>(`/apps/${appId}/organizations${one}${part}`, {
+    actor: userId,
+    ...init,
+  });
+}
+
+/** Only what the dashboard shows; metadata stays on the server. */
+function toOrganization(organization: AuthOrganization): AuthOrganization {
+  return {
+    id: organization.id,
+    slug: organization.slug,
+    name: organization.name,
+    image_url: organization.image_url,
+    members: organization.members,
+    created_at: organization.created_at,
+  };
+}
+
+type OrganizationSearch = z.infer<typeof authOrganizationSearchSchema>;
+
+export async function listAuthOrganizations(
+  userId: string,
+  appId: string,
+  { query, offset }: OrganizationSearch,
+): Promise<{ data: AuthOrganization[]; total: number }> {
+  const page = await organizationCall<{
+    data: AuthOrganization[];
+    total: number;
+  }>(userId, appId, null, "", {
+    query: { limit: AUTH_USERS_PAGE, offset, query },
+  });
+  return { data: page.data.map(toOrganization), total: page.total };
+}
+
+export async function createAuthOrganization(
+  userId: string,
+  appId: string,
+  body: z.infer<typeof createAuthOrganizationSchema>,
+): Promise<AuthOrganization> {
+  return toOrganization(
+    await organizationCall<AuthOrganization>(userId, appId, null, "", {
+      body,
+      method: "POST",
+    }),
+  );
+}
+
+export async function updateAuthOrganization(
+  userId: string,
+  appId: string,
+  id: string,
+  body: z.infer<typeof updateAuthOrganizationSchema>,
+): Promise<AuthOrganization> {
+  return toOrganization(
+    await organizationCall<AuthOrganization>(userId, appId, id, "", {
+      body,
+      method: "PATCH",
+    }),
+  );
+}
+
+export async function deleteAuthOrganization(
+  userId: string,
+  appId: string,
+  id: string,
+) {
+  await organizationCall<void>(userId, appId, id, "", { method: "DELETE" });
+}
+
+export async function listAuthOrganizationMembers(
+  userId: string,
+  appId: string,
+  id: string,
+  { query, offset }: OrganizationSearch,
+): Promise<{ data: AuthOrganizationMember[]; total: number }> {
+  return organizationCall(userId, appId, id, "/members", {
+    query: { limit: AUTH_USERS_PAGE, offset, query },
+  });
+}
+
+/** Give a member another role, or with none take them out. */
+export async function changeAuthOrganizationMember(
+  userId: string,
+  appId: string,
+  id: string,
+  memberId: string,
+  role: string | null,
+) {
+  await organizationCall<void>(
+    userId,
+    appId,
+    id,
+    `/members/${memberId}`,
+    role ? { body: { role }, method: "PATCH" } : { method: "DELETE" },
+  );
+}
+
+export async function listAuthOrganizationInvitations(
+  userId: string,
+  appId: string,
+  id: string,
+): Promise<{ data: AuthOrganizationInvitation[] }> {
+  return organizationCall(userId, appId, id, "/invitations");
+}
+
+export async function inviteToAuthOrganization(
+  userId: string,
+  appId: string,
+  id: string,
+  body: z.infer<typeof inviteToAuthOrganizationSchema>,
+): Promise<AuthInviteResult> {
+  return organizationCall(userId, appId, id, "/invitations", {
+    body,
+    method: "POST",
+  });
+}
+
+export async function removeAuthOrganizationInvitation(
+  userId: string,
+  appId: string,
+  id: string,
+  invitationId: string,
+) {
+  await organizationCall<void>(
+    userId,
+    appId,
+    id,
+    `/invitations/${invitationId}`,
+    { method: "DELETE" },
+  );
 }
 
 export const AUTH_USERS_PAGE = 50;

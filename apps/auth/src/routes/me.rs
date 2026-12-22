@@ -44,12 +44,12 @@ pub fn router() -> Router<State> {
 }
 
 /// The person whose access token came with the request.
-struct Me {
-    state: State,
-    app: App,
-    client: Client,
-    session: Session,
-    user: User,
+pub(super) struct Me {
+    pub state: State,
+    pub app: App,
+    pub client: Client,
+    pub session: Session,
+    pub user: User,
 }
 
 impl FromRequestParts<State> for Me {
