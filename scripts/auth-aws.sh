@@ -13,6 +13,9 @@
 #   scripts/auth-aws.sh sender    send Auth's emails from multivrs.app
 #   scripts/auth-aws.sh providers shared Google and GitHub through multivrs.app
 #   scripts/auth-aws.sh databases give databases their address on multivrs.app
+#   scripts/auth-aws.sh smtp      build and run the SMTP server, or update it
+#   scripts/auth-aws.sh smtp-check   whether mail programs can reach it
+#   scripts/auth-aws.sh smtp-machine give it a new machine, with the latest system
 #
 # Nothing secret is printed.
 set -euo pipefail
@@ -25,6 +28,7 @@ REGION=us-east-1
 DOMAIN=multivrs.space
 APP_DOMAIN=auth.multivrs.app
 MAIL_DOMAIN=multivrs.app
+SMTP_DOMAIN=smtp.multivrs.app
 DATA_DOMAIN=data.multivrs.app
 DATA_CERT="module.data_api.aws_acm_certificate.more[\"$DATA_DOMAIN\"]"
 APP_CERT="module.service.aws_acm_certificate.more[\"$APP_DOMAIN\"]"
@@ -404,8 +408,78 @@ PY
   echo "to the dashboard's hosting, and deploy it again."
   ;;
 
+smtp)
+  repo=$(tf output -raw smtp_repository_url 2>/dev/null || true)
+  if [[ "$repo" != *.amazonaws.com/* ]]; then
+    echo "First, a place to keep its images."
+    tf apply -var-file="$VARS" -target=module.smtp.aws_ecr_repository.this
+    repo=$(tf output -raw smtp_repository_url)
+  fi
+  tag=$(date +%Y-%m-%d).$(date +%H%M)
+  aws ecr get-login-password --region "$REGION" |
+    docker login --username AWS --password-stdin "${repo%%/*}"
+  cd "$ROOT"
+  docker build --platform linux/arm64 -f apps/mail-smtp/Dockerfile -t "$repo:$tag" .
+  docker push "$repo:$tag"
+  set_var smtp_image_tag "$tag"
+  tf apply -var-file="$VARS"
+  echo
+  if [ "$(dig +short A "$SMTP_DOMAIN")" != "$(tf output -raw smtp_address)" ]; then
+    echo "Add this in Cloudflare > $MAIL_DOMAIN > DNS, with the proxy off (grey cloud):"
+    echo
+    printf '  A  %s  %s\n' "${SMTP_DOMAIN%".$MAIL_DOMAIN"}" "$(tf output -raw smtp_address)"
+    echo
+  fi
+  echo "Then: scripts/auth-aws.sh smtp-check"
+  ;;
+
+smtp-check)
+  address=$(tf output -raw smtp_address)
+  found=$(dig +short A "$SMTP_DOMAIN" | tr '\n' ' ')
+  if [ "${found% }" != "$address" ]; then
+    echo "$SMTP_DOMAIN leads to ${found:-nowhere}, and should lead to $address."
+    echo "Add the A record in Cloudflare with the proxy off (grey cloud)."
+    exit 1
+  fi
+  python3 - "$SMTP_DOMAIN" <<'PY'
+import smtplib, ssl, sys
+host, bad = sys.argv[1], False
+def try_port(port, connect):
+    global bad
+    try:
+        server = connect()
+        server.ehlo()
+        ready = server.has_extn("auth")
+        ends = server.sock.getpeercert()["notAfter"]
+        server.quit()
+        print(f"  {port}  {'ready' if ready else 'no logins offered'}, certificate until {ends}")
+        bad |= not ready
+    except (OSError, smtplib.SMTPException) as error:
+        print(f"  {port}  not ready: {error}")
+        bad = True
+def starttls():
+    server = smtplib.SMTP(host, 587, timeout=10)
+    server.starttls(context=ssl.create_default_context())
+    return server
+try_port(587, starttls)
+try_port(465, lambda: smtplib.SMTP_SSL(host, 465, timeout=10, context=ssl.create_default_context()))
+if bad:
+    print("The certificate can take a while after the DNS record is added: it tries again")
+    print("after 1, 2, 4 minutes and so on. The log says why: CloudWatch > /multivrs/multivrs-smtp")
+sys.exit(bad)
+PY
+  ;;
+
+smtp-machine)
+  # About five minutes without SMTP. The address stays, and the certificate
+  # is asked for again.
+  tf apply -var-file="$VARS" -replace='module.smtp.aws_instance.this[0]'
+  echo
+  echo "In a few minutes: scripts/auth-aws.sh smtp-check"
+  ;;
+
 *)
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
   ;;
 esac

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { connect as tlsConnect } from "node:tls";
 import nodemailer from "nodemailer";
 import { stillGood } from "../src/certificate";
 import { smtpConfig } from "../src/config";
@@ -23,6 +24,7 @@ const certificate = made(90);
 
 let answer: () => Response = () => Response.json({ id: "1" }, { status: 202 });
 let sent: Submission[] = [];
+let slowly: () => Promise<void> = async () => undefined;
 const dashboard = Bun.serve({
   port: 0,
   async fetch(request) {
@@ -33,6 +35,7 @@ const dashboard = Bun.serve({
       return new Response("{}", { status: good && username === "mlv_1" ? 200 : 401 });
     }
     sent.push((await request.json()) as Submission);
+    await slowly();
     return answer();
   },
 });
@@ -77,6 +80,7 @@ const refusal = async (sending: Promise<unknown>) => {
 
 beforeEach(() => {
   sent = [];
+  slowly = async () => undefined;
   answer = () => Response.json({ id: "1" }, { status: 202 });
 });
 afterAll(async () => {
@@ -177,18 +181,46 @@ describe("refusing", () => {
     expect(sent).toHaveLength(0);
   });
 
-  test("too many at once are asked to wait, and none are lost", async () => {
-    answer = () => {
-      Bun.sleepSync(20);
-      return Response.json({}, { status: 202 });
+  test("more than fit at once wait their turn", async () => {
+    let [now, most] = [0, 0];
+    slowly = async () => {
+      most = Math.max(most, ++now);
+      await Bun.sleep(50);
+      now--;
     };
-    const all = await Promise.all(
-      Array.from({ length: 40 }, () => refusal(mailer().sendMail(letter))),
-    );
-    const waiting = all.filter(({ code }) => code === 451).length;
-    expect(waiting + sent.length).toBe(40);
-    expect(sent.length).toBeGreaterThanOrEqual(24);
+    await Promise.all(Array.from({ length: 40 }, () => mailer().sendMail(letter)));
+    expect(sent).toHaveLength(40);
+    expect(most).toBeLessThanOrEqual(12);
+  });
+
+  test("hanging up part way leaves room for the next", async () => {
+    const hangUp = () =>
+      new Promise<void>((gone, failed) => {
+        const socket = tlsConnect({ port: secure.port, host: "localhost", ca: certificate.cert });
+        const login = Buffer.from(`\0mlv_1\0${PASSWORD}`).toString("base64");
+        const lines = [
+          "EHLO test",
+          `AUTH PLAIN ${login}`,
+          "MAIL FROM:<hello@acme.com>",
+          "RCPT TO:<ada@example.com>",
+          "DATA",
+        ];
+        socket.on("error", failed);
+        socket.on("data", (data) => {
+          const code = data.toString().trim().split("\r\n").at(-1)?.slice(0, 3);
+          if (code === "354") {
+            socket.write("Subject: Half a mess");
+            setTimeout(() => socket.destroy(), 30);
+            socket.on("close", () => gone());
+            return;
+          }
+          const line = lines.shift();
+          if (line) socket.write(`${line}\r\n`);
+        });
+      });
+    await Promise.all(Array.from({ length: 15 }, hangUp));
     await mailer().sendMail(letter);
+    expect(sent).toHaveLength(1);
   });
 
   test("an empty message", async () => {

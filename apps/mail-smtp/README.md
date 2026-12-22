@@ -19,13 +19,9 @@ SMTP_ALLOW_INSECURE_LOCAL=true SMTP_PORT=2587 bun src/index.ts
 
 ## Host it
 
-Build the image from the root of the repo:
+`scripts/auth-aws.sh smtp` builds the image and runs it, or updates it, and
+`scripts/auth-aws.sh smtp-check` says whether mail programs can reach it. The
+machine is in `infra/terraform/modules/smtp-server`.
 
-```bash
-docker build -f apps/mail-smtp/Dockerfile .
-```
-
-It needs `CONTROL_PLANE_URL` and `SMTP_HOSTNAME`, a disk at `/data` for the
-certificate, and its ports passed through as they are, since it does the
-encryption itself: 587 to `SMTP_PORT`, 465 to `SMTP_SECURE_PORT` and 80 to
-`SMTP_CHALLENGE_PORT`. The hostname has to lead there without a proxy.
+The name customers connect to must lead straight to it, without a proxy: it does
+the encryption itself, and answers the certificate check on port 80.

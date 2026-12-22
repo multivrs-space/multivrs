@@ -50,3 +50,12 @@ output "data_app_dns_records" {
 output "data_api_certificate_record" {
   value = module.data_api.certificate_record
 }
+
+output "smtp_repository_url" {
+  value = module.smtp.repository_url
+}
+
+# The A record for the SMTP server's name. Null until it runs.
+output "smtp_address" {
+  value = module.smtp.address
+}
