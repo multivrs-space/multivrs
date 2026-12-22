@@ -151,7 +151,6 @@ Send another|En envoyer un autre|Enviar otro|Noch einen senden|Enviar outro
 Send code|Envoyer le code|Enviar código|Code senden|Enviar código
 Send reset code|Envoyer le code|Enviar código|Code senden|Enviar código
 Set|Définir|Definir|Festlegen|Definir
-Set it up|Configurer|Configurar|Einrichten|Configurar
 Set up|Configurer|Configurar|Einrichten|Configurar
 Set up two-factor|Configurer la double authentification|Configurar la verificación en dos pasos|Zwei-Faktor einrichten|Configurar a verificação em duas etapas
 Set. Changing it signs out your other devices.|Défini. Le modifier déconnecte vos autres appareils.|Definida. Al cambiarla se cierra la sesión en los demás dispositivos.|Festgelegt. Eine Änderung meldet andere Geräte ab.|Definida. Alterá-la desconecta os outros dispositivos.
@@ -245,7 +244,6 @@ Your current password is incorrect.|Votre mot de passe actuel est incorrect.|Tu 
 You need at least one other way to sign in first.|Il vous faut d'abord un autre moyen de connexion.|Antes necesitas otra forma de iniciar sesión.|Sie brauchen zuerst eine andere Anmeldemöglichkeit.|Primeiro você precisa de outra forma de entrar.
 and|et|y|und|e
 or|ou|o|oder|ou
-{app} asks everyone for a second step when they sign in. You'll sign in once more to set yours up.|{app} demande une deuxième étape à la connexion. Vous vous connecterez encore une fois pour la configurer.|{app} pide un segundo paso al iniciar sesión. Entrarás una vez más para configurarlo.|{app} verlangt einen zweiten Schritt bei der Anmeldung. Melden Sie sich noch einmal an, um ihn einzurichten.|{app} pede uma segunda etapa ao entrar. Você entrará mais uma vez para configurá-la.
 {provider} sign-in was cancelled.|La connexion avec {provider} a été annulée.|Se canceló el acceso con {provider}.|Die Anmeldung mit {provider} wurde abgebrochen.|O acesso com {provider} foi cancelado.
 {provider} didn't confirm the sign-in. Try again.|{provider} n'a pas confirmé la connexion. Réessayez.|{provider} no confirmó el acceso. Inténtalo de nuevo.|{provider} hat die Anmeldung nicht bestätigt. Versuchen Sie es erneut.|{provider} não confirmou o acesso. Tente de novo.
 {provider} is linked.|{provider} est associé.|{provider} está conectado.|{provider} ist verbunden.|{provider} está conectado.
@@ -399,3 +397,10 @@ Someone signed in with a backup code on your {app} account.|Quelqu'un s'est conn
 Email me a sign-in code instead|M'envoyer plutôt un code de connexion|Prefiero un código de acceso por correo|Schick mir stattdessen einen Anmeldecode|Prefiro um código de acesso por e-mail
 Browser|Navigateur|Navegador|Browser|Navegador
 Close|Fermer|Cerrar|Schließen|Fechar
+Continue as {email}?|Continuer en tant que {email} ?|¿Continuar como {email}?|Als {email} fortfahren?|Continuar como {email}?
+Your email|Votre e-mail|Tu correo|Ihre E-Mail-Adresse|Seu e-mail
+{provider} didn't share a verified email. We'll send a code to the one you enter.|{provider} n'a pas transmis d'adresse e-mail vérifiée. Nous enverrons un code à celle que vous saisissez.|{provider} no compartió un correo verificado. Enviaremos un código al que escribas.|{provider} hat keine bestätigte E-Mail-Adresse übermittelt. Wir senden einen Code an die, die Sie eingeben.|{provider} não compartilhou um e-mail verificado. Enviaremos um código para o que você digitar.
+You're invited. Use {email} to join.|Vous êtes invité. Utilisez {email} pour nous rejoindre.|Tienes una invitación. Usa {email} para unirte.|Sie sind eingeladen. Treten Sie mit {email} bei.|Você recebeu um convite. Use {email} para participar.
+That invitation has expired or was already used. Ask for a new one.|Cette invitation a expiré ou a déjà été utilisée. Demandez-en une nouvelle.|Esa invitación caducó o ya se usó. Pide una nueva.|Diese Einladung ist abgelaufen oder wurde schon verwendet. Bitten Sie um eine neue.|Esse convite expirou ou já foi usado. Peça um novo.
+It took too long or was already used. Try connecting it again.|Cela a pris trop de temps ou a déjà servi. Réessayez de l'associer.|Tardó demasiado o ya se usó. Intenta conectarla de nuevo.|Es hat zu lange gedauert oder wurde schon verwendet. Verbinden Sie es noch einmal.|Demorou demais ou já foi usado. Tente conectar de novo.
+Google didn't confirm the sign-in. Try again.|Google n'a pas confirmé la connexion. Réessayez.|Google no confirmó el inicio de sesión. Inténtalo de nuevo.|Google hat die Anmeldung nicht bestätigt. Versuchen Sie es noch einmal.|O Google não confirmou o login. Tente de novo.

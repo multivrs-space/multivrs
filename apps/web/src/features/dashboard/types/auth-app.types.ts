@@ -9,7 +9,7 @@ export interface DashboardAuthApp {
   id: string;
   name: string;
   slug: string;
-  /** Where its sign-in pages live, e.g. https://acme.auth.multivrs.space. */
+  /** Its address, e.g. https://acme.auth.multivrs.app. */
   issuer: string;
   users: number;
   /** Null for apps made before environments, or once it's deleted. */
@@ -61,6 +61,8 @@ export interface AuthAppSettings {
   email_link_same_browser: boolean;
   two_factor: "off" | "optional" | "required";
   allowed_redirect_urls: string[];
+  /** The app's own pages, where links in emails lead. */
+  pages?: { sign_in_url: string | null; sign_up_url: string | null };
   restrictions: {
     /** Anyone; only invited or listed people; or those plus a waitlist. */
     mode: "public" | "restricted" | "waitlist";

@@ -23,6 +23,7 @@ import type {
 import type { AuthAppSettingsPatch } from "@/lib/schemas/auth-app.schemas";
 import { DEFAULT_BRAND } from "./AuthBranding";
 import { MethodGroup, MethodRow } from "./AuthMethodParts";
+import { hasPages } from "./AuthPages";
 import {
   AuthProviderDialog,
   providerIsOn,
@@ -140,9 +141,11 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
           <MethodRow
             control={control("email_link", "Email link")}
             description={
-              methods.email_code
-                ? "A button in the same email, for one press instead of six digits."
-                : "A button in the email that signs them in. It works once, for 10 minutes."
+              !hasPages(app)
+                ? "A button in the email that signs them in. Add your sign-in page in Keys and URLs first, so it has somewhere to open."
+                : methods.email_code
+                  ? "A button in the same email, for one press instead of six digits."
+                  : "A button in the email that signs them in. It works once, for 10 minutes."
             }
             title="Sign in with a link"
           />
@@ -376,18 +379,13 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
         />
       </div>
       <AuthSignInPreview
+        development={app.environment === "development"}
         badge={!app.settings.branding.hide_badge}
-        address={app.issuer.replace(/^https?:\/\//, "")}
         color={branding.primary_color ?? DEFAULT_BRAND}
-        headline={branding.headline ?? ""}
-        homeLink={!!branding.home_url}
-        imageUrl={branding.image_url ?? ""}
-        layout={branding.layout ?? "centered"}
         logoUrl={branding.logo_url ?? ""}
         methods={methods}
         providers={app.providers}
         name={branding.display_name ?? app.name}
-        tagline={branding.tagline ?? ""}
       />
       {picking ? (
         <AuthProviderPicker

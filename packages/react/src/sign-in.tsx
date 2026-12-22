@@ -61,10 +61,14 @@ type Mode = "sign-in" | "sign-up";
 
 type Screen =
   | { at: "start"; byCode?: boolean }
-  | { at: "code"; email: string; verifies: boolean }
+  /** `held` is the provider sign-in waiting for this address, if one is. */
+  | { at: "code"; email: string; verifies: boolean; held?: string }
+  | { at: "address"; step: string; provider: string; email: string }
+  | { at: "link"; token: string; email: string }
   | { at: "terms"; step: string }
   | { at: "second"; step: string; backup: boolean }
-  | { at: "set-up" }
+  | { at: "set-up"; step: string; secret: string; qrSvg: string }
+  | { at: "codes"; codes: string[]; onward: Screen | null }
   | { at: "forgot" }
   | { at: "reset"; email: string }
   | { at: "waiting" };
@@ -101,6 +105,7 @@ function Form({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [inviteOver, setInviteOver] = useState(false);
   const left = useRef(false);
   // The server can't see the address, so this follows once in the browser.
   const [otherHref, setOtherHref] = useState(otherUrl);
@@ -108,12 +113,32 @@ function Form({
     if (otherUrl) setOtherHref(withHeading(otherUrl, window.location.search));
   }, [otherUrl]);
 
+  // A link from an email, taken out of the address bar as it's read.
+  const link = useRef<string | null>(null);
+  // Signed in, with something still to show them here.
+  const staying = useRef(false);
+  const follow = useRef<(result: FlowResult) => Promise<void>>(async () => undefined);
+  const open = useRef<(token: string) => void>(() => undefined);
+
   const load = useCallback(() => {
     setUnavailable(false);
-    source.form.options().then(
+    const url = new URL(window.location.href);
+    const invite = url.searchParams.get("invite") ?? undefined;
+    if (url.searchParams.has("link")) {
+      link.current = url.searchParams.get("link");
+      url.searchParams.delete("link");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    source.form.options(invite).then(
       (found) => {
         setOptions(found);
         if (found.notice) setError(found.notice);
+        if (found.invitedEmail) {
+          setMode("sign-up");
+          setEmail(found.invitedEmail);
+        } else if (invite) setInviteOver(true);
+        if (link.current) open.current(link.current);
+        else if (found.next) void follow.current(found.next);
       },
       () => setUnavailable(true),
     );
@@ -136,7 +161,7 @@ function Form({
   // page they'd land on, or it would load over and over.
   useEffect(() => {
     // A guest is here for an account, and some people for one more.
-    if (!isLoaded || !isSignedIn || isGuest) return;
+    if (!isLoaded || !isSignedIn || isGuest || staying.current || link.current) return;
     const query = new URLSearchParams(window.location.search);
     if (query.has("add_account") || query.has("fresh")) return;
     const to = new URL(landing(redirectTo, window.location.search), window.location.href);
@@ -170,17 +195,73 @@ function Form({
     }
   }
 
+  /** Where a step leaves them. Null when they're in. */
+  async function after(result: FlowResult, then: () => Screen): Promise<Screen | null> {
+    const step = result.step ?? "";
+    switch (result.status) {
+      case "signed_in":
+        return null;
+      case "second_factor":
+        return { at: "second", step, backup: false };
+      case "accept_terms":
+        return { at: "terms", step };
+      case "set_up_second_factor": {
+        const found = await source.form.step("second-factor/start", { step });
+        return { at: "set-up", step, secret: found.secret ?? "", qrSvg: found.qrSvg ?? "" };
+      }
+      case "needs_email":
+        return {
+          at: "address",
+          step,
+          provider: result.provider ?? "",
+          email: result.email ?? "",
+        };
+      case "waiting":
+        return { at: "waiting" };
+      default:
+        if (result.email) setEmail(result.email);
+        return then();
+    }
+  }
+
   const send = (step: FlowStep, body: Record<string, unknown>, then: (r: FlowResult) => Screen) =>
     run(step, async () => {
-      const result = await source.form.step(step, body);
-      if (result.status === "signed_in") return leave();
-      if (result.status === "second_factor")
-        return go({ at: "second", step: result.step ?? "", backup: false });
-      if (result.status === "accept_terms") return go({ at: "terms", step: result.step ?? "" });
-      if (result.status === "set_up_second_factor") return go({ at: "set-up" });
-      if (result.status === "waiting") return go({ at: "waiting" });
-      if (result.email) setEmail(result.email);
-      go(then(result));
+      // They have backup codes to save before they go anywhere.
+      if (step === "second-factor/confirm") staying.current = true;
+      try {
+        const heading = landing(redirectTo, window.location.search);
+        const result = await source.form.step(step, body, heading);
+        const next = await after(result, () => then(result));
+        const codes = result.backupCodes;
+        if (codes?.length) return go({ at: "codes", codes, onward: next });
+        staying.current = false;
+        if (next) go(next);
+        else leave();
+      } catch (problem) {
+        staying.current = false;
+        throw problem;
+      }
+    });
+
+  follow.current = (result) =>
+    run("next", async () => {
+      const next = await after(result, () => ({ at: "start" }));
+      if (next) go(next);
+    });
+  open.current = (token) =>
+    void run("link", async () => {
+      try {
+        const found = await source.form.step("link", { token });
+        if (!found.atOnce) return go({ at: "link", token, email: found.email ?? "" });
+        const result = await source.form.step("link/open", { token });
+        const next = await after(result, () => ({ at: "start" }));
+        link.current = null;
+        if (next) go(next);
+        else leave();
+      } catch (problem) {
+        link.current = null;
+        throw problem;
+      }
     });
 
   const ready = options;
@@ -277,8 +358,74 @@ function Form({
     </button>
   );
 
+  if (screen.at === "link") {
+    const { token } = screen;
+    return shell(
+      heading,
+      withParts(t("Continue as {email}?"), { email: <strong>{screen.email}</strong> }),
+      <Fields
+        busy={busy === "link/open"}
+        key="link"
+        label={t("Continue")}
+        links={
+          <button
+            className="mv-form-link"
+            onClick={() => {
+              link.current = null;
+              go({ at: "start" });
+            }}
+            type="button"
+          >
+            {t("Back to sign in")}
+          </button>
+        }
+        onSend={() => {
+          link.current = null;
+          return send("link/open", { token }, () => ({ at: "start" }));
+        }}
+      >
+        {null}
+      </Fields>,
+    );
+  }
+
+  if (screen.at === "address") {
+    const { step, provider } = screen;
+    return shell(
+      t("Your email"),
+      t("{provider} didn't share a verified email. We'll send a code to the one you enter.", {
+        provider,
+      }),
+      <Fields
+        busy={busy === "provider/email"}
+        key="address"
+        label={t("Send code")}
+        links={back}
+        onSend={(form) =>
+          send("provider/email", { step, email: form.email }, (r) => ({
+            at: "code",
+            email: r.email ?? String(form.email),
+            verifies: false,
+            held: step,
+          }))
+        }
+      >
+        <Field
+          autoComplete="email"
+          autoFocus
+          defaultValue={screen.email}
+          label={t("Email")}
+          name="email"
+          required
+          type="email"
+        />
+      </Fields>,
+    );
+  }
+
   if (screen.at === "code") {
-    const again = screen.verifies ? "email/resend" : "code";
+    const { held } = screen;
+    const again = held ? "provider/email" : screen.verifies ? "email/resend" : "code";
     return shell(
       t("Check your email"),
       withParts(t("Enter the 6-digit code we sent to {email}."), {
@@ -292,7 +439,8 @@ function Form({
               disabled={busy !== null}
               onClick={() =>
                 run(again, async () => {
-                  await source.form.step(again, { email: screen.email });
+                  const heading = landing(redirectTo, window.location.search);
+                  await source.form.step(again, { email: screen.email, step: held }, heading);
                   setNote(t("If a code was due, a new one is on its way."));
                 })
               }
@@ -303,13 +451,13 @@ function Form({
             {back}
           </>
         }
-        busy={busy === "code/verify" || busy === "email/verify"}
+        busy={busy === "code/verify" || busy === "email/verify" || busy === "provider/verify"}
         key={`code ${screen.email}`}
         label={t("Continue")}
         onSend={(form) =>
           send(
-            screen.verifies ? "email/verify" : "code/verify",
-            { email: screen.email, code: form.code },
+            held ? "provider/verify" : screen.verifies ? "email/verify" : "code/verify",
+            { email: screen.email, code: form.code, step: held },
             () => screen,
           )
         }
@@ -371,22 +519,42 @@ function Form({
   }
 
   if (screen.at === "set-up") {
+    const { step } = screen;
     return shell(
       t("Set up two-factor"),
-      t(
-        "{app} asks everyone for a second step when they sign in. You'll sign in once more to set yours up.",
-        { app: ready.name },
-      ),
-      <button
-        className="mv-form-main"
-        disabled={busy !== null}
-        onClick={() =>
-          run("hosted", () => source.form.hosted(landing(redirectTo, window.location.search)))
-        }
-        type="button"
+      t("Scan this with your authenticator app, then enter the code it shows."),
+      <Fields
+        busy={busy === "second-factor/confirm"}
+        key="set-up"
+        label={t("Turn on")}
+        links={back}
+        onSend={(form) => send("second-factor/confirm", { step, code: form.code }, () => screen)}
       >
-        {t("Set it up")}
-      </button>,
+        <Scan qrSvg={screen.qrSvg} secret={screen.secret} />
+        <Code />
+      </Fields>,
+    );
+  }
+
+  if (screen.at === "codes") {
+    const { codes, onward } = screen;
+    return shell(
+      t("Save your backup codes"),
+      t("Save these backup codes somewhere safe. Each signs you in once, without your phone."),
+      <>
+        <BackupCodes codes={codes} />
+        <button
+          className="mv-form-main"
+          onClick={() => {
+            staying.current = false;
+            if (onward) go(onward);
+            else leave();
+          }}
+          type="button"
+        >
+          {t("I've saved them")}
+        </button>
+      </>,
     );
   }
 
@@ -481,7 +649,7 @@ function Form({
     </p>
   );
 
-  if (signingUp && ready.waitlist) {
+  if (signingUp && ready.waitlist && !ready.invitedEmail) {
     return shell(
       title ?? t("Join the {app} waitlist", { app: ready.name }),
       t("Leave your email and we'll let you know when you can sign up."),
@@ -511,8 +679,17 @@ function Form({
   const typed = ready.password || ready.emailCode;
   return shell(
     heading,
-    null,
+    signingUp && ready.invitedEmail
+      ? withParts(t("You're invited. Use {email} to join."), {
+          email: <strong>{ready.invitedEmail}</strong>,
+        })
+      : null,
     <>
+      {inviteOver && (
+        <p className="mv-form-note" role="status">
+          {t("That invitation has expired or was already used. Ask for a new one.")}
+        </p>
+      )}
       {ready.providerButtons.length > 0 && (
         <div className="mv-form-providers">
           {ready.providerButtons.map((provider) => (
@@ -744,6 +921,33 @@ export function Password({
       required
       type="password"
     />
+  );
+}
+
+/** The key for an authenticator app, to scan or to type. */
+export function Scan({ qrSvg, secret }: { qrSvg: string; secret: string }) {
+  const t = useWords();
+  return (
+    <>
+      <img
+        alt={t("QR code for your authenticator app")}
+        className="mv-form-qr"
+        src={`data:image/svg+xml,${encodeURIComponent(qrSvg)}`}
+      />
+      <p className="mv-form-hint">
+        {t("Can't scan it? Enter this key instead:")} <code>{secret}</code>
+      </p>
+    </>
+  );
+}
+
+export function BackupCodes({ codes }: { codes: string[] }) {
+  return (
+    <ul className="mv-form-codes">
+      {codes.map((code) => (
+        <li key={code}>{code}</li>
+      ))}
+    </ul>
   );
 }
 

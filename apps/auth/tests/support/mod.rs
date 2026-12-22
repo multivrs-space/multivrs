@@ -63,6 +63,7 @@ impl Harness {
             database_url,
             listen: addr,
             base_domain: "auth.localhost".into(),
+            old_base_domains: vec!["old-auth.localhost".into()],
             public_scheme: "http".into(),
             public_port: Some(addr.port()),
             proxy_secret: PROXY_SECRET.into(),
@@ -160,6 +161,7 @@ impl Harness {
             .redirect(Policy::none())
             .resolve(&format!("{}.auth.localhost", app.slug), self.addr)
             .resolve("auth.localhost", self.addr)
+            .resolve(&format!("{}.old-auth.localhost", app.slug), self.addr)
             .resolve(
                 url::Url::parse(&app.origin).unwrap().host_str().unwrap(),
                 self.addr,

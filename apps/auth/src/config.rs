@@ -8,8 +8,11 @@ use base64::Engine;
 pub struct Config {
     pub database_url: String,
     pub listen: SocketAddr,
-    /// Apps live at `<slug>.<base_domain>`, e.g. `acme.auth.multivrs.space`.
+    /// Apps live at `<slug>.<base_domain>`, e.g. `acme.auth.multivrs.app`.
     pub base_domain: String,
+    /// Where they lived before. Apps set up with one of these keep working
+    /// there, tokens and all.
+    pub old_base_domains: Vec<String>,
     /// `https` in production; `http` for local development.
     pub public_scheme: String,
     /// Port shown in public URLs when it is not the scheme's default.
@@ -124,6 +127,12 @@ impl Config {
             shared_origin: var("AUTH_SHARED_ORIGIN")
                 .unwrap_or_else(|| format!("{public_scheme}://{base_domain}")),
             base_domain,
+            old_base_domains: var("AUTH_OLD_BASE_DOMAINS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|name| name.trim().to_ascii_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect(),
             public_scheme,
             public_port: var("AUTH_PUBLIC_PORT").and_then(|port| port.parse().ok()),
             proxy_secret: proxy_secret(&admin_token),
@@ -147,7 +156,7 @@ impl Config {
         })
     }
 
-    /// The public origin of one app, e.g. `https://acme.auth.multivrs.space`.
+    /// The public origin of one app, e.g. `https://acme.auth.multivrs.app`.
     pub fn app_origin(&self, slug: &str) -> String {
         self.origin_at(&format!("{slug}.{}", self.base_domain))
     }
@@ -160,15 +169,26 @@ impl Config {
         }
     }
 
-    /// The app slug from a Host header, or None when the host is not ours.
-    pub fn slug_from_host(&self, host: &str) -> Option<String> {
+    /// The app slug from a Host header and which of our domains it came to,
+    /// or None when the host is not ours.
+    pub fn slug_from_host(&self, host: &str) -> Option<(String, String)> {
         let host = host.split(':').next()?.to_ascii_lowercase();
-        let slug = host.strip_suffix(&format!(".{}", self.base_domain))?;
+        let (slug, base) = self.base_domains().find_map(|base| {
+            let slug = host.strip_suffix(base)?.strip_suffix('.')?;
+            Some((slug, base))
+        })?;
         let valid = !slug.is_empty()
             && slug.len() <= 63
             && slug
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        valid.then(|| slug.to_string())
+        valid.then(|| (slug.to_string(), base.to_string()))
+    }
+
+    /// Ours, now and before.
+    pub fn base_domains(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(&self.base_domain)
+            .chain(&self.old_base_domains)
+            .map(String::as_str)
     }
 }

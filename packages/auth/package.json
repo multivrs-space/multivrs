@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/auth",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Multivrs Auth for your server: sign-in links, token checks, users, and Next.js helpers.",
   "type": "module",
   "license": "MIT",

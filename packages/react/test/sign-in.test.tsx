@@ -63,6 +63,26 @@ describe("SignIn", () => {
     expect(browser.gone).toEqual(["/api/auth/sign-in?provider=google&return_to=%2Fa&from=%2Fjoin"]);
   });
 
+  test("without a server, what's left after a provider waits for the form", async () => {
+    const browser = platform((url) =>
+      url.endsWith("/v1/flow/arrive")
+        ? Response.json({ status: "second_factor", step: "st_2" })
+        : Response.json({ name: "Acme", providers: [] }),
+    );
+    const options = { issuer: "https://a.example", clientId: "app_1", signInUrl: "/join" };
+    const session = new BrowserSession(options, browser);
+    await session.load();
+    await session.form.provider("google", "/a");
+    const away = new URL(browser.gone[0] ?? "");
+    expect(away.searchParams.get("in_app")).toBe("1");
+    browser.location.href = `https://app.example.com/?step=st_1&state=${away.searchParams.get("state")}`;
+    const back = new BrowserSession(options, browser);
+    await back.load();
+    expect(browser.gone[1]).toBe("/join?x=1");
+    expect((await back.form.options()).next).toEqual({ status: "second_factor", step: "st_2" });
+    expect((await back.form.options()).next).toBeNull();
+  });
+
   test("a refusal keeps its words", async () => {
     const refused = { error: { code: "refused", message: "That code is incorrect." } };
     const session = new ServerSession(

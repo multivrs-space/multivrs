@@ -9,9 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { AuthInviteResult } from "@/features/dashboard/types/auth-app.types";
+import type {
+  AuthAppDetail,
+  AuthInviteResult,
+} from "@/features/dashboard/types/auth-app.types";
 import { readableError } from "@/lib/api/request.client";
 import { cn } from "@/lib/utils";
+import { hasPages } from "./AuthPages";
 import { authRequest } from "./auth-api";
 
 const MOST = 50;
@@ -56,12 +60,12 @@ function parse(text: string): string[] {
 }
 
 export function InvitePeopleDialog({
-  appId,
+  app,
   open,
   onOpenChange,
   onSent,
 }: {
-  appId: string;
+  app: AuthAppDetail;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSent: () => void;
@@ -70,6 +74,8 @@ export function InvitePeopleDialog({
   const [busy, setBusy] = useState(false);
   const [skipped, setSkipped] = useState<AuthInviteResult["skipped"]>([]);
   const emails = parse(text);
+  // The link in the email opens there.
+  const ready = hasPages(app) || Boolean(app.settings.pages?.sign_up_url);
   const tooMany = emails.length > MOST;
 
   function change(next: boolean) {
@@ -83,9 +89,9 @@ export function InvitePeopleDialog({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!emails.length || tooMany || busy) return;
+    if (!emails.length || tooMany || busy || !ready) return;
     setBusy(true);
-    const result = await sendInvitations(appId, emails);
+    const result = await sendInvitations(app.id, emails);
     setBusy(false);
     if (!result) return;
     if (result.invited.length) onSent();
@@ -161,6 +167,12 @@ export function InvitePeopleDialog({
               </ul>
             </div>
           ) : null}
+          {ready ? null : (
+            <p className="text-[12.5px] text-amber-700 dark:text-amber-300">
+              Invitations open your app's sign-up page. Add its address under
+              Keys and URLs first.
+            </p>
+          )}
           <DialogFooter className="gap-2">
             <Button
               disabled={busy}
@@ -172,7 +184,7 @@ export function InvitePeopleDialog({
               {skipped.length ? "Close" : "Cancel"}
             </Button>
             <Button
-              disabled={!emails.length || tooMany || busy}
+              disabled={!emails.length || tooMany || busy || !ready}
               size="sm"
               type="submit"
               variant="hero"

@@ -2,19 +2,37 @@
 // posts to the app's own /api/auth/flow, which asks Auth with the secret key
 // and keeps the tokens in the app's own HttpOnly cookies.
 
-import type { Auth, FlowStep, Provider, Tokens } from "./client";
+import type { Auth, FlowResult, FlowStep, Provider, Tokens, Visitor } from "./client";
 import { AuthError } from "./errors";
 import { decodeJwt } from "./jwt";
-import { crossSite, NO_STORE } from "./shared";
+import { crossSite, NO_STORE, safePath } from "./shared";
 
 /** Why a provider such as Google didn't work, for the form to show once. */
 export const NOTICE = "mv_notice";
 
-const STEPS: Record<FlowStep, readonly string[]> = {
+/** When Auth itself couldn't be reached. */
+export const TRY_AGAIN = "Sign-in isn't working right now. Try again in a moment.";
+/** What's left of a sign-in that came back from a provider, for the form. */
+export const NEXT = "mv_next";
+/** This browser's mark, so a link in an email knows who asked for it. */
+export const BROWSER = "mv_browser";
+export const ONE_DAY = 60 * 60 * 24;
+
+/** Steps whose email can have a link in it. */
+const SENDS_LINKS: ReadonlySet<string> = new Set(["code", "sign-up", "email/resend"]);
+
+// Not `arrive`: that one is the callback's, which holds its proof.
+const STEPS: Record<Exclude<FlowStep, "arrive">, readonly string[]> = {
   password: ["identifier", "password", "proof"],
   code: ["email", "proof"],
   "code/verify": ["email", "code"],
   "second-factor": ["step", "code", "backup"],
+  "second-factor/start": ["step"],
+  "second-factor/confirm": ["step", "code"],
+  "provider/email": ["step", "email"],
+  "provider/verify": ["step", "email", "code"],
+  link: ["token"],
+  "link/open": ["token"],
   "sign-up": ["email", "password", "name", "username", "accepts_terms", "proof"],
   "email/verify": ["email", "code"],
   "email/resend": ["email"],
@@ -36,8 +54,7 @@ function refusal(error: unknown) {
   // runs the app needs to know which.
   // biome-ignore lint/suspicious/noConsole: the app's server log is where they will look.
   console.error("Multivrs Auth:", error instanceof Error ? error.message : error);
-  const message = "Sign-in isn't working right now. Try again in a moment.";
-  return answer({ error: { code: "unavailable", message } }, 503);
+  return answer({ error: { code: "unavailable", message: TRY_AGAIN } }, 503);
 }
 
 /**
@@ -55,8 +72,47 @@ export interface FlowReply {
   headers: Record<string, string>;
   /** Set when they're signed in: save them as cookies. */
   tokens?: Tokens;
-  /** The notice has been read: delete its cookie. */
+  /** The notice and what's next have been read: delete their cookies. */
   noticeRead?: boolean;
+  /** This browser's new mark: save it as a cookie. */
+  browser?: string;
+}
+
+/** What the browser's cookies said. */
+export interface FlowCookies {
+  notice?: string;
+  next?: string;
+  browser?: string;
+  /** Their refresh token, so a guest who signs up keeps what they have. */
+  session?: string;
+}
+
+function nextFrom(value: string | undefined): FlowResult | null {
+  try {
+    return JSON.parse(value ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** Finish a sign-in that came back from a provider, or say what's left of it. */
+export async function arrive(
+  auth: Auth,
+  params: URLSearchParams,
+  verifier: string,
+  visitor: Visitor,
+): Promise<(FlowResult & { tokens?: Tokens }) | null> {
+  const step = params.get("step");
+  if (step) return auth.flow("arrive", { step, code_verifier: verifier }, visitor);
+  return params.get("outcome") === "waiting" ? { status: "waiting" } : null;
+}
+
+/** The visitor behind a request, as Auth wants to hear about them. */
+export function visitorOf(request: Request): Visitor {
+  return {
+    ip: addressOf(request.headers),
+    userAgent: request.headers.get("user-agent") ?? undefined,
+  };
 }
 
 /** Answer the form. `origin` is the address in the browser's address bar. */
@@ -64,11 +120,9 @@ export async function handleFlow(
   auth: Auth,
   request: Request,
   origin: string,
-  notice: string | undefined,
+  cookies: FlowCookies,
   /** The body, where the framework has already read it. */
   read?: unknown,
-  /** Their refresh token, so a guest who signs up keeps what they have. */
-  session?: string,
 ): Promise<FlowReply> {
   const reply = (made: { body: string; status: number }, more: Partial<FlowReply> = {}) => ({
     ...made,
@@ -85,10 +139,14 @@ export async function handleFlow(
     const query = new URL(request.url).searchParams;
     try {
       if (query.has("challenge")) return reply(answer(await auth.challenge()));
-      const options = await auth.flowOptions(query.get("language") ?? undefined);
-      return reply(answer({ ...options, notice: notice ?? null }), {
-        // Asked only for the words, so the form still has its notice to show.
-        noticeRead: !!notice && !query.has("words"),
+      const options = await auth.flowOptions(
+        query.get("language") ?? undefined,
+        query.get("invite") ?? undefined,
+      );
+      const { notice, next } = cookies;
+      return reply(answer({ ...options, notice: notice ?? null, next: nextFrom(next) }), {
+        // Asked only for the words, so the form still has these to show.
+        noticeRead: (!!notice || !!next) && !query.has("words"),
       });
     } catch (error) {
       return reply(refusal(error));
@@ -97,7 +155,7 @@ export async function handleFlow(
 
   const asked = new URL(request.url).searchParams;
   const step = asked.get("step") ?? "";
-  const fields = Object.hasOwn(STEPS, step) ? STEPS[step as FlowStep] : undefined;
+  const fields = Object.hasOwn(STEPS, step) ? STEPS[step as keyof typeof STEPS] : undefined;
   // A plain form can't send JSON, so this also keeps other sites out.
   const json = request.headers.get("content-type")?.toLowerCase().startsWith("application/json");
   let sent: unknown = read;
@@ -113,17 +171,27 @@ export async function handleFlow(
   const body = Object.fromEntries(
     Object.entries(sent).filter(([name, value]) => fields.includes(name) && value !== undefined),
   );
+  const marked = SENDS_LINKS.has(step) && !cookies.browser;
+  const browser = marked ? crypto.randomUUID() : cookies.browser;
   try {
     const { tokens, ...result } = await auth.flow(step as FlowStep, body, {
-      ip: addressOf(request.headers),
-      userAgent: request.headers.get("user-agent") ?? undefined,
-      session,
+      ...visitorOf(request),
+      session: cookies.session,
+      browser,
+      returnTo: headerPath(asked.get("return_to")),
       language: asked.get("language") ?? undefined,
     });
-    return reply(answer(result), { tokens });
+    return reply(answer(result), { tokens, browser: marked ? browser : undefined });
   } catch (error) {
     return reply(refusal(error));
   }
+}
+
+/** A path as a header can carry it. */
+export function headerPath(path: string | null | undefined): string | undefined {
+  if (!path) return undefined;
+  const { pathname, search } = new URL(safePath(path), "https://site.invalid");
+  return `${pathname}${search}`;
 }
 
 // ------------------------------------------------------------ the app's own pages
@@ -171,12 +239,11 @@ export function providerOf(params: URLSearchParams): Provider | undefined {
 }
 
 /**
- * Whether to go to the page Multivrs hosts even though the app has its own:
- * setting up two-factor happens there, and so does finishing a sign-in whose
- * emailed link was opened on another device.
+ * Whether to go to Auth even though the app has its own page: to finish a
+ * sign-in that began there on another device.
  */
-export function wantsHosted(params: URLSearchParams): boolean {
-  return params.has("hosted") || params.has("again");
+export function startedAgain(params: URLSearchParams): boolean {
+  return params.has("again");
 }
 
 /** A guest about to leave for another page takes this along, to come back as themselves. */

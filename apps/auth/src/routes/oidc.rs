@@ -90,7 +90,8 @@ pub async fn browser_access(
             headers.insert(
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
                 HeaderValue::from_static(
-                    "authorization, content-type, x-multivrs-session, x-multivrs-proof",
+                    "authorization, content-type, x-multivrs-session, x-multivrs-proof, \
+                     x-multivrs-browser, x-multivrs-return-to",
                 ),
             );
             headers.insert(
@@ -161,6 +162,50 @@ const FROM_APP: &str = "from_app=1";
 
 pub(super) fn came_from_app(return_to: &str) -> bool {
     return_to.starts_with("/oauth/authorize?") && return_to.ends_with(FROM_APP)
+}
+
+/// A sign-in that finishes inside the app: back to it with whatever step is
+/// left, instead of a page of ours.
+pub(super) struct InApp {
+    redirect_uri: String,
+    state: String,
+    issuer: String,
+    /// Only who holds the other half may pick the sign-in up.
+    pub challenge: String,
+}
+
+/// Set when the form that sent them can finish by itself. Anyone can write a
+/// return address into a link, so everything in it is checked here again.
+pub(super) fn in_app(state: &State, app: &App, return_to: &str) -> Option<InApp> {
+    if !came_from_app(return_to) {
+        return None;
+    }
+    let (_, query) = return_to.split_once('?')?;
+    let find = |name: &str| {
+        url::form_urlencoded::parse(query.as_bytes())
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let redirect_uri = find("redirect_uri")?;
+    let ours = find("in_app").as_deref() == Some("1")
+        && find("client_id").as_deref() == Some(app.id.as_str())
+        && find("code_challenge_method").as_deref() == Some("S256")
+        && apps::redirect_allowed(app, &redirect_uri);
+    ours.then_some(InApp {
+        redirect_uri,
+        state: find("state").unwrap_or_default(),
+        issuer: app.origin(&state.config),
+        challenge: find("code_challenge").filter(|challenge| !challenge.is_empty())?,
+    })
+}
+
+impl InApp {
+    pub(super) fn back(&self, name: &str, value: &str) -> Response {
+        redirect_with(
+            &self.redirect_uri,
+            &[(name, value), ("state", &self.state), ("iss", &self.issuer)],
+        )
+    }
 }
 
 fn redirect_with(redirect_uri: &str, pairs: &[(&str, &str)]) -> Response {

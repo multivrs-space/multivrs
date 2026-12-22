@@ -9,7 +9,7 @@
 //   </MultivrsProvider>
 //
 //   // A browser-only app (Vite and the like):
-//   <MultivrsProvider issuer="https://acme.auth.multivrs.space" clientId="app_…">
+//   <MultivrsProvider issuer="https://acme.auth.multivrs.app" clientId="app_…">
 //
 //   const { isSignedIn, userId, getToken } = useAuth();
 //   const { user } = useUser();

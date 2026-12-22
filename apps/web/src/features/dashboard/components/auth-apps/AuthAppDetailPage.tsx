@@ -1,5 +1,3 @@
-import { ExternalLink } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button-variants";
 import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
 import { PageBody } from "@/features/dashboard/components/PageBody";
 import type { AuthView } from "@/features/dashboard/constants/auth-navigation";
@@ -58,20 +56,7 @@ export function AuthAppDetailPage({
     // Each environment starts fresh: nothing typed on one stays on the other.
     <PageBody key={app.id}>
       <DashboardPageHeader
-        actions={
-          <>
-            <AuthEnvironmentSwitch app={app} appsHref={backHref} />
-            <a
-              className={buttonVariants({ size: "sm", variant: "raised" })}
-              href={`${app.issuer}/sign-in`}
-              rel="noopener"
-              target="_blank"
-            >
-              Open test page
-              <ExternalLink aria-hidden="true" className="size-3.5" />
-            </a>
-          </>
-        }
+        actions={<AuthEnvironmentSwitch app={app} appsHref={backHref} />}
         description={DESCRIPTIONS[view]}
         eyebrow={`${app.project?.name ?? "No project"} · Auth`}
         title={app.name}

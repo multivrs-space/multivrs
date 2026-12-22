@@ -8,7 +8,8 @@
 #   scripts/auth-aws.sh apply     everything else
 #   scripts/auth-aws.sh secrets   email login, shared keys, dashboard token
 #   scripts/auth-aws.sh edge      let apps' own sign-in domains reach Auth
-#   scripts/auth-aws.sh dns       the DNS records to add in Vercel
+#   scripts/auth-aws.sh dns       the DNS records to add
+#   scripts/auth-aws.sh move      give apps their address on multivrs.app
 #
 # Nothing secret is printed.
 set -euo pipefail
@@ -19,6 +20,8 @@ VARS="$ENV_DIR/production.tfvars"
 WEB_PROD="$ROOT/apps/web/.env.production"
 REGION=us-east-1
 DOMAIN=multivrs.space
+APP_DOMAIN=auth.multivrs.app
+APP_CERT="module.service.aws_acm_certificate.more[\"$APP_DOMAIN\"]"
 
 # The AWS sign-in saved on this Mac (aws configure --profile multivrs-databases),
 # unless another one is already set.
@@ -61,6 +64,15 @@ relative() {
   echo "${name%".$DOMAIN"}"
 }
 
+# ISSUED, PENDING_VALIDATION, FAILED... or nothing when it isn't made yet.
+cert_status() {
+  local arn
+  arn=$(tf state show -no-color "$1" 2>/dev/null | sed -nE 's/^ *arn *= *"(.*)"/\1/p' | head -n 1)
+  [ -z "$arn" ] && return 0
+  aws acm describe-certificate --region "$REGION" --certificate-arn "$arn" \
+    --query Certificate.Status --output text
+}
+
 case "${1:-}" in
 init)
   tf init -input=false -backend-config="bucket=$(state_bucket)"
@@ -100,11 +112,8 @@ apply)
   # A certificate AWS refused (say, before the CAA record let Amazon issue
   # for the domain) can't be retried, only made again.
   replace=()
-  for cert in module.service.aws_acm_certificate.this module.data_api.aws_acm_certificate.this; do
-    arn=$(tf state show -no-color "$cert" 2>/dev/null | sed -nE 's/^ *arn *= *"(.*)"/\1/p' | head -n 1)
-    [ -z "$arn" ] && continue
-    status=$(aws acm describe-certificate --region "$REGION" --certificate-arn "$arn" \
-      --query Certificate.Status --output text)
+  for cert in module.service.aws_acm_certificate.this module.data_api.aws_acm_certificate.this "$APP_CERT"; do
+    status=$(cert_status "$cert")
     if [ "$status" = "FAILED" ]; then
       echo "Making the refused certificate again: $cert"
       replace+=("-replace=$cert")
@@ -238,6 +247,46 @@ for name, target in json.load(sys.stdin).items():
     echo
     echo "(auth, *.auth and data appear here after scripts/auth-aws.sh apply.)"
   fi
+  app_records=$(tf output -json app_dns_records 2>/dev/null || true)
+  if [ -n "$app_records" ] && [ "$app_records" != "null" ]; then
+    echo
+    echo "Add these in Cloudflare > multivrs.app > DNS, with the proxy off (grey cloud):"
+    echo
+    echo "$app_records" | python3 -c '
+import json, sys
+found = json.load(sys.stdin)
+short = lambda name: name.rstrip(".").removesuffix(".multivrs.app")
+rows = [("CAA", "@", "0 issue \"amazon.com\""), ("CAA", "@", "0 issuewild \"amazon.com\"")]
+rows.append(("CNAME", short(found["certificate"]["name"]), found["certificate"]["value"].rstrip(".")))
+rows += [("CNAME", short(name), to) for name, to in found["addresses"].items()]
+for kind, name, value in rows:
+    print(f"  {kind:<6} {name:<42}  {value}")'
+    echo
+    echo "Then: scripts/auth-aws.sh move"
+  fi
+  ;;
+
+move)
+  # Apps get https://<app>.auth.multivrs.app. Their old address keeps working.
+  status=$(cert_status "$APP_CERT")
+  if [ "$status" != "ISSUED" ]; then
+    echo "The certificate for $APP_DOMAIN isn't ready (${status:-not made yet})."
+    echo "Run scripts/auth-aws.sh apply, add the records from scripts/auth-aws.sh dns, and try again in a few minutes."
+    exit 1
+  fi
+  balancer=$(tf output -json app_dns_records |
+    python3 -c 'import json,sys; print(next(iter(json.load(sys.stdin)["addresses"].values())).lower())')
+  for name in "$APP_DOMAIN" "check.$APP_DOMAIN"; do
+    if [ "$(dig +short CNAME "$name" | tr 'A-Z' 'a-z' | sed 's/\.$//')" != "$balancer" ]; then
+      echo "$name doesn't lead to Auth yet. Add its record with the proxy off, and try again in a few minutes."
+      exit 1
+    fi
+  done
+  set_var app_domain_ready true
+  tf apply -var-file="$VARS"
+  echo
+  echo "New apps now live at https://<app>.$APP_DOMAIN, and the dashboard shows that address for every app."
+  echo "Apps set up with the old one keep working as they are."
   ;;
 
 *)

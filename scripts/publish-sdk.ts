@@ -89,7 +89,7 @@ Create an Auth app in the Multivrs dashboard; its Connect page has the setup for
 \`\`\`tsx
 import { MultivrsProvider, SignedIn, SignedOut, SignInButton, useUser } from "@multivrs/react";
 
-<MultivrsProvider issuer="https://acme.auth.multivrs.space" clientId="app_…">
+<MultivrsProvider issuer="https://acme.auth.multivrs.app" clientId="app_…">
   <SignedOut><SignInButton /></SignedOut>
   <SignedIn><Dashboard /></SignedIn>
 </MultivrsProvider>

@@ -108,7 +108,11 @@ pub async fn send(state: &State, app: &App, address: &str) -> anyhow::Result<boo
         app.display_name(),
         asked,
         email::Link {
-            url: format!("{}/sign-up?invite={token}", app.origin(&state.config)),
+            url: app
+                .settings
+                .pages
+                .sign_up(&[("invite", &token)])
+                .unwrap_or_else(|| format!("{}/sign-up?invite={token}", app.origin(&state.config))),
             color: app.brand_color().into(),
             ink: app.brand_ink().into(),
         },

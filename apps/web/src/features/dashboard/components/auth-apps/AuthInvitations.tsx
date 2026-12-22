@@ -322,7 +322,7 @@ export function AuthInvitations({
         </DashCard>
       )}
       <InvitePeopleDialog
-        appId={app.id}
+        app={app}
         onOpenChange={setInviting}
         onSent={() => {
           show("invited");

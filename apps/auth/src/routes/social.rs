@@ -16,13 +16,14 @@ use super::hosted::{
     csrf, csrf_failed, csrf_ok, current_session, finish_sign_in, safe_return, server_error,
     with_jar,
 };
+use super::oidc::{InApp, in_app};
 use crate::apps::App;
 use crate::html::{self, q};
 use crate::providers::{self, Profile, Provider};
-use crate::steps::{self, Context, Entered, Stage};
+use crate::steps::{self, Context, Entered, Held, Stage};
 use crate::users::{self, normalize_email};
 use crate::views::{self, CodeFor, Ctx};
-use crate::{Client, HostApp, State, audit, crypto};
+use crate::{Client, HostApp, State, audit, crypto, words};
 
 /// Ties a sign-in to the browser that started it.
 const OAUTH_COOKIE: &str = "__mv_oauth";
@@ -84,7 +85,16 @@ async fn start(
     } else {
         None
     };
-    leave(&state, &app, jar, &provider, &return_to, link_user_id).await
+    leave(
+        &state,
+        &app,
+        jar,
+        &provider,
+        &return_to,
+        link_user_id,
+        false,
+    )
+    .await
 }
 
 /// Off to the provider, to come back to `return_to`.
@@ -95,6 +105,8 @@ async fn leave(
     provider: &Provider,
     return_to: &str,
     link_user_id: Option<String>,
+    // Connecting it from the app, which has the last word.
+    in_app: bool,
 ) -> Response {
     let connection = match providers::connection(state, app, provider).await {
         Ok(Some(connection)) => connection,
@@ -120,8 +132,8 @@ async fn leave(
         Err(error) => return server_error(error),
     };
     let saved = sqlx::query(
-        "INSERT INTO oauth_states (state_hash, app_id, provider, code_verifier, return_to, link_user_id, origin, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + interval '10 minutes')",
+        "INSERT INTO oauth_states (state_hash, app_id, provider, code_verifier, return_to, link_user_id, origin, in_app, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + interval '10 minutes')",
     )
     .bind(crypto::sha256(state_param.as_bytes()))
     .bind(&app.id)
@@ -130,6 +142,7 @@ async fn leave(
     .bind(return_to)
     .bind(link_user_id)
     .bind(app.origin(&state.config))
+    .bind(in_app)
     .execute(&state.db)
     .await;
     if let Err(error) = saved {
@@ -253,13 +266,21 @@ struct ConnectParams {
 
 /// Someone in the app asked to connect a provider. This page says whose
 /// account it's for: a link from a stranger mustn't connect your Google
-/// account to theirs without a word.
+/// account to theirs without a word. An app that finishes this itself needs no
+/// page: it only connects the account to whoever is signed in there.
 async fn connect_page(
     AxState(state): AxState<State>,
     HostApp(app): HostApp,
     jar: CookieJar,
     Query(params): Query<ConnectParams>,
 ) -> Response {
+    match steps::held(&state, &app, Stage::Connect, &params.token).await {
+        Ok(Some(held)) if held.second.as_deref() == Some(IN_APP) => {
+            return go_connect(&state, &app, jar, &params.token).await;
+        }
+        Ok(_) => {}
+        Err(error) => return server_error(error.into()),
+    }
     let found = async {
         let Some(held) = steps::held(&state, &app, Stage::Connect, &params.token).await? else {
             return Ok(None);
@@ -307,16 +328,24 @@ async fn connect(
     if !csrf_ok(&jar, &form.csrf) {
         return csrf_failed();
     }
-    let held = match steps::spend(&state, &app, Stage::Connect, &form.token).await {
+    go_connect(&state, &app, jar, &form.token).await
+}
+
+/// Marks a connection the app finishes itself.
+pub(super) const IN_APP: &str = "in_app";
+
+async fn go_connect(state: &State, app: &App, jar: CookieJar, token: &str) -> Response {
+    let held = match steps::spend(state, app, Stage::Connect, token).await {
         Ok(Some(held)) => held,
         Ok(None) => return connect_expired(),
         Err(error) => return server_error(error.into()),
     };
-    let Some(provider) = Provider::usable(&app, &held.method) else {
+    let Some(provider) = Provider::usable(app, &held.method) else {
         return connect_expired();
     };
+    let in_app = held.second.as_deref() == Some(IN_APP);
     let user_id = Some(held.user_id);
-    leave(&state, &app, jar, &provider, &held.return_to, user_id).await
+    leave(state, app, jar, &provider, &held.return_to, user_id, in_app).await
 }
 
 /// Back to where a sign-in began, saying why it didn't work.
@@ -361,9 +390,9 @@ async fn callback(
             .max_age(time::Duration::ZERO)
             .build(),
     );
-    let saved: Option<(String, String, Option<String>, Option<String>)> = match sqlx::query_as(
+    let saved: Option<(String, String, Option<String>, Option<String>, bool)> = match sqlx::query_as(
         "DELETE FROM oauth_states WHERE state_hash = $1 AND app_id = $2 AND provider = $3 AND expires_at > now() \
-         RETURNING code_verifier, return_to, link_user_id, name",
+         RETURNING code_verifier, return_to, link_user_id, name, in_app",
     )
     .bind(crypto::sha256(state_param.as_bytes()))
     .bind(&app.id)
@@ -374,7 +403,7 @@ async fn callback(
         Ok(saved) => saved,
         Err(error) => return server_error(error.into()),
     };
-    let Some((verifier, return_to, link_user_id, name)) = saved else {
+    let Some((verifier, return_to, link_user_id, name, connects)) = saved else {
         return fail("Sign-in took too long or was already used. Try again.");
     };
     let fail = |message: &str| failed(&return_to, message);
@@ -401,6 +430,21 @@ async fn callback(
             }
         };
     profile.name = profile.name.or(name);
+    if let Some(user_id) = link_user_id.as_deref().filter(|_| connects) {
+        let who = Some(user_id);
+        let kept = keep(
+            &state, &app, "connect", &provider, &profile, &return_to, who,
+        )
+        .await;
+        return match (kept, page_in_app(&return_to)) {
+            (Ok(token), Some(mut url)) => {
+                url.query_pairs_mut().append_pair("connect_token", &token);
+                Redirect::to(url.as_str()).into_response()
+            }
+            (Ok(_), None) => connect_expired(),
+            (Err(error), _) => server_error(error.into()),
+        };
+    }
     if let Some(user_id) = link_user_id {
         return link(
             &state, &app, &client, &provider, &profile, &user_id, &return_to,
@@ -418,6 +462,70 @@ async fn callback(
     }
 }
 
+/// Keep who a provider said this is until what `stage` waits for is done, and
+/// return the token that picks it up again.
+pub(super) async fn keep(
+    state: &State,
+    app: &App,
+    stage: &str,
+    provider: &Provider,
+    profile: &Profile,
+    return_to: &str,
+    user_id: Option<&str>,
+) -> sqlx::Result<String> {
+    let token = crypto::random_token(32);
+    sqlx::query(
+        "INSERT INTO pending_profiles (token_hash, app_id, provider, subject, email, name, image_url, return_to, stage, user_id, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + interval '30 minutes')",
+    )
+    .bind(crypto::sha256(token.as_bytes()))
+    .bind(&app.id)
+    .bind(provider.id())
+    .bind(&profile.subject)
+    .bind(&profile.email)
+    .bind(&profile.name)
+    .bind(&profile.image_url)
+    .bind(return_to)
+    .bind(stage)
+    .bind(user_id)
+    .execute(&state.db)
+    .await?;
+    Ok(token)
+}
+
+/// The same, back in the app: it asks for what's left with this token.
+async fn arrive_in_app(
+    state: &State,
+    app: &App,
+    provider: &Provider,
+    entered: Entered,
+    home: &InApp,
+) -> Response {
+    let token = match entered {
+        Entered::In(user) => {
+            let held = Held {
+                user_id: user.id,
+                method: provider.id().into(),
+                return_to: home.challenge.clone(),
+                second: None,
+            };
+            steps::hold(state, app, Stage::Arrived, &held, 5).await
+        }
+        Entered::NeedsEmail(profile) => {
+            let proof = &home.challenge;
+            keep(state, app, "arrived", provider, &profile, proof, None).await
+        }
+        Entered::Waiting => return home.back("outcome", "waiting"),
+        Entered::Refused(reason) => {
+            return home.back("error_description", &words::current().say(reason));
+        }
+    };
+    match token {
+        Ok(token) => home.back("step", &token),
+        Err(error) => server_error(error.into()),
+    }
+}
+
 /// Send someone on, now we know who the provider says they are.
 async fn arrive(
     state: &State,
@@ -428,6 +536,9 @@ async fn arrive(
     entered: Entered,
     return_to: &str,
 ) -> Response {
+    if let Some(home) = in_app(state, app, return_to) {
+        return arrive_in_app(state, app, provider, entered, &home).await;
+    }
     match entered {
         Entered::In(user) => {
             finish_sign_in(state, app, jar, client, &user, provider.id(), return_to).await
@@ -435,24 +546,11 @@ async fn arrive(
         Entered::Waiting => super::waitlist::joined(return_to),
         Entered::Refused(reason) => failed(return_to, reason),
         Entered::NeedsEmail(profile) => {
-            let token = crypto::random_token(32);
-            let saved = sqlx::query(
-                "INSERT INTO pending_profiles (token_hash, app_id, provider, subject, email, name, image_url, return_to, expires_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + interval '30 minutes')",
-            )
-            .bind(crypto::sha256(token.as_bytes()))
-            .bind(&app.id)
-            .bind(provider.id())
-            .bind(&profile.subject)
-            .bind(&profile.email)
-            .bind(&profile.name)
-            .bind(&profile.image_url)
-            .bind(return_to)
-            .execute(&state.db)
-            .await;
-            if let Err(error) = saved {
-                return server_error(error.into());
-            }
+            let kept = keep(state, app, "hosted", provider, &profile, return_to, None);
+            let token = match kept.await {
+                Ok(token) => token,
+                Err(error) => return server_error(error.into()),
+            };
             let cookie = Cookie::build((PROFILE_COOKIE, token))
                 .http_only(true)
                 .secure(state.config.cookie_secure)
@@ -484,51 +582,68 @@ async fn link(
         }
         Redirect::to(&format!("/account?{kind}={}", q(message))).into_response()
     };
-    let label = provider.label();
-    match users::by_provider(&state.db, &app.id, provider.id(), &profile.subject).await {
-        Ok(Some(owner)) if owner.id == user_id => {}
-        Ok(Some(_)) => {
-            let message = format!("That {label} account is already linked to another user.");
-            return to("error", &message);
-        }
-        Ok(None) => {
-            let done = async {
-                let mut tx = state.db.begin().await?;
-                let email = profile.email.as_deref();
-                users::link_provider(
-                    &mut tx,
-                    &app.id,
-                    user_id,
-                    provider.id(),
-                    &profile.subject,
-                    email,
-                )
-                .await?;
-                tx.commit().await
-            }
-            .await;
-            if let Err(error) = done {
-                return server_error(error.into());
-            }
-        }
-        Err(error) => return server_error(error.into()),
+    match attach(state, app, client, provider, profile, user_id).await {
+        Ok(Ok(notice)) => to("notice", &notice),
+        Ok(Err(problem)) => to("error", &problem),
+        Err(error) => server_error(error.into()),
     }
-    let data = json!({ "provider": provider.id() });
+}
+
+/// Make this provider's account one of the person's ways in. Either answer is
+/// for them to read.
+pub(super) async fn attach(
+    state: &State,
+    app: &App,
+    client: &Client,
+    provider: &Provider,
+    profile: &Profile,
+    user_id: &str,
+) -> sqlx::Result<Result<String, String>> {
+    let (label, kind, subject) = (provider.label(), provider.id(), &profile.subject);
+    match users::by_provider(&state.db, &app.id, kind, subject).await? {
+        Some(owner) if owner.id == user_id => {}
+        Some(_) => {
+            return Ok(Err(format!(
+                "That {label} account is already linked to another user."
+            )));
+        }
+        None => {
+            let mut tx = state.db.begin().await?;
+            let email = profile.email.as_deref();
+            users::link_provider(&mut tx, &app.id, user_id, kind, subject, email).await?;
+            tx.commit().await?;
+        }
+    }
+    let data = json!({ "provider": kind });
     let who = Some(user_id);
     audit::log(&state.db, &app.id, who, "identity.linked", client, data).await;
-    to("notice", &format!("{label} is linked."))
+    Ok(Ok(format!("{label} is linked.")))
 }
 
 // ------------------------------------------------- proving an email address
 
+/// What a provider said, waiting for something else.
 #[derive(sqlx::FromRow)]
-struct Pending {
-    provider: String,
-    subject: String,
-    email: Option<String>,
-    name: Option<String>,
-    image_url: Option<String>,
-    return_to: String,
+pub(super) struct Pending {
+    pub provider: String,
+    pub subject: String,
+    pub email: Option<String>,
+    pub name: Option<String>,
+    pub image_url: Option<String>,
+    pub return_to: String,
+}
+
+impl Pending {
+    /// As the provider said it, but with `email` proved, if there's one.
+    pub fn profile(self, email: Option<String>) -> Profile {
+        Profile {
+            subject: self.subject,
+            email_verified: email.is_some(),
+            email: email.or(self.email),
+            name: self.name,
+            image_url: self.image_url,
+        }
+    }
 }
 
 /// Who is waiting to prove an address in this browser, and with what.
@@ -541,7 +656,7 @@ async fn pending(
     let token = jar.get(PROFILE_COOKIE).ok_or_else(expired)?;
     let found: Option<Pending> = sqlx::query_as(
         "SELECT provider, subject, email, name, image_url, return_to FROM pending_profiles \
-         WHERE token_hash = $1 AND app_id = $2 AND expires_at > now()",
+         WHERE token_hash = $1 AND app_id = $2 AND stage = 'hosted' AND expires_at > now()",
     )
     .bind(crypto::sha256(token.value().as_bytes()))
     .bind(&app.id)
@@ -606,6 +721,7 @@ async fn email(
         client: &client,
         browser: "",
         return_to: &found.return_to,
+        in_app: false,
     };
     match steps::send_provider_code(context, &form.email).await {
         Ok(Ok(email)) => {
@@ -677,6 +793,7 @@ async fn code(
         client: &client,
         browser: "",
         return_to: &found.return_to,
+        in_app: false,
     };
     match steps::check_provider_code(context, &email, &form.code).await {
         Ok(None) => {}
@@ -702,18 +819,10 @@ async fn code(
         Ok(_) => return failed("", "Sign-in took too long. Start again."),
         Err(error) => return server_error(error.into()),
     }
-    let profile = Profile {
-        subject: found.subject,
-        email: Some(email.clone()),
-        email_verified: true,
-        name: found.name,
-        image_url: found.image_url,
-    };
+    let return_to = found.return_to.clone();
+    let profile = found.profile(Some(email.clone()));
     match steps::enter(&state, &app, &client, &provider, &profile, Some(email)).await {
-        Ok(entered) => {
-            let return_to = &found.return_to;
-            arrive(&state, &app, jar, &client, &provider, entered, return_to).await
-        }
+        Ok(entered) => arrive(&state, &app, jar, &client, &provider, entered, &return_to).await,
         Err(error) => server_error(error),
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/hono",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Multivrs for Hono apps: sign-in and users as middleware, plus your database, files, realtime and email.",
   "type": "module",
   "license": "MIT",

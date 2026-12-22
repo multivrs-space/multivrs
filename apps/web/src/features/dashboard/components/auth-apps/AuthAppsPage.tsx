@@ -143,7 +143,7 @@ function AppRow({
           {app.name}
         </Link>
         <p className="mt-0.5 truncate font-geist-mono text-[11.5px] text-muted-foreground">
-          {app.issuer.replace(/^https?:\/\//, "")}
+          {app.id}
         </p>
       </div>
       {showProject && app.project ? (

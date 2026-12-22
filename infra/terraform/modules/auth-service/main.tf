@@ -11,6 +11,12 @@ variable "domain" {
   type        = string
 }
 
+variable "more_domains" {
+  description = "Other domains apps live at, and whether each has its certificate's record in the DNS yet."
+  type        = map(bool)
+  default     = {}
+}
+
 variable "vpc_id" {
   type = string
 }
@@ -108,6 +114,22 @@ resource "aws_acm_certificate_validation" "this" {
   certificate_arn = aws_acm_certificate.this.arn
 }
 
+resource "aws_acm_certificate" "more" {
+  for_each                  = var.more_domains
+  domain_name               = each.key
+  subject_alternative_names = ["*.${each.key}"]
+  validation_method         = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_acm_certificate_validation" "more" {
+  for_each        = { for domain, ready in var.more_domains : domain => ready if ready }
+  certificate_arn = aws_acm_certificate.more[each.key].arn
+}
+
 resource "aws_security_group" "balancer" {
   name        = "${var.name}-balancer"
   description = "The public, over HTTP and HTTPS"
@@ -202,6 +224,12 @@ resource "aws_lb_listener" "https" {
     type             = "forward"
     target_group_arn = aws_lb_target_group.this.arn
   }
+}
+
+resource "aws_lb_listener_certificate" "more" {
+  for_each        = aws_acm_certificate_validation.more
+  listener_arn    = aws_lb_listener.https.arn
+  certificate_arn = each.value.certificate_arn
 }
 
 resource "aws_cloudwatch_log_group" "this" {
@@ -312,7 +340,7 @@ resource "aws_ecs_service" "this" {
     container_port   = local.port
   }
 
-  depends_on = [aws_lb_listener.https]
+  depends_on = [aws_lb_listener.https, aws_lb_listener_certificate.more]
 }
 
 resource "aws_cloudwatch_metric_alarm" "down" {
@@ -379,4 +407,16 @@ output "certificate_record" {
       value = option.resource_record_value
     } if option.domain_name == var.domain
   ])
+}
+
+output "more_certificate_records" {
+  value = {
+    for domain, certificate in aws_acm_certificate.more : domain => one([
+      for option in certificate.domain_validation_options : {
+        name  = option.resource_record_name
+        type  = option.resource_record_type
+        value = option.resource_record_value
+      } if option.domain_name == domain
+    ])
+  }
 }

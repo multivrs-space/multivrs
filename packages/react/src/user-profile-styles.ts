@@ -25,10 +25,4 @@ export const PROFILE_CSS = `
 }
 .mv-profile .mv-profile-picture img { width: 100%; height: 100%; object-fit: cover; }
 .mv-profile .mv-profile-all { justify-self: start; margin-top: 12px; }
-.mv-profile .mv-profile-qr { width: 200px; height: 200px; border-radius: 8px; }
-.mv-profile .mv-form-hint code { overflow-wrap: anywhere; }
-.mv-profile .mv-profile-codes {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; margin: 0; padding: 0;
-  list-style: none; font-family: ui-monospace, monospace; font-size: 14px;
-}
 `;

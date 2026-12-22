@@ -4,7 +4,9 @@
 
 use serde_json::json;
 
+use crate::account::tell;
 use crate::apps::{App, SignUpMode};
+use crate::config::Config;
 use crate::providers::{Profile, Provider};
 use crate::ratelimit::{MINUTE, TEN_MINUTES};
 use crate::sessions::{self, Session};
@@ -20,7 +22,10 @@ pub struct Context<'a> {
     pub client: &'a Client,
     /// This browser's mark for emailed links; empty to send codes alone.
     pub browser: &'a str,
+    /// On our pages, any address of ours; in the app's own form, a path there.
     pub return_to: &'a str,
+    /// Asked from a form inside the app, so links lead back to it.
+    pub in_app: bool,
 }
 
 /// Where a step leaves someone.
@@ -132,15 +137,7 @@ pub async fn password(cx: Context<'_>, typed: &str, password: String) -> anyhow:
     }
     if app.settings.require_email_verification && !user.email_verified {
         let email = user.email.clone().unwrap_or_default();
-        send_code(
-            state,
-            app,
-            Purpose::VerifyEmail,
-            &email,
-            cx.browser,
-            cx.return_to,
-        )
-        .await?;
+        send_code(cx, Purpose::VerifyEmail, &email, true).await?;
         return Ok(Step::CheckEmail(email));
     }
     Ok(Step::Passed {
@@ -177,15 +174,7 @@ pub async fn send_sign_in_code(
         return Ok(Err(reason.into()));
     }
     if !user.is_some_and(|user| user.banned) {
-        send_code(
-            state,
-            app,
-            Purpose::SignIn,
-            &email,
-            cx.browser,
-            cx.return_to,
-        )
-        .await?;
+        send_code(cx, Purpose::SignIn, &email, true).await?;
     }
     Ok(Ok(email))
 }
@@ -226,11 +215,7 @@ pub struct SignUp<'a> {
 
 pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
     let Context {
-        state,
-        app,
-        client,
-        browser,
-        return_to,
+        state, app, client, ..
     } = cx;
     if !app.settings.methods.password {
         return refused("Sign up by email instead.");
@@ -295,7 +280,7 @@ pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
             if let Some(username) = &username {
                 users::set_username(&state.db, &app.id, &user.id, username).await?;
             }
-            send_code(state, app, purpose, &email, browser, return_to).await?;
+            send_code(cx, purpose, &email, true).await?;
             Ok(Step::CheckEmail(email))
         }
         None => {
@@ -319,7 +304,7 @@ pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
             )
             .await;
             if app.settings.require_email_verification {
-                send_code(state, app, purpose, &email, browser, return_to).await?;
+                send_code(cx, purpose, &email, true).await?;
                 return Ok(Step::CheckEmail(email));
             }
             Ok(Step::Passed {
@@ -378,15 +363,7 @@ pub async fn resend_verification(cx: Context<'_>, email: &str) -> anyhow::Result
         && !user.email_verified
         && !user.banned
     {
-        send_code(
-            state,
-            app,
-            Purpose::VerifyEmail,
-            email,
-            cx.browser,
-            cx.return_to,
-        )
-        .await?;
+        send_code(cx, Purpose::VerifyEmail, email, true).await?;
     }
     Ok(())
 }
@@ -398,7 +375,7 @@ pub async fn forgot_password(cx: Context<'_>, email: &str) -> anyhow::Result<()>
         && let Ok(Some(user)) = users::by_email(&state.db, &app.id, email).await
         && !user.banned
     {
-        send_code(state, app, Purpose::ResetPassword, email, "", cx.return_to).await?;
+        send_code(cx, Purpose::ResetPassword, email, false).await?;
     }
     Ok(())
 }
@@ -551,7 +528,7 @@ pub async fn send_provider_code(
     cx: Context<'_>,
     typed: &str,
 ) -> anyhow::Result<Result<String, String>> {
-    let Context { state, app, .. } = cx;
+    let Context { app, .. } = cx;
     let Some(email) = normalize_email(typed) else {
         return Ok(Err("Enter a valid email address.".into()));
     };
@@ -564,7 +541,7 @@ pub async fn send_provider_code(
         return Ok(Err(reason.into()));
     }
     let purpose = Purpose::ProviderEmail;
-    send_code(state, app, purpose, &email, "", cx.return_to).await?;
+    send_code(cx, purpose, &email, false).await?;
     Ok(Ok(email))
 }
 
@@ -599,6 +576,10 @@ pub enum Stage {
     Token,
     /// Someone connecting a provider from inside the app.
     Connect,
+    /// Back from a provider: the app that sent them, with its own proof.
+    Arrived,
+    /// The first factor was right, and the app wants a second set up.
+    SetUp,
 }
 
 impl Stage {
@@ -609,6 +590,8 @@ impl Stage {
             Self::Guest => "guest",
             Self::Token => "token",
             Self::Connect => "connect",
+            Self::Arrived => "arrived",
+            Self::SetUp => "set_up",
         }
     }
 }
@@ -755,6 +738,81 @@ pub async fn second_step(
     })
 }
 
+/// The secret for an authenticator app, for someone who has to set one up
+/// before they get in. None when that sign-in is over.
+pub async fn begin_set_up(
+    state: &State,
+    app: &App,
+    token: &str,
+) -> anyhow::Result<Option<(User, Vec<u8>)>> {
+    let Some(held) = held(state, app, Stage::SetUp, token).await? else {
+        return Ok(None);
+    };
+    let user = users::by_id(&state.db, &app.id, &held.user_id).await?;
+    let Some(user) = user.filter(|user| !user.banned) else {
+        return Ok(None);
+    };
+    let secret = second_factor::begin(state, &app.id, &user.id).await?;
+    Ok(secret.map(|secret| (user, secret)))
+}
+
+pub enum SetUp {
+    Done {
+        user: Box<User>,
+        held: Held,
+        backup_codes: Vec<String>,
+    },
+    Expired,
+    Refused(&'static str),
+}
+
+/// Turn two-factor on with a first code, and spend the half-finished sign-in.
+pub async fn finish_set_up(
+    state: &State,
+    app: &App,
+    client: &Client,
+    token: &str,
+    code: &str,
+) -> anyhow::Result<SetUp> {
+    if limited(state, format!("verify:ip:{}", client.key()), 30, MINUTE) {
+        return Ok(SetUp::Refused(
+            "Too many attempts. Wait a minute and try again.",
+        ));
+    }
+    let Some(held) = held(state, app, Stage::SetUp, token).await? else {
+        return Ok(SetUp::Expired);
+    };
+    if limited(state, format!("2fa:{}", held.user_id), 10, TEN_MINUTES) {
+        return Ok(SetUp::Refused(
+            "Too many attempts. Wait a few minutes and try again.",
+        ));
+    }
+    let user = users::by_id(&state.db, &app.id, &held.user_id).await?;
+    let Some(user) = user.filter(|user| !user.banned) else {
+        return Ok(SetUp::Expired);
+    };
+    let confirmed = second_factor::confirm(state, &app.id, &user.id, code).await?;
+    let Some(backup_codes) = confirmed else {
+        return Ok(SetUp::Refused(
+            "That code is incorrect. Use the newest one in your app.",
+        ));
+    };
+    // Sessions from before never passed a second factor, so they end.
+    sessions::revoke_all(&state.db, &app.id, &user.id, None).await?;
+    let who = Some(user.id.as_str());
+    audit::log(&state.db, &app.id, who, "two_factor.on", client, json!({})).await;
+    let what = "Two-factor was turned on";
+    tell(state, app, &user, "Two-factor is on", what).await;
+    if spend(state, app, Stage::SetUp, token).await?.is_none() {
+        return Ok(SetUp::Expired);
+    }
+    Ok(SetUp::Done {
+        user: Box::new(user),
+        held,
+        backup_codes,
+    })
+}
+
 /// Start a session; returns it with the token of the hosted pages' cookie.
 pub async fn start_session(
     state: &State,
@@ -787,21 +845,23 @@ pub async fn start_session(
 
 // ---------------------------------------------------------------- parts
 
-/// Email a proof of address. `browser` is this browser's mark, for the link
-/// that goes with sign-in and verification emails when the app wants one. Empty
-/// for a code alone, which is what a form inside the app itself can take.
-pub async fn send_code(
-    state: &State,
-    app: &App,
+/// Email a proof of address: a code and, where the app wants one and this
+/// browser can be known again, a link.
+async fn send_code(
+    cx: Context<'_>,
     purpose: Purpose,
     email: &str,
-    browser: &str,
-    return_to: &str,
+    linked: bool,
 ) -> anyhow::Result<()> {
+    let Context {
+        state,
+        app,
+        browser,
+        return_to,
+        ..
+    } = cx;
+    let links = linked && app.settings.methods.email_link && !browser.is_empty();
     let methods = &app.settings.methods;
-    let links = methods.email_link
-        && !browser.is_empty()
-        && matches!(purpose, Purpose::SignIn | Purpose::VerifyEmail);
     let started = verify::start(
         &state.db,
         &state.config.code_secret,
@@ -824,7 +884,7 @@ pub async fn send_code(
                 app.display_name(),
                 verifies,
                 email::Link {
-                    url: format!("{}/sign-in/link?token={token}", app.origin(&state.config)),
+                    url: link_url(app, &state.config, &token, cx.in_app.then_some(return_to)),
                     color: app.brand_color().into(),
                     ink: app.brand_ink().into(),
                 },
@@ -834,6 +894,15 @@ pub async fn send_code(
         None => email::code(app.display_name(), purpose.as_str(), &code),
     };
     email::send(state, app, email, &message).await
+}
+
+/// Where a link that signs someone in leads: the app's own page when it was
+/// asked for there and we know where that is, to go on to `path` afterwards.
+pub fn link_url(app: &App, config: &Config, token: &str, path: Option<&str>) -> String {
+    let mut params = vec![("link", token)];
+    params.extend(path.filter(|path| *path != "/").map(|to| ("return_to", to)));
+    path.and_then(|_| app.settings.pages.sign_in(&params))
+        .unwrap_or_else(|| format!("{}/sign-in/link?token={token}", app.origin(config)))
 }
 
 /// How someone got in.

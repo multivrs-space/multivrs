@@ -66,6 +66,13 @@ export const authAppSettingsPatchSchema = z.strictObject({
   email_link_same_browser: z.boolean().optional(),
   two_factor: z.enum(["off", "optional", "required"]).optional(),
   allowed_redirect_urls: z.array(z.string().max(2000)).max(100).optional(),
+  pages: z
+    .strictObject({
+      sign_in_url: z.string().max(2000).nullable(),
+      sign_up_url: z.string().max(2000).nullable(),
+    })
+    .partial()
+    .optional(),
   restrictions: z
     .strictObject({
       mode: z.enum(["public", "restricted", "waitlist"]),

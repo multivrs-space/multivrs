@@ -64,7 +64,7 @@ export function shouldAsk(
   params: URLSearchParams,
   asked?: string,
 ) {
-  const deliberate = ["provider", "add", "fresh", "again", "hosted"].some((one) => params.has(one));
+  const deliberate = ["provider", "add", "fresh", "again"].some((one) => params.has(one));
   return !!main && main !== origin && !deliberate && !asked;
 }
 
