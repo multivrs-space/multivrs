@@ -2,9 +2,11 @@ import {
   MultivrsProvider,
   SignedIn,
   SignedOut,
+  SignIn,
   SignInButton,
   SignOutButton,
   SignUpButton,
+  UserButton,
   useAuth,
   useUser,
 } from "@multivrs/react";
@@ -30,6 +32,7 @@ function Account() {
 
   return (
     <>
+      <UserButton showName links={[{ label: "Settings", href: "/settings" }]} />
       <p>
         Signed in as <strong>{user?.email ?? user?.username ?? "…"}</strong>
       </p>
@@ -47,6 +50,7 @@ function Account() {
 
 function App() {
   const { isLoaded, error } = useAuth();
+  if (window.location.pathname === "/sign-in") return <SignIn />;
   return (
     <main>
       <h1>Multivrs Auth with React</h1>
@@ -69,7 +73,7 @@ const clientId = process.env.BUN_PUBLIC_MULTIVRS_AUTH_CLIENT_ID;
 const root = createRoot(document.getElementById("root") as HTMLElement);
 root.render(
   issuer && clientId ? (
-    <MultivrsProvider issuer={issuer} clientId={clientId}>
+    <MultivrsProvider issuer={issuer} clientId={clientId} signInUrl="/sign-in">
       <App />
     </MultivrsProvider>
   ) : (

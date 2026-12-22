@@ -26,12 +26,12 @@ export default async function Home() {
         </>
       ) : (
         <>
-          <p>Sign in or create an account on pages hosted by Multivrs Auth.</p>
+          <p>Sign in or create an account on this app's own pages.</p>
           <div className="actions">
-            <a className="button" href="/api/auth/sign-in?return_to=/dashboard">
+            <a className="button" href="/sign-in?return_to=/dashboard">
               Sign in
             </a>
-            <a className="button" href="/api/auth/sign-up">
+            <a className="button" href="/sign-up">
               Sign up
             </a>
           </div>

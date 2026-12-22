@@ -9,7 +9,7 @@ export const metadata = { title: "Dashboard" };
 // proxy.ts already sends signed-out people to sign in; this page checks too.
 export default async function Dashboard() {
   const session = await auth();
-  if (!session) redirect("/api/auth/sign-in?return_to=/dashboard");
+  if (!session) redirect("/sign-in?return_to=/dashboard");
 
   return (
     <>

@@ -157,7 +157,7 @@ export function AuthUsers({ app }: { app: AuthAppDetail }) {
             description={
               query
                 ? `Nobody's email, name, username or ID contains “${query}”.`
-                : "People show here as soon as they sign up. Open your sign-in page and make the first account yourself."
+                : "People show here as soon as they sign up. Open the test page and make the first account yourself."
             }
             glyph={LiveUsersRound}
             title={query ? "No matches" : "No users yet"}

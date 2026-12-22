@@ -16,6 +16,8 @@ export interface UseAuth {
   signIn(options?: SignInOptions): Promise<void>;
   signUp(options?: SignInOptions): Promise<void>;
   signOut(options?: SignOutOptions): Promise<void>;
+  /** Open their account page on Auth: profile, password, passkeys, sessions. */
+  openAccount(): Promise<void>;
 }
 
 /** Whether someone is signed in, and the actions to change that. */
@@ -28,6 +30,7 @@ export function useAuth(): UseAuth {
       signIn: (options?: SignInOptions) => source.signIn(options),
       signUp: (options?: SignInOptions) => source.signIn({ ...options, signUp: true }),
       signOut: (options?: SignOutOptions) => source.signOut(options),
+      openAccount: () => source.openAccount(),
     }),
     [source],
   );

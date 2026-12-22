@@ -127,6 +127,19 @@ pub struct PasswordSettings {
     pub check_leaked: bool,
 }
 
+/// How the sign-in pages are laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layout {
+    /// The form in the middle of a quiet page.
+    #[default]
+    Centered,
+    /// Artwork on one side, the form on the other.
+    Split,
+    /// Artwork behind the whole page, the form on a card.
+    Cover,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Branding {
@@ -134,6 +147,15 @@ pub struct Branding {
     pub logo_url: Option<String>,
     /// A hex colour such as `#7c3aed`.
     pub primary_color: Option<String>,
+    pub layout: Layout,
+    /// The artwork of the split and cover layouts. Without one, it's drawn
+    /// from the brand colour.
+    pub image_url: Option<String>,
+    /// Said on the split layout's artwork.
+    pub headline: Option<String>,
+    pub tagline: Option<String>,
+    /// Where "Back to website" goes. Without one, there's no such link.
+    pub home_url: Option<String>,
     /// Hide the "Secured by Multivrs" line (paid plans).
     pub hide_badge: bool,
 }
@@ -533,6 +555,10 @@ impl AppSettings {
         blank(&mut self.branding.display_name);
         blank(&mut self.branding.logo_url);
         blank(&mut self.branding.primary_color);
+        blank(&mut self.branding.image_url);
+        blank(&mut self.branding.headline);
+        blank(&mut self.branding.tagline);
+        blank(&mut self.branding.home_url);
         if self
             .branding
             .display_name
@@ -549,11 +575,43 @@ impl AppSettings {
         {
             return Err(("invalid_color", "Use a hex colour such as #0f766e.".into()));
         }
-        if self.branding.logo_url.as_deref().is_some_and(|logo| {
-            logo.len() > 2000
-                || !url::Url::parse(logo).is_ok_and(|parsed| parsed.scheme() == "https")
-        }) {
+        let not_https = |value: &Option<String>| {
+            value.as_deref().is_some_and(|address| {
+                address.len() > 2000
+                    || !url::Url::parse(address).is_ok_and(|parsed| parsed.scheme() == "https")
+            })
+        };
+        if not_https(&self.branding.logo_url) {
             return Err(("invalid_logo", "Use an https address for the logo.".into()));
+        }
+        if not_https(&self.branding.image_url) {
+            return Err((
+                "invalid_image",
+                "Use an https address for the image.".into(),
+            ));
+        }
+        if not_https(&self.branding.home_url) {
+            return Err((
+                "invalid_home_url",
+                "Use an https address for your website.".into(),
+            ));
+        }
+        let longer = |value: &Option<String>, most: usize| {
+            value
+                .as_ref()
+                .is_some_and(|text| text.chars().count() > most)
+        };
+        if longer(&self.branding.headline, 80) {
+            return Err((
+                "invalid_headline",
+                "Use a headline up to 80 characters.".into(),
+            ));
+        }
+        if longer(&self.branding.tagline, 200) {
+            return Err((
+                "invalid_tagline",
+                "Use a line up to 200 characters under the headline.".into(),
+            ));
         }
         Ok(())
     }
@@ -680,6 +738,25 @@ mod tests {
             refused(|s| s.branding.logo_url = Some("http://a.co/l.png".into())),
             "invalid_logo"
         );
+        assert_eq!(
+            refused(|s| s.branding.image_url = Some("data:image/png;base64,AA".into())),
+            "invalid_image"
+        );
+        assert_eq!(
+            refused(|s| s.branding.home_url = Some("javascript:alert(1)".into())),
+            "invalid_home_url"
+        );
+        assert_eq!(
+            refused(|s| s.branding.headline = Some("a".repeat(81))),
+            "invalid_headline"
+        );
+    }
+
+    #[test]
+    fn apps_saved_before_layouts_stay_centered() {
+        let stored = serde_json::json!({ "branding": { "display_name": "Shop" } });
+        let settings: AppSettings = serde_json::from_value(stored).unwrap();
+        assert_eq!(settings.branding.layout, Layout::Centered);
     }
 
     #[test]

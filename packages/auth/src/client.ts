@@ -33,6 +33,54 @@ export interface SignInRequest {
   codeVerifier: string;
 }
 
+/** How a sign-in form can let people in, and how it should look. */
+export interface FlowOptions {
+  /** The app's name. */
+  name: string;
+  logoUrl: string | null;
+  /** The brand colour, and a text colour that reads on it. */
+  color: string;
+  ink: string;
+  password: boolean;
+  emailCode: boolean;
+  username: boolean;
+  providers: Provider[];
+  minPasswordLength: number;
+  /** New people ask to be let in instead of signing up. */
+  waitlist: boolean;
+  badge: boolean;
+  development: boolean;
+}
+
+export type Provider = "google" | "github";
+
+export type FlowStep =
+  | "password"
+  | "code"
+  | "code/verify"
+  | "second-factor"
+  | "sign-up"
+  | "email/verify"
+  | "email/resend"
+  | "forgot"
+  | "reset"
+  | "waitlist";
+
+/** Where a step of a sign-in form leaves someone. */
+export interface FlowResult {
+  status:
+    | "signed_in"
+    /** A code is on its way to `email`. */
+    | "check_email"
+    /** Ask for their authenticator code, and send it with `step`. */
+    | "second_factor"
+    /** The app requires two-factor and they haven't set it up yet. */
+    | "set_up_second_factor"
+    | "waiting";
+  email?: string;
+  step?: string;
+}
+
 export interface User {
   id: string;
   email: string | null;
@@ -85,6 +133,17 @@ async function pkceChallenge(verifier: string): Promise<string> {
   return base64UrlEncode(new Uint8Array(digest));
 }
 
+function tokensFrom(body: Record<string, unknown>): Tokens {
+  const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+  return {
+    accessToken: String(body.access_token),
+    expiresIn: Number(body.expires_in ?? 60),
+    refreshToken: text(body.refresh_token),
+    idToken: text(body.id_token),
+    scope: text(body.scope),
+  };
+}
+
 /** One shared key cache per process, so every request reuses fetched keys. */
 const sharedKeys = new WeakMap<FetchLike, KeyStore>();
 
@@ -115,12 +174,16 @@ export class Auth {
 
   // ---------------------------------------------------------------- sign in
 
-  /** A link to the hosted sign-in (or sign-up) page, with PKCE. */
+  /**
+   * A link to the hosted sign-in (or sign-up) page, with PKCE. With `provider`
+   * it goes straight to Google or GitHub instead.
+   */
   async signIn(
     options: {
       redirectUri?: string;
       signUp?: boolean;
       forceLogin?: boolean;
+      provider?: Provider;
       scope?: string;
       /** Your own unguessable value to check in the callback; made for you if left out. */
       state?: string;
@@ -142,8 +205,76 @@ export class Auth {
       code_challenge_method: "S256",
       ...(options.signUp ? { screen_hint: "sign_up" } : {}),
       ...(options.forceLogin ? { prompt: "login" } : {}),
+      ...(options.provider ? { provider: options.provider } : {}),
     }).toString();
     return { url: url.toString(), state, codeVerifier };
+  }
+
+  // ---------------------------------------------------------------- your own form
+
+  /** What a sign-in form on your own page should offer. */
+  async flowOptions(): Promise<FlowOptions> {
+    const response = await this.fetcher(`${this.issuer}/v1/flow/options`, {
+      headers: this.flowHeaders(),
+    });
+    if (!response.ok) throw await this.failure(response);
+    const body = (await response.json()) as Record<string, unknown>;
+    return {
+      name: String(body.name),
+      logoUrl: typeof body.logo_url === "string" ? body.logo_url : null,
+      color: String(body.color),
+      ink: String(body.ink),
+      password: body.password === true,
+      emailCode: body.email_code === true,
+      username: body.username === true,
+      providers: body.providers as Provider[],
+      minPasswordLength: Number(body.min_password_length ?? 8),
+      waitlist: body.waitlist === true,
+      badge: body.badge === true,
+      development: body.development === true,
+    };
+  }
+
+  /**
+   * One step of signing in from your own form. On a server, pass on the
+   * visitor's address and browser: Auth limits guessing by them.
+   */
+  async flow(
+    step: FlowStep,
+    body: Record<string, unknown>,
+    visitor: { ip?: string; userAgent?: string } = {},
+  ): Promise<FlowResult & { tokens?: Tokens }> {
+    const response = await this.fetcher(`${this.issuer}/v1/flow/${step}`, {
+      method: "POST",
+      headers: this.flowHeaders(visitor),
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw await this.failure(response);
+    const {
+      status,
+      email,
+      step: held,
+      ...rest
+    } = (await response.json()) as FlowResult & Record<string, unknown>;
+    return {
+      status,
+      email,
+      step: held,
+      tokens: status === "signed_in" ? tokensFrom(rest) : undefined,
+    };
+  }
+
+  private flowHeaders(visitor: { ip?: string; userAgent?: string } = {}): HeadersInit {
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      accept: "application/json",
+    };
+    if (this.secretKey) {
+      headers.authorization = `Bearer ${this.secretKey}`;
+      if (visitor.ip) headers["x-multivrs-client-ip"] = visitor.ip;
+      if (visitor.userAgent) headers["x-multivrs-client-agent"] = visitor.userAgent;
+    }
+    return headers;
   }
 
   /** Swap the code from the callback for tokens. */
@@ -220,14 +351,7 @@ export class Auth {
       body: new URLSearchParams({ ...params, client_id: this.clientId }),
     });
     if (!response.ok) throw await this.failure(response);
-    const body = (await response.json()) as Record<string, unknown>;
-    return {
-      accessToken: String(body.access_token),
-      expiresIn: Number(body.expires_in ?? 60),
-      refreshToken: typeof body.refresh_token === "string" ? body.refresh_token : undefined,
-      idToken: typeof body.id_token === "string" ? body.id_token : undefined,
-      scope: typeof body.scope === "string" ? body.scope : undefined,
-    };
+    return tokensFrom((await response.json()) as Record<string, unknown>);
   }
 
   private async failure(response: Response): Promise<AuthError> {

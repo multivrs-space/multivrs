@@ -51,11 +51,21 @@ export interface AuthAppSettings {
     display_name: string | null;
     logo_url: string | null;
     primary_color: string | null;
+    /** Left out by an Auth service older than layouts. */
+    layout?: AuthLayout;
+    image_url?: string | null;
+    headline?: string | null;
+    tagline?: string | null;
+    home_url?: string | null;
     hide_badge: boolean;
   };
   /** Set by billing: past the plan's emails, sign-in codes pause. */
   limits?: { sign_in_emails_paused: boolean };
 }
+
+/** How the hosted sign-in pages are laid out. */
+export const AUTH_LAYOUTS = ["centered", "split", "cover"] as const;
+export type AuthLayout = (typeof AUTH_LAYOUTS)[number];
 
 export interface AuthProviderSetup {
   /** The app's own credentials, Multivrs's development ones, or neither. */

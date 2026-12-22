@@ -13,11 +13,13 @@ import {
   SettingsCardFooter,
 } from "@/features/dashboard/components/settings/SettingsCard";
 import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
+import { AuthLayoutPicker } from "./AuthLayoutPicker";
 import { AuthSignInPreview } from "./AuthSignInPreview";
 import { useAuthSettings } from "./auth-api";
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 export const DEFAULT_BRAND = "#7c3aed";
+const HTTPS = /^https:\/\/\S+\.\S+/;
 
 /** The colour input only takes six digits. */
 function sixDigits(color: string): string {
@@ -26,17 +28,30 @@ function sixDigits(color: string): string {
     : color;
 }
 
-/** Name, logo and colour, beside a preview that follows every keystroke. */
+/** Layout, name, logo and colour, beside a preview that follows every keystroke. */
 export function AuthBranding({ app }: { app: AuthAppDetail }) {
   const { busy, save } = useAuthSettings(app.id);
   const [stored, setStored] = useState(app.settings.branding);
   const [name, setName] = useState(stored.display_name ?? "");
   const [logo, setLogo] = useState(stored.logo_url ?? "");
   const [color, setColor] = useState(stored.primary_color ?? DEFAULT_BRAND);
+  const [layout, setLayout] = useState(stored.layout ?? "centered");
+  const [image, setImage] = useState(stored.image_url ?? "");
+  const [headline, setHeadline] = useState(stored.headline ?? "");
+  const [tagline, setTagline] = useState(stored.tagline ?? "");
+  const [home, setHome] = useState(stored.home_url ?? "");
 
   const colorOk = HEX.test(color.trim());
-  const logoOk = !logo.trim() || /^https:\/\/\S+\.\S+/.test(logo.trim());
+  const logoOk = !logo.trim() || HTTPS.test(logo.trim());
+  const imageOk = !image.trim() || HTTPS.test(image.trim());
+  const homeOk = !home.trim() || HTTPS.test(home.trim());
+  const ok = colorOk && logoOk && imageOk && homeOk;
   const changed =
+    layout !== (stored.layout ?? "centered") ||
+    image.trim() !== (stored.image_url ?? "") ||
+    headline.trim() !== (stored.headline ?? "") ||
+    tagline.trim() !== (stored.tagline ?? "") ||
+    home.trim() !== (stored.home_url ?? "") ||
     name.trim() !== (stored.display_name ?? "") ||
     logo.trim() !== (stored.logo_url ?? "") ||
     color.trim().toLowerCase() !==
@@ -44,16 +59,21 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!changed || !colorOk || !logoOk || busy) return;
+    if (!changed || !ok || busy) return;
     const saved = await save(
       {
         branding: {
           display_name: name.trim() || null,
           logo_url: logo.trim() || null,
           primary_color: color.trim().toLowerCase(),
+          layout,
+          image_url: image.trim() || null,
+          headline: headline.trim() || null,
+          tagline: tagline.trim() || null,
+          home_url: home.trim() || null,
         },
       },
-      "Branding is live on your sign-in page",
+      "Branding is live",
     );
     if (saved) setStored(saved.branding);
   }
@@ -62,8 +82,8 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
     const saved = await save(
       { branding: { hide_badge: hidden } },
       hidden
-        ? "Your sign-in pages no longer show our name"
-        : "Your sign-in pages show “Secured by Multivrs” again",
+        ? "Your sign-in form no longer shows our name"
+        : "Your sign-in form shows “Secured by Multivrs” again",
     );
     if (saved) setStored(saved.branding);
   }
@@ -74,11 +94,59 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
         <SettingsCard id="branding">
           <form onSubmit={submit}>
             <SettingsCardBody
-              description="Your sign-in page picks readable text for any colour, in light and dark mode."
+              description="<SignIn /> in your app starts with this name, logo and colour, and your own CSS can change it. The layout, picture and website link are only for the page we host."
               icon={LiveSparkles}
               title="Look"
             >
               <div className="grid gap-5">
+                <AuthLayoutPicker
+                  color={colorOk ? color.trim() : DEFAULT_BRAND}
+                  onChange={setLayout}
+                  value={layout}
+                />
+                {layout === "split" ? (
+                  <>
+                    <div className="grid gap-2">
+                      <Label className="text-xs" htmlFor="brand-headline">
+                        Headline
+                      </Label>
+                      <Input
+                        autoComplete="off"
+                        className={DASH_FIELD}
+                        id="brand-headline"
+                        maxLength={80}
+                        onChange={(event) => setHeadline(event.target.value)}
+                        placeholder="Say what your app is for"
+                        value={headline}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label className="text-xs" htmlFor="brand-tagline">
+                        Line under it
+                      </Label>
+                      <Input
+                        autoComplete="off"
+                        className={DASH_FIELD}
+                        id="brand-tagline"
+                        maxLength={200}
+                        onChange={(event) => setTagline(event.target.value)}
+                        placeholder="Optional"
+                        value={tagline}
+                      />
+                    </div>
+                  </>
+                ) : null}
+                {layout === "centered" ? null : (
+                  <AddressField
+                    hint="Leave it empty for artwork drawn from your colour."
+                    id="brand-image"
+                    label="Picture address"
+                    ok={imageOk}
+                    onChange={setImage}
+                    placeholder="https://example.com/sign-in.jpg"
+                    value={image}
+                  />
+                )}
                 <div className="grid gap-2">
                   <Label className="text-xs" htmlFor="brand-name">
                     Name people see
@@ -122,41 +190,30 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
                     </p>
                   )}
                 </div>
-                <div className="grid gap-2">
-                  <Label className="text-xs" htmlFor="brand-logo">
-                    Logo address
-                  </Label>
-                  <Input
-                    aria-describedby="brand-logo-hint"
-                    aria-invalid={!logoOk}
-                    autoComplete="off"
-                    className={DASH_FIELD}
-                    id="brand-logo"
-                    inputMode="url"
-                    onChange={(event) => setLogo(event.target.value)}
-                    placeholder="https://example.com/logo.png"
-                    spellCheck={false}
-                    value={logo}
-                  />
-                  <p
-                    className={
-                      logoOk
-                        ? "text-[12px] text-muted-foreground"
-                        : "text-[12px] text-destructive"
-                    }
-                    id="brand-logo-hint"
-                  >
-                    {logoOk
-                      ? "A square image works best. Without one, the first letter of the name is used."
-                      : "Use an address that starts with https://."}
-                  </p>
-                </div>
+                <AddressField
+                  hint="A square image works best. Without one, the first letter of the name is used."
+                  id="brand-logo"
+                  label="Logo address"
+                  ok={logoOk}
+                  onChange={setLogo}
+                  placeholder="https://example.com/logo.png"
+                  value={logo}
+                />
+                <AddressField
+                  hint="Adds a “Back to website” link. Leave it empty for none."
+                  id="brand-home"
+                  label="Your website"
+                  ok={homeOk}
+                  onChange={setHome}
+                  placeholder="https://example.com"
+                  value={home}
+                />
               </div>
             </SettingsCardBody>
             <SettingsCardFooter
               action={
                 <Button
-                  disabled={!changed || !colorOk || !logoOk || busy}
+                  disabled={!changed || !ok || busy}
                   size="sm"
                   type="submit"
                   variant="hero"
@@ -180,7 +237,7 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
             }
             description={
               app.canHideBadge
-                ? "A small line under the sign-in form. Turn it off for pages that are only yours."
+                ? "A small line under the sign-in form. Turn it off to show only your own name."
                 : "A small line under the sign-in form. Pro plans can turn it off."
             }
             icon={LiveShieldCheck}
@@ -192,10 +249,63 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
         badge={!stored.hide_badge}
         address={app.issuer.replace(/^https?:\/\//, "")}
         color={colorOk ? color.trim() : DEFAULT_BRAND}
+        headline={headline.trim()}
+        homeLink={homeOk && !!home.trim()}
+        imageUrl={imageOk ? image.trim() : ""}
+        layout={layout}
         logoUrl={logoOk ? logo.trim() : ""}
         methods={app.settings.methods}
         name={name.trim() || app.name}
+        tagline={tagline.trim()}
       />
+    </div>
+  );
+}
+
+function AddressField({
+  id,
+  label,
+  hint,
+  ok,
+  value,
+  onChange,
+  placeholder,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  ok: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <div className="grid gap-2">
+      <Label className="text-xs" htmlFor={id}>
+        {label}
+      </Label>
+      <Input
+        aria-describedby={`${id}-hint`}
+        aria-invalid={!ok}
+        autoComplete="off"
+        className={DASH_FIELD}
+        id={id}
+        inputMode="url"
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        spellCheck={false}
+        value={value}
+      />
+      <p
+        className={
+          ok
+            ? "text-[12px] text-muted-foreground"
+            : "text-[12px] text-destructive"
+        }
+        id={`${id}-hint`}
+      >
+        {ok ? hint : "Use an address that starts with https://."}
+      </p>
     </div>
   );
 }

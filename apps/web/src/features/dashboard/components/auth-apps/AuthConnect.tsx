@@ -107,7 +107,7 @@ function RedirectUrls({ app }: { app: AuthAppDetail }) {
   return (
     <SettingsCard id="redirect-urls">
       <SettingsCardBody
-        description="Where people may be sent after signing in. Each must match exactly, so nobody can send your users somewhere else. With our Next.js package it's your site's address followed by /api/auth/callback."
+        description="Where people may be sent after signing in. Each must match exactly, so nobody can send your users somewhere else. With our packages it's your site's address followed by /api/auth/callback."
         icon={LiveLink}
         title="Redirect URLs"
       >

@@ -311,9 +311,14 @@ export function AuthMethods({ app }: { app: AuthAppDetail }) {
         badge={!app.settings.branding.hide_badge}
         address={app.issuer.replace(/^https?:\/\//, "")}
         color={branding.primary_color ?? DEFAULT_BRAND}
+        headline={branding.headline ?? ""}
+        homeLink={!!branding.home_url}
+        imageUrl={branding.image_url ?? ""}
+        layout={branding.layout ?? "centered"}
         logoUrl={branding.logo_url ?? ""}
         methods={methods}
         name={branding.display_name ?? app.name}
+        tagline={branding.tagline ?? ""}
       />
       {setUp ? (
         <AuthProviderDialog

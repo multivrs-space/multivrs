@@ -3,6 +3,7 @@
 import {
   type InitialSession,
   MultivrsProvider,
+  UserButton,
   useAuth,
   useUser,
 } from "@multivrs/swift-rust/react";
@@ -40,6 +41,7 @@ function Details() {
 export default function LiveSession({ session }: { session: InitialSession | null }) {
   return (
     <MultivrsProvider initialSession={session}>
+      <UserButton showName />
       <Details />
     </MultivrsProvider>
   );

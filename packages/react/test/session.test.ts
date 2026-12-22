@@ -6,7 +6,7 @@ const SITE = "https://app.example.com";
 
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const jwt = (life: number, sid = "sess_1") =>
-  `${part({ alg: "ES256" })}.${part({ sub: "user_1", sid, exp: Math.floor(Date.now() / 1000) + life })}.sig`;
+  `${part({ alg: "ES256" })}.${part({ iss: ISSUER, sub: "user_1", sid, exp: Math.floor(Date.now() / 1000) + life })}.sig`;
 
 class Memory {
   items = new Map<string, string>();
@@ -146,6 +146,18 @@ describe("browser-only apps", () => {
     expect(platform.local.getItem("multivrs:app_1:refresh")).toBeNull();
   });
 
+  test("opens the account page of the app that signed them in", async () => {
+    const { platform } = browser(auth());
+    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    await session.load();
+    await session.openAccount();
+    expect(platform.assigned).toEqual([]); // Nobody is signed in.
+
+    platform.local.setItem("multivrs:app_1:refresh", "rt_0");
+    await session.openAccount();
+    expect(platform.assigned).toEqual([`${ISSUER}/account`]);
+  });
+
   test("signing out ends the session at Auth too", async () => {
     const { platform, calls } = browser(auth());
     platform.local.setItem("multivrs:app_1:refresh", "rt_0");
@@ -192,6 +204,14 @@ describe("apps with a server", () => {
     await session.getToken();
     await session.getToken();
     expect(backend.asked).toEqual(["/api/auth/session"]);
+  });
+
+  test("opens the account page without being told the Auth address", async () => {
+    const { platform } = browser(() =>
+      Response.json({ signedIn: true, token: jwt(60), userId: "user_1" }),
+    );
+    await new ServerSession({}, platform).openAccount();
+    expect(platform.assigned).toEqual([`${ISSUER}/account`]);
   });
 
   test("gets a new token from the server when the old one is nearly spent", async () => {

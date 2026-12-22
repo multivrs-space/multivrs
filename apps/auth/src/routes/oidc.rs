@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::apps::{self, App, TwoFactor};
 use crate::error::{ApiError, ApiResult};
 use crate::html::{self, q};
+use crate::providers::Provider;
 use crate::ratelimit::MINUTE;
 use crate::routes::hosted::current_session;
 use crate::sessions::{self, Session};
@@ -38,8 +39,8 @@ pub fn router() -> Router<State> {
         .route("/oauth/userinfo", get(userinfo))
 }
 
-/// Lets a single-page app call the token, revoke and userinfo endpoints from
-/// its own site. The discovery document and public keys are open to anyone.
+/// Lets a single-page app call the token, revoke and userinfo endpoints, and
+/// the ones behind its own sign-in form, from its own site. The discovery document and public keys are open to anyone.
 pub async fn browser_access(
     HostApp(app): HostApp,
     request: axum::extract::Request,
@@ -47,7 +48,8 @@ pub async fn browser_access(
 ) -> Response {
     let path = request.uri().path();
     let public = path.starts_with("/.well-known/");
-    let api = matches!(path, "/oauth/token" | "/oauth/revoke" | "/oauth/userinfo");
+    let api = matches!(path, "/oauth/token" | "/oauth/revoke" | "/oauth/userinfo")
+        || path.starts_with(super::embedded::BASE);
     let origin = request
         .headers()
         .get(header::ORIGIN)
@@ -136,6 +138,18 @@ struct AuthorizeParams {
     prompt: Option<String>,
     /// `sign_up` opens the sign-up page instead of sign-in.
     screen_hint: Option<String>,
+    /// `google` or `github` goes straight there, for a button in the app's own
+    /// form. Nobody sees a page of ours on the way.
+    provider: Option<String>,
+    /// Why that didn't work, on the way back to the app.
+    provider_error: Option<String>,
+}
+
+/// Marks a return address whose sign-in began on a form inside the app.
+const FROM_APP: &str = "from_app=1";
+
+pub(super) fn came_from_app(return_to: &str) -> bool {
+    return_to.starts_with("/oauth/authorize?") && return_to.ends_with(FROM_APP)
 }
 
 fn redirect_with(redirect_uri: &str, pairs: &[(&str, &str)]) -> Response {
@@ -190,6 +204,33 @@ async fn authorize(
     }
     if params.code_challenge.is_some() && params.code_challenge_method.as_deref() != Some("S256") {
         return fail("invalid_request");
+    }
+
+    if let Some(reason) = params.provider_error.as_deref() {
+        let reason: String = reason.chars().take(200).collect();
+        return redirect_with(
+            redirect_uri,
+            &[
+                ("error", "access_denied"),
+                ("error_description", &reason),
+                ("state", state_param),
+            ],
+        );
+    }
+    if let Some(name) = params.provider.as_deref() {
+        let Some(provider) = Provider::parse(name).filter(|provider| provider.enabled(&app)) else {
+            return fail("access_denied");
+        };
+        // Back here afterwards, without asking for the provider again.
+        let rest: String = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(
+                url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+                    .filter(|(key, _)| !matches!(&**key, "provider" | "prompt" | "from_app")),
+            )
+            .finish();
+        let resume = format!("/oauth/authorize?{rest}&{FROM_APP}");
+        let start = format!("/oauth/{}/start?return_to={}", provider.as_str(), q(&resume));
+        return Redirect::to(&start).into_response();
     }
 
     let force_login = params.prompt.as_deref() == Some("login");

@@ -18,6 +18,7 @@ use crate::providers::{self, Provider};
 use crate::ratelimit::{MINUTE, TEN_MINUTES};
 use crate::restrictions;
 use crate::sessions::{self, Session};
+use crate::steps::{self, Context, SignUp, SignedIn, Step, claim_unverified, code_message};
 use crate::users::{self, User, WayIn, normalize_email};
 use crate::verify::{self, Ask, Checked, Purpose, Started};
 use crate::views::{self, CodeFor, Ctx};
@@ -177,65 +178,6 @@ fn asker(state: &State, jar: CookieJar) -> (CookieJar, String) {
     (jar.add(cookie), token)
 }
 
-/// Email a proof of address. `browser` is this browser's mark, for the link
-/// that goes with sign-in and verification emails when the app wants one.
-async fn send_code(
-    state: &State,
-    app: &App,
-    purpose: Purpose,
-    email: &str,
-    browser: &str,
-    return_to: &str,
-) -> anyhow::Result<()> {
-    let methods = &app.settings.methods;
-    let links = methods.email_link && matches!(purpose, Purpose::SignIn | Purpose::VerifyEmail);
-    let started = verify::start(
-        &state.db,
-        &state.config.code_secret,
-        Ask {
-            app_id: &app.id,
-            purpose,
-            target: email,
-            link_for: links.then_some(browser),
-            data: json!({ "return_to": return_to }),
-        },
-    )
-    .await?;
-    let Started::Sent { code, link } = started else {
-        return Ok(());
-    };
-    let message = match link {
-        Some(token) => {
-            let verifies = purpose == Purpose::VerifyEmail;
-            email::link(
-                app.display_name(),
-                verifies,
-                &email::Link {
-                    url: &format!(
-                        "{}/sign-in/link?token={token}",
-                        state.config.app_origin(&app.slug)
-                    ),
-                    color: app.brand_color(),
-                    ink: app.brand_ink(),
-                },
-                (verifies || methods.email_code).then_some(code.as_str()),
-            )
-        }
-        None => email::code(app.display_name(), purpose.as_str(), &code),
-    };
-    email::send(state, app, email, &message).await
-}
-
-/// How someone got in.
-pub(super) struct SignedIn<'a> {
-    pub user: &'a User,
-    pub method: &'a str,
-    /// The second step they passed, if they were asked for one.
-    pub second: Option<&'a str>,
-    /// True after a second step, or a passkey, which is two factors at once.
-    pub two_factor: bool,
-}
-
 /// Start a session and set its cookie.
 pub(super) async fn open_session(
     state: &State,
@@ -244,26 +186,8 @@ pub(super) async fn open_session(
     client: &Client,
     signed_in: SignedIn<'_>,
 ) -> sqlx::Result<CookieJar> {
-    let SignedIn {
-        user,
-        method,
-        second,
-        two_factor,
-    } = signed_in;
-    let (session, token) = sessions::create(&state.db, app, &user.id, client, two_factor).await?;
-    let mut data = json!({ "method": method, "session_id": session.id });
-    if let Some(second) = second {
-        data["second"] = json!(second);
-    }
-    audit::log(
-        &state.db,
-        &app.id,
-        Some(&user.id),
-        "session.created",
-        client,
-        data,
-    )
-    .await;
+    let method = signed_in.method;
+    let (_, token) = steps::start_session(state, app, client, signed_in).await?;
     let last_used = Cookie::build((LAST_USED_COOKIE, method_tag(method).to_string()))
         .http_only(true)
         .secure(state.config.cookie_secure)
@@ -434,92 +358,32 @@ async fn sign_in_password(
             ),
         )
     };
-    if !app.settings.methods.password {
-        return again(jar, "Password sign-in is turned off for this app.");
-    }
-    let usernames = app.settings.methods.username;
-    let typed = form.email.trim();
-    let email = normalize_email(typed);
-    let username = match email {
-        None if usernames => users::normalize_username(typed).ok(),
-        _ => None,
+    let (jar, browser) = asker(&state, jar);
+    let password = form.password.clone().unwrap_or_default();
+    let context = Context {
+        state: &state,
+        app: &app,
+        client: &client,
+        browser: &browser,
+        return_to: &return_to,
     };
-    let Some(identifier) = email.as_deref().or(username.as_deref()) else {
-        return again(
-            jar,
-            if usernames {
-                "Enter your email address or username."
-            } else {
-                "Enter a valid email address."
-            },
-        );
-    };
-    if limited(&state, format!("signin:ip:{}", client.key()), 30, MINUTE)
-        || limited(
-            &state,
-            format!("signin:{}:{identifier}", app.id),
-            10,
-            TEN_MINUTES,
-        )
-    {
-        return again(jar, "Too many attempts. Wait a few minutes and try again.");
-    }
-    let password = form.password.unwrap_or_default();
-    let found = match &email {
-        Some(email) => users::by_email(&state.db, &app.id, email).await,
-        None => users::by_username(&state.db, &app.id, identifier).await,
-    };
-    let user = match found {
-        Ok(user) => user,
-        Err(error) => return server_error(error.into()),
-    };
-    let stored = match &user {
-        Some(user) => users::password_hash(&state.db, &app.id, &user.id)
-            .await
-            .ok()
-            .flatten(),
-        None => None,
-    };
-    let matched = crypto::verify_password(password, stored)
-        .await
-        .unwrap_or(false);
-    let Some(user) = user.filter(|_| matched) else {
-        audit::log(
-            &state.db,
-            &app.id,
-            None,
-            "sign_in.failed",
-            &client,
-            json!({ "email": identifier, "method": "password" }),
-        )
-        .await;
-        return again(
-            jar,
-            if usernames {
-                "Email, username or password is incorrect."
-            } else {
-                "Email or password is incorrect."
-            },
-        );
-    };
-    if user.banned {
-        return again(jar, "This account can't sign in.");
-    }
-    if app.settings.require_email_verification && !user.email_verified {
-        let email = user.email.clone().unwrap_or_default();
-        let (jar, browser) = asker(&state, jar);
-        let purpose = Purpose::VerifyEmail;
-        if let Err(error) = send_code(&state, &app, purpose, &email, &browser, &return_to).await {
-            return server_error(error);
+    match steps::password(context, &form.email, password).await {
+        Ok(Step::Refused(message)) => again(jar, &message),
+        Ok(Step::CheckEmail(email)) => (jar, to_verify_email(&email, &return_to)).into_response(),
+        Ok(Step::Passed { user, method }) => {
+            finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await
         }
-        let next = format!(
-            "/verify-email?email={}&return_to={}",
-            q(&email),
-            q(&return_to)
-        );
-        return (jar, Redirect::to(&next)).into_response();
+        Err(error) => server_error(error),
     }
-    finish_sign_in(&state, &app, jar, &client, &user, "password", &return_to).await
+}
+
+/// On to typing the code that proves an address.
+fn to_verify_email(email: &str, return_to: &str) -> Redirect {
+    Redirect::to(&format!(
+        "/verify-email?email={}&return_to={}",
+        q(email),
+        q(return_to)
+    ))
 }
 
 // ---------------------------------------------------------- email codes
@@ -600,41 +464,26 @@ async fn sign_in_code_start(
         ))
         .into_response()
     };
-    if !app.settings.methods.emails() {
-        return back("Signing in by email is turned off for this app.");
-    }
-    let Some(email) = normalize_email(&form.email) else {
-        return back("Enter your email address and we'll send it there.");
-    };
-    if limited(&state, format!("code:ip:{}", client.key()), 20, TEN_MINUTES)
-        || limited(&state, format!("code:{}:{email}", app.id), 5, TEN_MINUTES)
-    {
-        return back("Too many codes requested. Wait a few minutes and try again.");
-    }
-    let user = match users::by_email(&state.db, &app.id, &email).await {
-        Ok(user) => user,
-        Err(error) => return server_error(error.into()),
-    };
-    if user.is_none() {
-        match restrictions::refusal(&state.db, &app, &email).await {
-            Ok(Some(reason)) => return back(reason),
-            Ok(None) => {}
-            Err(error) => return server_error(error.into()),
-        }
-    }
     let (jar, browser) = asker(&state, jar);
-    if !user.is_some_and(|user| user.banned)
-        && let Err(error) =
-            send_code(&state, &app, Purpose::SignIn, &email, &browser, &return_to).await
-    {
-        return server_error(error);
+    let context = Context {
+        state: &state,
+        app: &app,
+        client: &client,
+        browser: &browser,
+        return_to: &return_to,
+    };
+    match steps::send_sign_in_code(context, &form.email).await {
+        Ok(Err(message)) => back(&message),
+        Ok(Ok(email)) => {
+            let next = format!(
+                "/sign-in/code?email={}&return_to={}",
+                q(&email),
+                q(&return_to)
+            );
+            (jar, Redirect::to(&next)).into_response()
+        }
+        Err(error) => server_error(error),
     }
-    let next = format!(
-        "/sign-in/code?email={}&return_to={}",
-        q(&email),
-        q(&return_to)
-    );
-    (jar, Redirect::to(&next)).into_response()
 }
 
 #[derive(Deserialize)]
@@ -643,13 +492,6 @@ struct CodeForm {
     return_to: Option<String>,
     email: String,
     code: String,
-}
-
-fn code_message(result: &Checked) -> &'static str {
-    match result {
-        Checked::Wrong => "That code is incorrect. Check it and try again.",
-        _ => "That code has expired or been used too many times. Send a new one.",
-    }
 }
 
 async fn sign_in_code_verify(
@@ -678,173 +520,21 @@ async fn sign_in_code_verify(
     if !app.settings.methods.email_code {
         return retry("Open the link in the email to sign in.");
     }
-    if limited(&state, format!("verify:ip:{}", client.key()), 30, MINUTE) {
-        return retry("Too many attempts. Wait a minute and try again.");
-    }
-    let result = match verify::check(
-        &state.db,
-        &state.config.code_secret,
-        &app.id,
-        Purpose::SignIn,
-        &email,
-        &form.code,
-    )
-    .await
-    {
-        Ok(result) => result,
-        Err(error) => return server_error(error.into()),
+    let context = Context {
+        state: &state,
+        app: &app,
+        client: &client,
+        browser: "",
+        return_to: &return_to,
     };
-    if !matches!(result, Checked::Ok(_)) {
-        audit::log(
-            &state.db,
-            &app.id,
-            None,
-            "sign_in.failed",
-            &client,
-            json!({ "email": email, "method": "email_code" }),
-        )
-        .await;
-        return retry(code_message(&result));
-    }
-    match user_for_email(&state, &app, &client, &email, "email_code").await {
-        Ok(Ok(user)) => {
-            finish_sign_in(&state, &app, jar, &client, &user, "email_code", &return_to).await
+    match steps::check_sign_in_code(context, &email, &form.code).await {
+        Ok(Step::Passed { user, method }) => {
+            finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await
         }
-        Ok(Err(reason)) => retry(reason),
+        Ok(Step::Refused(message)) => retry(&message),
+        Ok(Step::CheckEmail(_)) => Redirect::to("/sign-in").into_response(),
         Err(error) => server_error(error),
     }
-}
-
-/// The account for an address someone has just proved is theirs, made on the
-/// spot for a new one. The inner error is for them to read.
-pub(super) async fn user_for_email(
-    state: &State,
-    app: &App,
-    client: &Client,
-    email: &str,
-    method: &str,
-) -> anyhow::Result<Result<User, &'static str>> {
-    if let Some(user) = users::by_email(&state.db, &app.id, email).await? {
-        if user.banned {
-            return Ok(Err("This account can't sign in."));
-        }
-        if !user.email_verified {
-            claim_unverified(state, app, &user.id).await?;
-        }
-        return Ok(Ok(user));
-    }
-    if let Some(reason) = restrictions::refusal(&state.db, app, email).await? {
-        return Ok(Err(reason));
-    }
-    let user = create_user(state, app, email, NewUser::default()).await?;
-    audit::log(
-        &state.db,
-        &app.id,
-        Some(&user.id),
-        "user.created",
-        client,
-        json!({ "method": method }),
-    )
-    .await;
-    Ok(Ok(user))
-}
-
-/// Mark an address verified, now its code or link has been used.
-pub(super) async fn verified_user(
-    state: &State,
-    app: &App,
-    client: &Client,
-    email: &str,
-) -> anyhow::Result<Result<User, &'static str>> {
-    let Some(user) = users::by_email(&state.db, &app.id, email)
-        .await?
-        .filter(|user| !user.banned)
-    else {
-        return Ok(Err("This account can't sign in."));
-    };
-    mark_verified(state, app, &user.id).await?;
-    audit::log(
-        &state.db,
-        &app.id,
-        Some(&user.id),
-        "email.verified",
-        client,
-        json!({}),
-    )
-    .await;
-    Ok(Ok(user))
-}
-
-/// Someone just proved they own an address whose account was never verified.
-/// Whatever was set up before that proof (a password, passkeys, two-factor,
-/// sessions) may belong to someone else who typed the address, so it goes.
-async fn claim_unverified(state: &State, app: &App, user_id: &str) -> anyhow::Result<()> {
-    let mut tx = state.db.begin().await?;
-    sqlx::query("DELETE FROM identities WHERE app_id = $1 AND user_id = $2 AND kind = 'password'")
-        .bind(&app.id)
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM passkeys WHERE app_id = $1 AND user_id = $2")
-        .bind(&app.id)
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
-    second_factor::turn_off(&mut tx, &app.id, user_id).await?;
-    users::mark_verified(&mut tx, &app.id, user_id).await?;
-    tx.commit().await?;
-    sessions::revoke_all(&state.db, &app.id, user_id, None).await?;
-    Ok(())
-}
-
-async fn mark_verified(state: &State, app: &App, user_id: &str) -> anyhow::Result<()> {
-    let mut tx = state.db.begin().await?;
-    users::mark_verified(&mut tx, &app.id, user_id).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-/// What someone gave when signing up. The default is an address they proved
-/// with an emailed code or link, and nothing else.
-struct NewUser<'a> {
-    verified: bool,
-    name: Option<&'a str>,
-    username: Option<&'a str>,
-    password_hash: Option<&'a str>,
-}
-
-impl Default for NewUser<'_> {
-    fn default() -> Self {
-        Self {
-            verified: true,
-            name: None,
-            username: None,
-            password_hash: None,
-        }
-    }
-}
-
-async fn create_user(
-    state: &State,
-    app: &App,
-    email: &str,
-    new: NewUser<'_>,
-) -> anyhow::Result<User> {
-    let mut tx = state.db.begin().await?;
-    let mut user = users::create(&mut tx, &app.id, email, new.verified, new.name, None).await?;
-    if let Some(username) = new.username {
-        sqlx::query("UPDATE users SET username = $2 WHERE id = $1")
-            .bind(&user.id)
-            .bind(username)
-            .execute(&mut *tx)
-            .await?;
-        user.username = Some(username.to_string());
-    }
-    if let Some(hash) = new.password_hash {
-        users::set_password(&mut tx, &app.id, &user.id, hash).await?;
-    }
-    tx.commit().await?;
-    Ok(user)
 }
 
 // ---------------------------------------------------------------- sign up
@@ -865,6 +555,14 @@ fn render_sign_up(
         typed,
         error,
     )
+}
+
+/// A name as typed, tidied. None when there isn't one.
+pub(super) fn tidy_name(typed: Option<&str>) -> Option<String> {
+    typed
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| name.chars().take(100).collect())
 }
 
 async fn sign_up_page(
@@ -923,12 +621,7 @@ async fn sign_up(
     }
     let return_to = safe_return(form.return_to.as_deref());
     let (jar, token) = csrf(&state, jar);
-    let name = form
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .map(|n| n.chars().take(100).collect::<String>());
+    let name = tidy_name(form.name.as_deref());
     let again = |jar: CookieJar, message: &str| {
         with_jar(
             jar,
@@ -946,142 +639,27 @@ async fn sign_up(
             ),
         )
     };
-    if !app.settings.methods.password {
-        return again(jar, "Sign up by email instead.");
-    }
-    let Some(email) = normalize_email(&form.email) else {
-        return again(jar, "Enter a valid email address.");
-    };
-    if limited(
-        &state,
-        format!("signup:ip:{}", client.key()),
-        10,
-        TEN_MINUTES,
-    ) {
-        return again(
-            jar,
-            "Too many sign-ups from this network. Wait a few minutes and try again.",
-        );
-    }
-    match restrictions::refusal(&state.db, &app, &email).await {
-        Ok(Some(reason)) => return again(jar, reason),
-        Ok(None) => {}
-        Err(error) => return server_error(error.into()),
-    }
-    if let Some(reason) = restrictions::password_refusal(
-        &app.settings,
-        &state.http,
-        state.config.leaked_password_check,
-        &state.config.leaked_password_url,
-        &form.password,
-    )
-    .await
-    {
-        return again(jar, &reason);
-    }
-    let existing = match users::by_email(&state.db, &app.id, &email).await {
-        Ok(existing) => existing,
-        Err(error) => return server_error(error.into()),
-    };
-    let username = if app.settings.methods.username {
-        let username = match users::normalize_username(form.username.as_deref().unwrap_or("")) {
-            Ok(username) => username,
-            Err(reason) => return again(jar, reason),
-        };
-        // Checked before the address is looked at, so a taken username says
-        // nothing about who has an account.
-        match users::by_username(&state.db, &app.id, &username).await {
-            Ok(Some(owner)) if existing.as_ref().is_none_or(|user| user.id != owner.id) => {
-                return again(jar, "That username is taken. Try another.");
-            }
-            Ok(_) => Some(username),
-            Err(error) => return server_error(error.into()),
-        }
-    } else {
-        None
-    };
     let (jar, browser) = asker(&state, jar);
-    let next = format!(
-        "/verify-email?email={}&return_to={}",
-        q(&email),
-        q(&return_to)
-    );
-    let verify_next = (jar.clone(), Redirect::to(&next)).into_response();
-    let hash = match crypto::hash_password(form.password.clone()).await {
-        Ok(hash) => hash,
-        Err(error) => return server_error(error),
+    let context = Context {
+        state: &state,
+        app: &app,
+        client: &client,
+        browser: &browser,
+        return_to: &return_to,
     };
-    match existing {
-        Some(user) if user.email_verified => {
-            // Tell the owner by email; the page looks the same as a new sign-up.
-            let notice = email::already_registered(app.display_name());
-            if let Err(error) = email::send(&state, &app, &email, &notice).await {
-                return server_error(error);
-            }
-            if app.settings.require_email_verification {
-                return verify_next;
-            }
-            again(
-                jar,
-                "An account with this email already exists. Sign in instead.",
-            )
+    let new = SignUp {
+        email: &form.email,
+        password: &form.password,
+        name: name.as_deref(),
+        username: form.username.as_deref(),
+    };
+    match steps::sign_up(context, new).await {
+        Ok(Step::Refused(message)) => again(jar, &message),
+        Ok(Step::CheckEmail(email)) => (jar, to_verify_email(&email, &return_to)).into_response(),
+        Ok(Step::Passed { user, method }) => {
+            finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await
         }
-        Some(user) => {
-            // Never verified: whoever proves the address now owns the account.
-            let result = async {
-                let mut tx = state.db.begin().await?;
-                users::set_password(&mut tx, &app.id, &user.id, &hash).await?;
-                tx.commit().await?;
-                if let Some(username) = &username {
-                    users::set_username(&state.db, &app.id, &user.id, username).await?;
-                }
-                let purpose = Purpose::VerifyEmail;
-                send_code(&state, &app, purpose, &email, &browser, &return_to).await
-            }
-            .await;
-            match result {
-                Ok(()) => verify_next,
-                Err(error) => server_error(error),
-            }
-        }
-        None => {
-            // A password sign-up proves nothing about the address until a code is entered.
-            let user = match create_user(
-                &state,
-                &app,
-                &email,
-                NewUser {
-                    verified: false,
-                    name: name.as_deref(),
-                    username: username.as_deref(),
-                    password_hash: Some(&hash),
-                },
-            )
-            .await
-            {
-                Ok(user) => user,
-                Err(error) => return server_error(error),
-            };
-            audit::log(
-                &state.db,
-                &app.id,
-                Some(&user.id),
-                "user.created",
-                &client,
-                json!({ "method": "password" }),
-            )
-            .await;
-            if app.settings.require_email_verification {
-                let purpose = Purpose::VerifyEmail;
-                if let Err(error) =
-                    send_code(&state, &app, purpose, &email, &browser, &return_to).await
-                {
-                    return server_error(error);
-                }
-                return verify_next;
-            }
-            finish_sign_in(&state, &app, jar, &client, &user, "password", &return_to).await
-        }
+        Err(error) => server_error(error),
     }
 }
 
@@ -1133,40 +711,21 @@ async fn verify_email(
         ))
         .into_response()
     };
-    if limited(&state, format!("verify:ip:{}", client.key()), 30, MINUTE) {
-        return retry("Too many attempts. Wait a minute and try again.");
-    }
-    let result = match verify::check(
-        &state.db,
-        &state.config.code_secret,
-        &app.id,
-        Purpose::VerifyEmail,
-        &email,
-        &form.code,
-    )
-    .await
-    {
-        Ok(result) => result,
-        Err(error) => return server_error(error.into()),
+    let context = Context {
+        state: &state,
+        app: &app,
+        client: &client,
+        browser: "",
+        return_to: &return_to,
     };
-    if !matches!(result, Checked::Ok(_)) {
-        return retry(code_message(&result));
+    match steps::verify_email(context, &email, &form.code).await {
+        Ok(Step::Passed { user, method }) => {
+            finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await
+        }
+        Ok(Step::Refused(message)) => retry(&message),
+        Ok(Step::CheckEmail(_)) => Redirect::to("/sign-in").into_response(),
+        Err(error) => server_error(error),
     }
-    let user = match verified_user(&state, &app, &client, &email).await {
-        Ok(Ok(user)) => user,
-        Ok(Err(reason)) => return retry(reason),
-        Err(error) => return server_error(error),
-    };
-    finish_sign_in(
-        &state,
-        &app,
-        jar,
-        &client,
-        &user,
-        "email_verification",
-        &return_to,
-    )
-    .await
 }
 
 async fn verify_email_resend(
@@ -1184,14 +743,14 @@ async fn verify_email_resend(
         return Redirect::to("/sign-in").into_response();
     };
     let (jar, browser) = asker(&state, jar);
-    let purpose = Purpose::VerifyEmail;
-    if !limited(&state, format!("code:{}:{email}", app.id), 5, TEN_MINUTES)
-        && !limited(&state, format!("code:ip:{}", client.key()), 20, TEN_MINUTES)
-        && let Ok(Some(user)) = users::by_email(&state.db, &app.id, &email).await
-        && !user.email_verified
-        && !user.banned
-        && let Err(error) = send_code(&state, &app, purpose, &email, &browser, &return_to).await
-    {
+    let context = Context {
+        state: &state,
+        app: &app,
+        client: &client,
+        browser: &browser,
+        return_to: &return_to,
+    };
+    if let Err(error) = steps::resend_verification(context, &email).await {
         return server_error(error);
     }
     let next = format!(
@@ -1245,13 +804,14 @@ async fn forgot(
         ))
         .into_response();
     };
-    if !limited(&state, format!("code:{}:{email}", app.id), 5, TEN_MINUTES)
-        && !limited(&state, format!("code:ip:{}", client.key()), 20, TEN_MINUTES)
-        && let Ok(Some(user)) = users::by_email(&state.db, &app.id, &email).await
-        && !user.banned
-        && let Err(error) =
-            send_code(&state, &app, Purpose::ResetPassword, &email, "", &return_to).await
-    {
+    let context = Context {
+        state: &state,
+        app: &app,
+        client: &client,
+        browser: "",
+        return_to: &return_to,
+    };
+    if let Err(error) = steps::forgot_password(context, &email).await {
         return server_error(error);
     }
     Redirect::to(&format!(
@@ -1327,74 +887,21 @@ async fn reset(
             render_reset(&app, &token, &email, &return_to, Some(message)),
         )
     };
-    if limited(&state, format!("verify:ip:{}", client.key()), 30, MINUTE) {
-        return again(jar, "Too many attempts. Wait a minute and try again.");
-    }
-    // Check the password first, so a refused password does not use up the code.
-    if let Some(reason) = restrictions::password_refusal(
-        &app.settings,
-        &state.http,
-        state.config.leaked_password_check,
-        &state.config.leaked_password_url,
-        &form.password,
-    )
-    .await
-    {
-        return again(jar, &reason);
-    }
-    let result = match verify::check(
-        &state.db,
-        &state.config.code_secret,
-        &app.id,
-        Purpose::ResetPassword,
-        &email,
-        &form.code,
-    )
-    .await
-    {
-        Ok(result) => result,
-        Err(error) => return server_error(error.into()),
+    let context = Context {
+        state: &state,
+        app: &app,
+        client: &client,
+        browser: "",
+        return_to: &return_to,
     };
-    if !matches!(result, Checked::Ok(_)) {
-        return again(jar, code_message(&result));
+    match steps::reset_password(context, &email, &form.code, &form.password).await {
+        Ok(Step::Passed { user, method }) => {
+            finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await
+        }
+        Ok(Step::Refused(message)) => again(jar, &message),
+        Ok(Step::CheckEmail(_)) => Redirect::to("/sign-in").into_response(),
+        Err(error) => server_error(error),
     }
-    let user = match users::by_email(&state.db, &app.id, &email).await {
-        Ok(Some(user)) if !user.banned => user,
-        Ok(_) => return again(jar, "This account can't sign in."),
-        Err(error) => return server_error(error.into()),
-    };
-    let outcome = async {
-        let hash = crypto::hash_password(form.password.clone()).await?;
-        let mut tx = state.db.begin().await?;
-        users::set_password(&mut tx, &app.id, &user.id, &hash).await?;
-        users::mark_verified(&mut tx, &app.id, &user.id).await?;
-        tx.commit().await?;
-        sessions::revoke_all(&state.db, &app.id, &user.id, None).await?;
-        anyhow::Ok(())
-    }
-    .await;
-    if let Err(error) = outcome {
-        return server_error(error);
-    }
-    audit::log(
-        &state.db,
-        &app.id,
-        Some(&user.id),
-        "password.reset",
-        &client,
-        json!({}),
-    )
-    .await;
-    finish_sign_in(
-        &state,
-        &app,
-        jar,
-        &client,
-        &user,
-        "password_reset",
-        &return_to,
-    )
-    .await
 }
 
 // ------------------------------------------------- Google and GitHub
@@ -1582,6 +1089,14 @@ async fn provider_callback(
     };
     let Some((verifier, return_to, link_user_id)) = saved else {
         return fail("Sign-in took too long or was already used. Try again.");
+    };
+    // Started from a form inside the app itself: that's where a failure belongs.
+    let fail = |message: &str| {
+        if super::oidc::came_from_app(&return_to) {
+            let back = format!("{return_to}&provider_error={}", q(message));
+            return Redirect::to(&back).into_response();
+        }
+        fail(message)
     };
     if params.error.is_some() {
         return fail(&format!("{} sign-in was cancelled.", provider.label()));
@@ -1916,6 +1431,18 @@ pub(super) async fn prove(
     }
 }
 
+/// Tell someone a backup code was used, in case it wasn't them.
+pub(super) async fn tell_backup_used(state: &State, app: &App, user: &User) {
+    tell(
+        state,
+        app,
+        user,
+        "Backup code used",
+        "Someone signed in with a backup code",
+    )
+    .await;
+}
+
 /// Tell someone their sign-in changed. The change is done, so an email that
 /// fails to send must not undo it.
 pub(super) async fn tell(state: &State, app: &App, user: &User, subject: &str, what: &str) {
@@ -1973,12 +1500,7 @@ async fn account_profile(
         Ok(found) => found,
         Err(response) => return response,
     };
-    let name = form
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .map(|n| n.chars().take(100).collect::<String>());
+    let name = tidy_name(form.name.as_deref());
     let image = form
         .image_url
         .as_deref()

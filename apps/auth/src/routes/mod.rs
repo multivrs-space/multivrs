@@ -3,6 +3,7 @@ pub mod admin_activity;
 pub mod admin_invitations;
 pub mod assets;
 pub mod email_links;
+pub mod embedded;
 pub mod hosted;
 pub mod oidc;
 pub mod passkeys;

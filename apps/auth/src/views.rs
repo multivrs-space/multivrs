@@ -4,7 +4,7 @@
 use axum::response::Html;
 use chrono::{DateTime, Utc};
 
-use crate::apps::{App, SignUpMode, TwoFactor};
+use crate::apps::{App, Layout, SignUpMode, TwoFactor};
 use crate::html::{esc, hidden, q};
 use crate::passkeys::SavedPasskey;
 use crate::providers::Provider;
@@ -194,23 +194,79 @@ fn secured(app: &App) -> String {
     )
 }
 
-/// The centred layout every sign-in page shares: header on the page,
-/// actions in the panel, a line under it, and the footer.
+/// "Back to website", when the app says where that is.
+fn home_link(app: &App) -> String {
+    match app.settings.branding.home_url.as_deref() {
+        Some(url) if url.starts_with("https://") => format!(
+            "<a class=\"home\" href=\"{}\">{}<span>Back to website</span></a>",
+            esc(url),
+            icon::arrow()
+        ),
+        _ => String::new(),
+    }
+}
+
+/// The app's own picture, or folds of light drawn from its colour.
+fn artwork(app: &App) -> String {
+    match app.settings.branding.image_url.as_deref() {
+        Some(url) if url.starts_with("https://") => format!(
+            "<img class=\"photo\" src=\"{}\" alt=\"\" referrerpolicy=\"no-referrer\">",
+            esc(url)
+        ),
+        _ => "<div class=\"folds\" aria-hidden=\"true\"></div>".to_string(),
+    }
+}
+
+/// Put a sign-in page's form into the layout the app chose.
+fn laid_out(app: &App, shell: &str) -> String {
+    let home = home_link(app);
+    let branding = &app.settings.branding;
+    match branding.layout {
+        Layout::Centered => format!("{home}{shell}"),
+        Layout::Cover => format!(
+            "<div class=\"cover\"><div class=\"art\">{}</div>{home}{shell}</div>",
+            artwork(app)
+        ),
+        Layout::Split => {
+            let line = |tag: &str, text: Option<&str>| {
+                text.map(|text| format!("<p class=\"{tag}\">{}</p>", esc(text)))
+                    .unwrap_or_default()
+            };
+            format!(
+                "<div class=\"split\"><aside class=\"art\">{}\
+                 <div class=\"art-top\"><div class=\"who\">{}<span>{}</span></div>{home}</div>\
+                 <div class=\"pitch\">{}{}</div></aside>\
+                 <div class=\"side\">{home}{shell}</div></div>",
+                artwork(app),
+                mark(app),
+                esc(app.display_name()),
+                line("headline", branding.headline.as_deref()),
+                line("tagline", branding.tagline.as_deref()),
+            )
+        }
+    }
+}
+
+/// What every sign-in page shares: header on the page, actions in the panel,
+/// a line under it, and the footer, in the app's layout.
 fn auth_page(app: &App, title: &str, head: &str, panel: &str, after: &str) -> Html<String> {
     document(
         Some(app),
         title,
-        &format!(
-            "<div class=\"shell\"><main class=\"stack\">\
+        &laid_out(
+            app,
+            &format!(
+                "<div class=\"shell\"><main class=\"stack\">\
              <header class=\"head rise\" style=\"--i:0\">{head}</header>\
              <section class=\"panel rise\" style=\"--i:1\">{panel}</section>\
              {}</main>{}</div>",
-            if after.is_empty() {
-                String::new()
-            } else {
-                format!("<p class=\"after rise\" style=\"--i:2\">{after}</p>")
-            },
-            secured(app)
+                if after.is_empty() {
+                    String::new()
+                } else {
+                    format!("<p class=\"after rise\" style=\"--i:2\">{after}</p>")
+                },
+                secured(app)
+            ),
         ),
     )
 }

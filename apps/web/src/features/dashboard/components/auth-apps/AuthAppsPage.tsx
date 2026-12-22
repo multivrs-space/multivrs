@@ -57,7 +57,7 @@ export function AuthAppsPage({
     <PageBody>
       <DashboardPageHeader
         actions={canCreate ? createButton : undefined}
-        description="Sign-in pages, users and sessions for the apps you build. Each Auth app has its own users and address, with a Production and a Development side."
+        description="Sign-in, users and sessions for the apps you build. Each Auth app has its own users and address, with a Production and a Development side."
         eyebrow={scope === "~" ? `${teamSlug} · All projects` : scope}
         title="Auth"
       />
@@ -101,7 +101,7 @@ export function AuthAppsPage({
         <DashCard>
           <EmptyState
             actions={canCreate ? createButton : undefined}
-            description="Create an app and you get a sign-in page at its own address, ready for your first user. Then connect it to your code with three variables."
+            description="Create an app, connect it to your code with a few variables, and put the sign-in form on a page of your own site."
             glyph={LiveFingerprint}
             title="No Auth apps yet"
           />

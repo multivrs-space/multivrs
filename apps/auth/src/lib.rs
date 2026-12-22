@@ -21,6 +21,7 @@ pub mod restrictions;
 pub mod routes;
 pub mod second_factor;
 pub mod sessions;
+pub mod steps;
 pub mod users;
 pub mod verify;
 pub mod views;
@@ -84,6 +85,10 @@ pub fn router(state: State) -> Router {
         .merge(routes::waitlist::router())
         .merge(routes::two_factor::router())
         .merge(routes::oidc::router().layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            routes::oidc::browser_access,
+        )))
+        .merge(routes::embedded::router().layer(axum::middleware::from_fn_with_state(
             state.clone(),
             routes::oidc::browser_access,
         )))
