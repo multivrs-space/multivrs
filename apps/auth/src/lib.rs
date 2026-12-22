@@ -11,6 +11,7 @@ pub mod audit;
 pub mod challenge;
 pub mod claims;
 pub mod config;
+pub mod cookies;
 pub mod crypto;
 pub mod email;
 pub mod error;
@@ -127,6 +128,10 @@ pub fn router(state: State) -> Router {
         .merge(routes::admin_sender::router())
         .merge(routes::assets::router())
         .layer(axum::middleware::from_fn(words::speak))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            cookies::lock,
+        ))
         .layer(axum::middleware::map_response(security_headers))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -303,9 +308,9 @@ impl FromRequestParts<State> for HostApp {
             )
                 .into_response()
         };
-        let slug = state.config.slug_from_host(host);
-        let found = match &slug {
-            Some(slug) => apps::by_slug(&state.db, slug).await,
+        let ours = state.config.slug_from_host(host);
+        let found = match &ours {
+            Some((slug, _)) => apps::by_slug(&state.db, slug).await,
             None => {
                 let name = host.split(':').next().unwrap_or_default();
                 apps::by_domain(&state.db, &name.to_ascii_lowercase()).await
@@ -314,7 +319,10 @@ impl FromRequestParts<State> for HostApp {
         match found {
             Ok(Some(app)) => {
                 let mut app = app.with_limits();
-                app.on_domain = Some(slug.is_none());
+                app.came_to = Some(match ours {
+                    Some((slug, base)) => format!("{slug}.{base}"),
+                    None => app.domain.clone().unwrap_or_default(),
+                });
                 words::choose(&app);
                 Ok(Self(app))
             }

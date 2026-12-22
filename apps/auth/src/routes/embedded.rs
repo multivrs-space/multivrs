@@ -5,7 +5,7 @@
 //! `/api/auth` routes, and keeps the tokens in its own cookies. A
 //! browser-only app calls it from an origin its settings allow.
 
-use axum::extract::{FromRequestParts, State as AxState};
+use axum::extract::{FromRequestParts, Query, State as AxState};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use axum::routing::{get, post};
@@ -13,15 +13,19 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{hosted, oidc, waitlist};
+use super::{email_links, hosted, oidc, social, waitlist};
 use crate::account::tell_backup_used;
 use crate::apps::{self, App, SignUpMode, TwoFactor};
 use crate::error::{ApiError, ApiResult};
 use crate::providers::{self, Provider};
-use crate::steps::{self, Context, Entered, Held, SecondStep, SignUp, SignedIn, Stage, Step};
+use crate::ratelimit::MINUTE;
+use crate::steps::{
+    self, Context, Entered, Held, SecondStep, SetUp, SignUp, SignedIn, Stage, Step,
+};
 use crate::users::{self, User, normalize_email};
 use crate::{
-    Client, HostApp, State, audit, challenge, google, guests, second_factor, sessions, words,
+    Client, HostApp, State, audit, challenge, crypto, google, guests, invitations, second_factor,
+    sessions, verify, views, words,
 };
 
 pub const BASE: &str = "/v1/flow/";
@@ -33,6 +37,13 @@ pub fn router() -> Router<State> {
         .route("/v1/flow/code", post(send_code))
         .route("/v1/flow/code/verify", post(check_code))
         .route("/v1/flow/second-factor", post(second))
+        .route("/v1/flow/second-factor/start", post(start_second))
+        .route("/v1/flow/second-factor/confirm", post(confirm_second))
+        .route("/v1/flow/arrive", post(arrive))
+        .route("/v1/flow/provider/email", post(provider_email))
+        .route("/v1/flow/provider/verify", post(provider_verify))
+        .route("/v1/flow/link", post(link))
+        .route("/v1/flow/link/open", post(open_link))
         .route("/v1/flow/sign-up", post(sign_up))
         .route("/v1/flow/email/verify", post(verify_email))
         .route("/v1/flow/email/resend", post(resend))
@@ -57,6 +68,10 @@ struct Caller {
     session: Option<String>,
     /// The puzzle this browser solved, for apps that ask for one.
     proof: Option<String>,
+    /// This browser's mark, for links in emails it asks for.
+    browser: Option<String>,
+    /// Where on their site they were going.
+    return_to: Option<String>,
 }
 
 impl FromRequestParts<State> for Caller {
@@ -78,6 +93,7 @@ impl FromRequestParts<State> for Caller {
                 .filter(|value| !value.is_empty())
         };
         let (session, proof) = (own("x-multivrs-session"), own("x-multivrs-proof"));
+        let (browser, return_to) = (own("x-multivrs-browser"), own("x-multivrs-return-to"));
         if let Some(auth) = text(&parts.headers, header::AUTHORIZATION) {
             let key = auth
                 .strip_prefix("Bearer ")
@@ -101,6 +117,8 @@ impl FromRequestParts<State> for Caller {
                 server: true,
                 session,
                 proof,
+                browser,
+                return_to,
             });
         }
         match text(&parts.headers, header::ORIGIN) {
@@ -110,6 +128,8 @@ impl FromRequestParts<State> for Caller {
                 server: false,
                 session,
                 proof,
+                browser,
+                return_to,
             }),
             _ => Err(ApiError::Unauthorized),
         }
@@ -143,9 +163,17 @@ impl Caller {
             state,
             app: &self.app,
             client: &self.client,
-            // Codes alone: an emailed link would open a page of ours.
-            browser: "",
-            return_to: "/account",
+            // Codes alone until we know which page of theirs a link can open.
+            browser: match &self.app.settings.pages.sign_in_url {
+                Some(_) => self.browser.as_deref().unwrap_or_default(),
+                None => "",
+            },
+            return_to: self
+                .return_to
+                .as_deref()
+                .filter(|path| path.len() <= 2000 && hosted::safe_return(Some(path)) == **path)
+                .unwrap_or("/"),
+            in_app: true,
         }
     }
 
@@ -173,8 +201,15 @@ impl Caller {
             return Ok(Json(json!({ "status": "second_factor", "step": step })));
         }
         if app.settings.two_factor == TwoFactor::Required && !user.guest {
-            // Turning it on happens on the hosted page, so no tokens yet.
-            return Ok(Json(json!({ "status": "set_up_second_factor" })));
+            let held = Held {
+                user_id: user.id.clone(),
+                method: method.into(),
+                ..Default::default()
+            };
+            let step = steps::hold(state, app, Stage::SetUp, &held, 30).await?;
+            return Ok(Json(
+                json!({ "status": "set_up_second_factor", "step": step }),
+            ));
         }
         let signed_in = SignedIn {
             user,
@@ -239,10 +274,24 @@ fn address(typed: &str) -> ApiResult<String> {
     normalize_email(typed).ok_or_else(|| refused("Enter a valid email address."))
 }
 
+#[derive(Deserialize)]
+struct OptionParams {
+    /// The token in an invitation link, to fill in the address it went to.
+    invite: Option<String>,
+}
+
 /// What the form should show. Nothing here is secret: the hosted page shows
 /// the same to anyone.
-async fn options(AxState(state): AxState<State>, caller: Caller) -> ApiResult<Json<Value>> {
+async fn options(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Query(params): Query<OptionParams>,
+) -> ApiResult<Json<Value>> {
     let app = &caller.app;
+    let invited = match params.invite.as_deref() {
+        Some(token) => invitations::email_for(&state.db, &app.id, token).await?,
+        None => None,
+    };
     let settings = &app.settings;
     let methods = &settings.methods;
     let providers = Provider::on(settings);
@@ -255,7 +304,7 @@ async fn options(AxState(state): AxState<State>, caller: Caller) -> ApiResult<Js
         "color": app.brand_color(),
         "ink": app.brand_ink(),
         "password": methods.password,
-        // A link would open a page of ours, so those apps send a code here too.
+        // The form always takes a code, which comes with any link.
         "email_code": methods.emails(),
         "username": methods.username,
         "providers": ids,
@@ -270,6 +319,7 @@ async fn options(AxState(state): AxState<State>, caller: Caller) -> ApiResult<Js
         "bot_protection": settings.bot_protection,
         "one_tap_client_id": one_tap,
         "development": app.is_development(),
+        "invited_email": invited,
         "phrases": words::current().all(),
     })))
 }
@@ -471,7 +521,6 @@ async fn terms(
     Json(body): Json<StepBody>,
 ) -> ApiResult<Json<Value>> {
     let app = &caller.app;
-    let expired = || ApiError::BadRequest("expired", "Sign-in took too long. Start again.".into());
     let held = steps::spend(&state, app, Stage::Terms, &body.step)
         .await?
         .ok_or_else(expired)?;
@@ -487,6 +536,250 @@ async fn terms(
         two_factor: held.second.is_some(),
     };
     caller.sign_in(&state, signed_in).await
+}
+
+fn expired() -> ApiError {
+    ApiError::BadRequest("expired", "Sign-in took too long. Start again.".into())
+}
+
+/// What their authenticator app needs, when the app wants everyone to have one.
+async fn start_second(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Json(body): Json<StepBody>,
+) -> ApiResult<Json<Value>> {
+    let found = steps::begin_set_up(&state, &caller.app, &body.step).await?;
+    let (user, secret) = found.ok_or_else(expired)?;
+    let account = user.email.as_deref().unwrap_or(&user.id);
+    let url = second_factor::otpauth_url(caller.app.display_name(), account, &secret);
+    Ok(Json(json!({
+        "status": "set_up_second_factor",
+        "step": body.step,
+        "secret": second_factor::base32(&secret),
+        "qr_svg": views::qr_svg(&url),
+        "url": url,
+    })))
+}
+
+/// Their first code. The answer has their backup codes, to show once,
+/// whatever comes next.
+async fn confirm_second(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Json(body): Json<SecondBody>,
+) -> ApiResult<Json<Value>> {
+    let Caller { app, client, .. } = &caller;
+    match steps::finish_set_up(&state, app, client, &body.step, &body.code).await? {
+        SetUp::Refused(message) => Err(refused(message)),
+        SetUp::Expired => Err(expired()),
+        SetUp::Done {
+            user,
+            held,
+            backup_codes,
+        } => {
+            let signed_in = SignedIn {
+                user: &user,
+                method: &held.method,
+                second: Some("authenticator"),
+                two_factor: true,
+            };
+            let Json(mut answer) = caller.sign_in(&state, signed_in).await?;
+            answer["backup_codes"] = json!(backup_codes);
+            Ok(Json(answer))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ArriveBody {
+    step: String,
+    /// Kept by whoever sent them to the provider.
+    code_verifier: String,
+}
+
+/// Back in the app from a provider: what's left, or their tokens.
+async fn arrive(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Json(body): Json<ArriveBody>,
+) -> ApiResult<Json<Value>> {
+    let app = &caller.app;
+    let challenge = crypto::pkce_challenge(&body.code_verifier);
+    let proved = |kept: &str| crypto::equal(kept.as_bytes(), challenge.as_bytes());
+    if let Some(held) = steps::spend(&state, app, Stage::Arrived, &body.step).await? {
+        if !proved(&held.return_to) {
+            return Err(expired());
+        }
+        let user = users::by_id(&state.db, &app.id, &held.user_id)
+            .await?
+            .filter(|user| !user.banned)
+            .ok_or_else(expired)?;
+        return caller.finish(&state, &user, &held.method).await;
+    }
+    let found = take(&state, app, "arrived", &body.step).await?;
+    let found = found
+        .filter(|found| proved(&found.return_to))
+        .ok_or_else(expired)?;
+    let provider = Provider::usable(app, &found.provider).ok_or_else(expired)?;
+    let email = found.email.clone();
+    let profile = found.profile(None);
+    let step = social::keep(&state, app, "email", &provider, &profile, "", None).await?;
+    Ok(Json(json!({
+        "status": "needs_email",
+        "step": step,
+        "email": email,
+        "provider": provider.label(),
+    })))
+}
+
+/// Pick up what a provider said, which nobody can then pick up again.
+async fn take(
+    state: &State,
+    app: &App,
+    stage: &str,
+    token: &str,
+) -> sqlx::Result<Option<social::Pending>> {
+    sqlx::query_as(
+        "DELETE FROM pending_profiles WHERE token_hash = $1 AND app_id = $2 AND stage = $3 \
+         AND expires_at > now() RETURNING provider, subject, email, name, image_url, return_to",
+    )
+    .bind(crypto::sha256(token.as_bytes()))
+    .bind(&app.id)
+    .bind(stage)
+    .fetch_optional(&state.db)
+    .await
+}
+
+/// Still waiting for an address, so a code may go out for it.
+async fn waits_for_email(state: &State, app: &App, token: &str) -> ApiResult<()> {
+    let waiting: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pending_profiles WHERE token_hash = $1 AND app_id = $2 \
+         AND stage = 'email' AND expires_at > now())",
+    )
+    .bind(crypto::sha256(token.as_bytes()))
+    .bind(&app.id)
+    .fetch_one(&state.db)
+    .await?;
+    if waiting { Ok(()) } else { Err(expired()) }
+}
+
+#[derive(Deserialize)]
+struct ProviderEmailBody {
+    step: String,
+    email: String,
+    #[serde(default)]
+    code: String,
+}
+
+/// Their provider vouched for no address, so they prove one here.
+async fn provider_email(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Json(body): Json<ProviderEmailBody>,
+) -> ApiResult<Json<Value>> {
+    waits_for_email(&state, &caller.app, &body.step).await?;
+    let email = steps::send_provider_code(caller.context(&state), &body.email)
+        .await?
+        .map_err(refused)?;
+    Ok(check_email(&email))
+}
+
+async fn provider_verify(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Json(body): Json<ProviderEmailBody>,
+) -> ApiResult<Json<Value>> {
+    let app = &caller.app;
+    waits_for_email(&state, app, &body.step).await?;
+    let email = address(&body.email)?;
+    let wrong = steps::check_provider_code(caller.context(&state), &email, &body.code).await?;
+    if let Some(message) = wrong {
+        return Err(refused(message));
+    }
+    let found = take(&state, app, "email", &body.step).await?;
+    let found = found.ok_or_else(expired)?;
+    let provider = Provider::usable(app, &found.provider).ok_or_else(expired)?;
+    let profile = found.profile(Some(email.clone()));
+    let entered = steps::enter(
+        &state,
+        app,
+        &caller.client,
+        &provider,
+        &profile,
+        Some(email),
+    );
+    match entered.await? {
+        Entered::In(user) => caller.finish(&state, &user, provider.id()).await,
+        Entered::Waiting => Ok(Json(json!({ "status": "waiting" }))),
+        Entered::Refused(message) => Err(refused(message)),
+        Entered::NeedsEmail(_) => Err(expired()),
+    }
+}
+
+const LINK_GONE: &str = "That link has expired or was already used. Ask for a new one.";
+
+/// Someone opened a link from an email on the app's page. This only says what
+/// it would do: scanners open links too.
+async fn link(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Json(body): Json<TokenBody>,
+) -> ApiResult<Json<Value>> {
+    let app = &caller.app;
+    if body.token.starts_with(steps::SIGN_IN_TOKEN) {
+        let held = steps::held(&state, app, Stage::Token, &body.token).await?;
+        let user = match held {
+            Some(held) => users::by_id(&state.db, &app.id, &held.user_id).await?,
+            None => None,
+        };
+        let user = user
+            .filter(|user| !user.banned)
+            .ok_or_else(|| refused(LINK_GONE))?;
+        let who = user.email.or(user.username).unwrap_or(user.id);
+        return Ok(Json(
+            json!({ "status": "open_link", "email": who, "at_once": false }),
+        ));
+    }
+    let browser = caller.browser.as_deref();
+    let link = email_links::find(&state, app, browser, &body.token)
+        .await?
+        .ok_or_else(|| refused(LINK_GONE))?;
+    if !email_links::usable(app, &link) {
+        return Err(refused(
+            "This link only works in the browser that asked for it. Open the email there instead.",
+        ));
+    }
+    Ok(Json(json!({
+        "status": "open_link",
+        "email": link.email,
+        "at_once": link.same_browser,
+    })))
+}
+
+async fn open_link(
+    AxState(state): AxState<State>,
+    caller: Caller,
+    Json(body): Json<TokenBody>,
+) -> ApiResult<Json<Value>> {
+    if body.token.starts_with(steps::SIGN_IN_TOKEN) {
+        return token(AxState(state), caller, Json(body)).await;
+    }
+    let Caller { app, client, .. } = &caller;
+    let key = format!("verify:ip:{}", client.key());
+    if !state.limiter.allow(&key, 30, MINUTE) {
+        return Err(refused("Too many attempts. Wait a minute and try again."));
+    }
+    let browser = caller.browser.as_deref();
+    let link = email_links::find(&state, app, browser, &body.token)
+        .await?
+        .filter(|link| email_links::usable(app, link))
+        .ok_or_else(|| refused(LINK_GONE))?;
+    if !verify::use_link(&state.db, &app.id, &body.token).await? {
+        return Err(refused(LINK_GONE));
+    }
+    let (found, method) = email_links::whose(&state, app, client, &link).await;
+    let user = found?.map_err(refused)?;
+    caller.finish(&state, &user, method).await
 }
 
 async fn guest(AxState(state): AxState<State>, caller: Caller) -> ApiResult<Json<Value>> {

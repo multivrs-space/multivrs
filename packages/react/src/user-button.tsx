@@ -43,9 +43,8 @@ export function UserButton({
   // Back from connecting an account, which they started in the profile.
   useEffect(() => {
     const back = new URL(window.location.href).searchParams;
-    if (!userProfileUrl && (back.has("connect_notice") || back.has("connect_error"))) {
-      setManaging(true);
-    }
+    const connecting = ["connect_token", "connect_notice", "connect_error"];
+    if (!userProfileUrl && connecting.some((name) => back.has(name))) setManaging(true);
   }, [userProfileUrl]);
   if (!isLoaded || !isSignedIn) return null;
   return (

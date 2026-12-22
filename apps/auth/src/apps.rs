@@ -25,10 +25,10 @@ pub struct App {
     /// Its own address for the sign-in pages, and whether it works yet.
     pub domain: Option<String>,
     pub domain_active: bool,
-    /// Whether this request came to that address. None outside of one.
+    /// Which of its addresses this request came to. None outside of one.
     #[sqlx(skip)]
     #[serde(skip)]
-    pub on_domain: Option<bool>,
+    pub came_to: Option<String>,
 }
 
 /// Each side of an app has its own users, keys and settings.
@@ -57,6 +57,7 @@ pub struct AppSettings {
     pub two_factor: TwoFactor,
     /// Exact URLs an app may send users back to after signing in.
     pub allowed_redirect_urls: Vec<String>,
+    pub pages: Pages,
     pub restrictions: Restrictions,
     pub session: SessionSettings,
     pub password: PasswordSettings,
@@ -101,6 +102,58 @@ pub struct Methods {
     pub guest: bool,
     /// Offer Google's own prompt on the app's pages.
     pub google_one_tap: bool,
+}
+
+/// The app's own pages with our forms on them, where links in emails lead.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pages {
+    pub sign_in_url: Option<String>,
+    /// Without one, the sign-in page, whose form does both.
+    pub sign_up_url: Option<String>,
+}
+
+impl Pages {
+    /// The sign-in page with something to do there. None when the app hasn't
+    /// said where its page is.
+    pub fn sign_in(&self, params: &[(&str, &str)]) -> Option<String> {
+        Self::with(self.sign_in_url.as_deref()?, params)
+    }
+
+    pub fn sign_up(&self, params: &[(&str, &str)]) -> Option<String> {
+        let page = self.sign_up_url.as_ref().or(self.sign_in_url.as_ref())?;
+        Self::with(page, params)
+    }
+
+    fn with(page: &str, params: &[(&str, &str)]) -> Option<String> {
+        let mut url = url::Url::parse(page).ok()?;
+        url.query_pairs_mut().extend_pairs(params);
+        Some(url.to_string())
+    }
+
+    fn check(&mut self) -> Result<(), (&'static str, String)> {
+        for page in [&mut self.sign_in_url, &mut self.sign_up_url] {
+            *page = page
+                .take()
+                .map(|url| url.trim().to_string())
+                .filter(|url| !url.is_empty());
+            let Some(url) = page else { continue };
+            // Links that sign people in go here, so only a page of a site.
+            let ok = url.len() <= 2000
+                && !url.contains('#')
+                && url::Url::parse(url).is_ok_and(|parsed| {
+                    parsed.username().is_empty()
+                        && (parsed.scheme() == "https" || is_local(parsed.as_str()))
+                });
+            if !ok {
+                return Err((
+                    "invalid_page",
+                    format!("{url} is not allowed. Use the https address of a page, or localhost."),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What people agree to before they use the app.
@@ -254,6 +307,7 @@ impl Default for AppSettings {
             email_link_same_browser: false,
             two_factor: TwoFactor::default(),
             allowed_redirect_urls: Vec::new(),
+            pages: Pages::default(),
             restrictions: Restrictions::default(),
             session: SessionSettings::default(),
             password: PasswordSettings::default(),
@@ -274,10 +328,9 @@ impl App {
     /// Where its sign-in pages are, and what its tokens say they're from:
     /// the address in use, so moving to a domain signs nobody out.
     pub fn origin(&self, config: &Config) -> String {
-        match &self.domain {
-            Some(domain) if self.on_domain.unwrap_or(self.domain_active) => {
-                config.origin_at(domain)
-            }
+        match (&self.came_to, &self.domain) {
+            (Some(host), _) => config.origin_at(host),
+            (None, Some(domain)) if self.domain_active => config.origin_at(domain),
             _ => config.app_origin(&self.slug),
         }
     }
@@ -627,6 +680,7 @@ impl AppSettings {
             return Err(("invalid_emails", problem));
         }
         self.branding.check_css()?;
+        self.pages.check()?;
         let methods = &self.methods;
         if !(methods.password || methods.emails() || methods.providers()) {
             // Passkeys don't count: they're added to an account that exists.

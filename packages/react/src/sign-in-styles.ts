@@ -58,6 +58,12 @@ export const FORM_CSS = `
   font-size: 14px; font-weight: 500;
 }
 .mv-form .mv-form-hint { margin: 0; color: var(--mv-form-muted); font-size: 13px; font-weight: 400; }
+.mv-form .mv-form-hint code { overflow-wrap: anywhere; }
+.mv-form .mv-form-qr { width: 200px; height: 200px; border-radius: 8px; }
+.mv-form .mv-form-codes {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; margin: 0; padding: 0;
+  list-style: none; font-family: ui-monospace, monospace; font-size: 14px;
+}
 .mv-form .mv-form-input {
   width: 100%; min-height: 44px; margin: 0; padding: 9px 12px; border: 1px solid var(--mv-form-border);
   border-radius: calc(var(--mv-form-radius) - 4px); background: transparent; color: inherit;

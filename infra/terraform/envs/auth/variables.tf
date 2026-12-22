@@ -3,6 +3,18 @@ variable "domain" {
   default = "auth.multivrs.space"
 }
 
+variable "app_domain" {
+  description = "Where customers' apps live: <app>.<app_domain>. `domain` keeps the admin API, shared sign-ins and apps set up before."
+  type        = string
+  default     = "auth.multivrs.app"
+}
+
+variable "app_domain_ready" {
+  description = "Give apps their address there. Only once its certificate is issued and its DNS records work; `scripts/auth-aws.sh move` checks and sets it."
+  type        = bool
+  default     = false
+}
+
 variable "image_tag" {
   description = "Tag of the Auth image pushed to its repository."
   type        = string

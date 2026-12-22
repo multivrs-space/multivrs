@@ -16,14 +16,21 @@ import { ADDING, handleAccounts, type Kept, keptAfterSignIn, readKept } from "./
 import { Auth, type AuthConfig, type Tokens, type User } from "./client";
 import { AuthError } from "./errors";
 import {
+  arrive,
+  BROWSER,
+  type FlowCookies,
   guestTokenFor,
   handleFlow,
+  NEXT,
   NOTICE,
+  ONE_DAY,
   ownPages,
   pageUrl,
   providerOf,
   type SignInPages,
-  wantsHosted,
+  startedAgain,
+  TRY_AGAIN,
+  visitorOf,
 } from "./flow";
 import type { Claims } from "./jwt";
 import {
@@ -239,6 +246,15 @@ export function createWebAuth(options: WebAuthOptions = {}) {
     if (before.adding) cookies.push(serializeCookie(ADDING, "", { maxAge: 0, path: basePath }));
     return cookies;
   };
+  const flowCookies = (request: Request): FlowCookies => {
+    const cookies = readCookies(request);
+    return {
+      notice: cookies.get(NOTICE),
+      next: cookies.get(NEXT),
+      browser: cookies.get(BROWSER),
+      session: held(request).refresh,
+    };
+  };
   const clearPending = () => serializeCookie(PENDING, "", { maxAge: 0, path: basePath });
 
   /** The address of the sign-in page, coming back to `returnTo` afterwards. */
@@ -266,13 +282,16 @@ export function createWebAuth(options: WebAuthOptions = {}) {
     const auth = getClient();
 
     if (action === "flow" && ["GET", "POST"].includes(request.method)) {
-      const notice = readCookies(request).get(NOTICE);
-      const { refresh } = held(request);
-      const reply = await handleFlow(auth, request, origin, notice, body, refresh);
+      const reply = await handleFlow(auth, request, origin, flowCookies(request), body);
       const headers = new Headers(reply.headers);
       const cookies = reply.tokens ? await signedInCookies(request, reply.tokens) : [];
       if (reply.noticeRead)
-        cookies.push(serializeCookie(NOTICE, "", { maxAge: 0, path: basePath }));
+        for (const name of [NOTICE, NEXT])
+          cookies.push(serializeCookie(name, "", { maxAge: 0, path: basePath }));
+      if (reply.browser)
+        cookies.push(
+          serializeCookie(BROWSER, reply.browser, cookieOptions(secure, ONE_DAY, basePath)),
+        );
       for (const cookie of cookies) headers.append("set-cookie", cookie);
       return new Response(reply.body, { status: reply.status, headers });
     }
@@ -345,7 +364,7 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       const mark = adding
         ? [serializeCookie(ADDING, "1", cookieOptions(secure, 600, basePath))]
         : [];
-      if (own && !provider && !wantsHosted(url.searchParams))
+      if (own && !provider && !startedAgain(url.searchParams))
         return redirect(
           pageUrl(own, origin, returnTo, adding ? "add_account" : fresh ? "fresh" : undefined),
           mark,
@@ -355,6 +374,8 @@ export function createWebAuth(options: WebAuthOptions = {}) {
         redirectUri,
         signUp: action === "sign-up",
         provider,
+        // Their form takes it from there.
+        inApp: !!provider && url.searchParams.has("from"),
         // One more account, or proof it's them: not the sign-in Auth remembers.
         forceLogin: adding || fresh || (already && !provider),
         guestToken: await guestTokenFor(auth, access, refresh),
@@ -401,6 +422,29 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       const iss = params.get("iss");
       if (iss && iss !== auth.issuer) return fail("wrong_issuer");
       const code = params.get("code");
+      if (!code && pending.from) {
+        const back = pageUrl(safePath(pending.from), origin, safePath(pending.returnTo));
+        try {
+          const visitor = { ...visitorOf(request), session: held(request).refresh };
+          const next = await arrive(auth, params, pending.verifier, visitor);
+          if (next?.tokens)
+            return redirect(new URL(safePath(pending.returnTo), origin).toString(), [
+              clearPending(),
+              ...(await signedInCookies(request, next.tokens)),
+            ]);
+          if (next)
+            return redirect(back, [
+              clearPending(),
+              serializeCookie(NEXT, JSON.stringify(next), cookieOptions(secure, 60, basePath)),
+            ]);
+        } catch (error) {
+          const why = error instanceof AuthError && error.status ? error.message : TRY_AGAIN;
+          return redirect(back, [
+            clearPending(),
+            serializeCookie(NOTICE, why, cookieOptions(secure, 60, basePath)),
+          ]);
+        }
+      }
       // The provider didn't work out: back to the form, to say why.
       if (!code && pending.from) {
         const notice = params.get("error_description") ?? "Sign-in was cancelled. Try again.";

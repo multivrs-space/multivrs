@@ -316,6 +316,7 @@ async fn free_development_slug(state: &State, slug: &str) -> ApiResult<String> {
 fn for_development(state: &State, production: &AppSettings) -> AppSettings {
     let mut settings = production.clone();
     settings.allowed_redirect_urls.clear();
+    settings.pages = Default::default();
     for provider in Provider::all(production) {
         let works = providers::shared(state, Environment::Development, &provider).is_some();
         settings.methods.set(provider.id(), works);
@@ -375,6 +376,7 @@ async fn copy_settings(
         .ok_or(ApiError::NotFound)?;
     let mut settings = from.settings.0.clone();
     settings.allowed_redirect_urls = to.settings.allowed_redirect_urls.clone();
+    settings.pages = to.settings.pages.clone();
     settings.branding.hide_badge = to.settings.branding.hide_badge;
     settings.limits = to.settings.limits.clone();
     let saved = providers::saved(&state, &to.id).await?;
@@ -467,7 +469,6 @@ struct SetDomain {
 /// `login.example.com`, never one of ours.
 fn domain_ok(config: &crate::config::Config, domain: &str) -> bool {
     let labels: Vec<&str> = domain.split('.').collect();
-    let base = &config.base_domain;
     domain.len() <= 253
         && labels.len() >= 2
         && labels.iter().all(|label| {
@@ -481,8 +482,9 @@ fn domain_ok(config: &crate::config::Config, domain: &str) -> bool {
         && labels
             .last()
             .is_some_and(|last| last.parse::<u8>().is_err())
-        && domain != base
-        && !domain.ends_with(&format!(".{base}"))
+        && !config
+            .base_domains()
+            .any(|base| domain == base || domain.ends_with(&format!(".{base}")))
 }
 
 /// The dashboard proves who owns a domain before it saves one here.

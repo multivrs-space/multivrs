@@ -141,7 +141,11 @@ impl Tokens {
             return Err(INVALID);
         }
         let mut validation = Validation::new(header.alg);
-        validation.set_issuer(&[issuer]);
+        // One Auth app, whichever of its two addresses signed them in. The keys
+        // came from the one its owner chose, and are the same at both.
+        let twin = other_address(issuer);
+        let from: Vec<&str> = std::iter::once(issuer).chain(twin.as_deref()).collect();
+        validation.set_issuer(&from);
         validation.set_audience(&[audience]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         validation.validate_nbf = true;
@@ -204,9 +208,44 @@ impl Tokens {
     }
 }
 
+/// Auth apps moved from one of our domains to another and answer at both.
+fn other_address(issuer: &str) -> Option<String> {
+    const NOW: &str = ".auth.multivrs.app";
+    const BEFORE: &str = ".auth.multivrs.space";
+    let name = issuer.strip_prefix("https://")?;
+    let (slug, other) = match name.strip_suffix(NOW) {
+        Some(slug) => (slug, BEFORE),
+        None => (name.strip_suffix(BEFORE)?, NOW),
+    };
+    let plain = !slug.is_empty()
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    plain.then(|| format!("https://{slug}{other}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_auth_app_has_two_addresses_and_nobody_else_does() {
+        let (now, before) = (
+            "https://acme.auth.multivrs.app",
+            "https://acme.auth.multivrs.space",
+        );
+        assert_eq!(other_address(now).as_deref(), Some(before));
+        assert_eq!(other_address(before).as_deref(), Some(now));
+        for issuer in [
+            "https://acme.com",
+            "http://acme.auth.multivrs.app",
+            "https://.auth.multivrs.app",
+            "https://evil.com/.auth.multivrs.app",
+            "https://a.b.auth.multivrs.app",
+        ] {
+            assert_eq!(other_address(issuer), None, "{issuer}");
+        }
+    }
 
     #[test]
     fn only_public_addresses() {

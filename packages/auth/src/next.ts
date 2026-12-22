@@ -18,14 +18,21 @@ import { ADDING, handleAccounts, type Kept, keptAfterSignIn, readKept } from "./
 import { Auth, type AuthConfig, type Tokens, type User } from "./client";
 import { AuthError } from "./errors";
 import {
+  arrive,
+  BROWSER,
+  type FlowCookies,
   guestTokenFor,
   handleFlow,
+  NEXT,
   NOTICE,
+  ONE_DAY,
   ownPages,
   pageUrl,
   providerOf,
   type SignInPages,
-  wantsHosted,
+  startedAgain,
+  TRY_AGAIN,
+  visitorOf,
 } from "./flow";
 import type { Claims } from "./jwt";
 import {
@@ -176,12 +183,23 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
   /** The form on the app's own page. */
   async function flow(request: NextRequest): Promise<Response> {
     const origin = originOf(request);
-    const notice = request.cookies.get(NOTICE)?.value;
-    const { refresh } = held(request);
-    const reply = await handleFlow(getClient(), request, origin, notice, undefined, refresh);
+    const cookies: FlowCookies = {
+      notice: request.cookies.get(NOTICE)?.value,
+      next: request.cookies.get(NEXT)?.value,
+      browser: request.cookies.get(BROWSER)?.value,
+      session: held(request).refresh,
+    };
+    const reply = await handleFlow(getClient(), request, origin, cookies);
     const response = new NextResponse(reply.body, { status: reply.status, headers: reply.headers });
     if (reply.tokens) await setSignedIn(response, request, reply.tokens);
-    if (reply.noticeRead) response.cookies.delete({ name: NOTICE, path: basePath });
+    if (reply.noticeRead)
+      for (const name of [NOTICE, NEXT]) response.cookies.delete({ name, path: basePath });
+    if (reply.browser)
+      response.cookies.set(
+        BROWSER,
+        reply.browser,
+        cookieOptions(origin.startsWith("https:"), ONE_DAY, basePath),
+      );
     return response;
   }
 
@@ -242,7 +260,7 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
         if (adding) response.cookies.set(ADDING, "1", cookieOptions(secure, 600, basePath));
         return response;
       };
-      if (own && !provider && !wantsHosted(params))
+      if (own && !provider && !startedAgain(params))
         return mark(
           NextResponse.redirect(
             pageUrl(own, origin, returnTo, adding ? "add_account" : fresh ? "fresh" : undefined),
@@ -254,6 +272,8 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
         redirectUri,
         signUp: action === "sign-up",
         provider,
+        // Their form takes it from there.
+        inApp: !!provider && params.has("from"),
         // One more account, or proof it's them: not the sign-in Auth remembers.
         forceLogin: adding || fresh || (already && !provider),
         guestToken: await guestTokenFor(client, access, refresh),
@@ -304,6 +324,30 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
       const iss = params.get("iss");
       if (iss && iss !== client.issuer) return fail("wrong_issuer");
       const code = params.get("code");
+      if (!code && pending.from) {
+        const back = NextResponse.redirect(
+          pageUrl(safePath(pending.from), origin, safePath(pending.returnTo)),
+        );
+        back.cookies.delete({ name: PENDING, path: basePath });
+        try {
+          const visitor = { ...visitorOf(request), session: held(request).refresh };
+          const next = await arrive(client, params, pending.verifier, visitor);
+          if (next?.tokens) {
+            const response = NextResponse.redirect(new URL(safePath(pending.returnTo), origin));
+            response.cookies.delete({ name: PENDING, path: basePath });
+            await setSignedIn(response, request, next.tokens);
+            return response;
+          }
+          if (next) {
+            back.cookies.set(NEXT, JSON.stringify(next), cookieOptions(secure, 60, basePath));
+            return back;
+          }
+        } catch (error) {
+          const why = error instanceof AuthError && error.status ? error.message : TRY_AGAIN;
+          back.cookies.set(NOTICE, why, cookieOptions(secure, 60, basePath));
+          return back;
+        }
+      }
       // The provider didn't work out: back to the form, to say why.
       if (!code && pending.from) {
         const response = NextResponse.redirect(

@@ -86,19 +86,88 @@ describe("the app's own sign-in form", () => {
     expect((await auth.handle(request(), '{"email":"a@b.co"}')).status).toBe(200);
   });
 
-  test("people are sent to the app's own page, unless they need the hosted one", async () => {
+  test("people are sent to the app's own page", async () => {
     const { auth } = site(signedIn, { protect: () => true });
     const to = async (path: string) =>
       (await auth.handle(new Request(`${ORIGIN}/api/auth/${path}`))).headers.get("location") ?? "";
     expect(await to("sign-in?return_to=/a")).toBe(`${ORIGIN}/sign-in?return_to=%2Fa`);
     expect(await to("sign-up")).toBe(`${ORIGIN}/sign-in`);
-    expect(await to("sign-in?hosted=1")).toStartWith("https://acme.auth.example.test/oauth");
+    expect(await to("sign-in?hosted=1")).toBe(`${ORIGIN}/sign-in`);
     expect(await to("sign-in?provider=google")).toContain("provider=google");
+    // Only a form can finish what's left after a provider.
+    expect(await to("sign-in?provider=google")).not.toContain("in_app");
+    expect(await to("sign-in?provider=google&from=/sign-in")).toContain("in_app=1");
     expect(auth.isProtected("/sign-in")).toBe(false);
     expect(auth.isProtected("/dashboard")).toBe(true);
     expect(() =>
       site(signedIn, { signInUrl: "https://evil.example" }).auth.isProtected("/"),
     ).toThrow();
+  });
+
+  test("what's left after a provider is finished in the form", async () => {
+    let answer = (): Response => Response.json({});
+    const { asked, auth } = site(() => answer());
+    const jar = (response: Response) =>
+      response.headers
+        .getSetCookie()
+        .map((cookie) => cookie.split(";")[0])
+        .join("; ");
+    const press = async (query = "step=st_1") => {
+      const start = await auth.handle(
+        new Request(`${ORIGIN}/api/auth/sign-in?provider=google&from=/join&return_to=/a`),
+      );
+      const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
+      return auth.handle(
+        new Request(`${ORIGIN}/api/auth/callback?${query}&state=${state}`, {
+          headers: { cookie: jar(start) },
+        }),
+      );
+    };
+
+    answer = signedIn;
+    const straight = await press();
+    expect(straight.headers.get("location")).toBe(`${ORIGIN}/a`);
+    expect(jar(straight)).toContain("mv_rt=rt_1");
+    const sent = asked.at(-1);
+    expect(sent?.url).toEndWith("/v1/flow/arrive");
+    expect(JSON.parse(String(sent?.init?.body)).code_verifier).toBeString();
+
+    answer = () => Response.json({ status: "accept_terms", step: "st_2" });
+    const back = await press();
+    expect(back.headers.get("location")).toBe(`${ORIGIN}/join?return_to=%2Fa`);
+    expect(jar(back)).not.toContain("mv_rt=");
+    answer = () => Response.json({ name: "Acme", providers: [] });
+    const options = (query: string) =>
+      auth.handle(
+        new Request(`${ORIGIN}/api/auth/flow${query}`, { headers: { cookie: jar(back) } }),
+      );
+    expect((await options("?words=1")).headers.getSetCookie()).toHaveLength(0);
+    const shown = await options("");
+    expect((await shown.json()).next).toEqual({ status: "accept_terms", step: "st_2" });
+    expect(shown.headers.getSetCookie().join()).toContain("mv_next=; Path=/api/auth; Max-Age=0");
+
+    answer = () =>
+      Response.json({ error: { code: "expired", message: "Too slow." } }, { status: 400 });
+    expect(decodeURIComponent(jar(await press()))).toContain("mv_notice=Too slow.");
+    expect(decodeURIComponent(jar(await press("outcome=waiting")))).toContain('"waiting"');
+  });
+
+  test("a browser is marked, so links in emails know who asked", async () => {
+    const { asked, auth, post } = site(() => Response.json({ status: "check_email" }));
+    const first = await post("code&return_to=/caf%C3%A9?a=1", { email: "a@b.co" });
+    const mark = first.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+    expect(mark).toStartWith("mv_browser=");
+    const headers = new Headers(asked[0]?.init?.headers);
+    expect(headers.get("x-multivrs-browser")).toBe(mark.split("=")[1] ?? "");
+    expect(headers.get("x-multivrs-return-to")).toBe("/caf%C3%A9?a=1");
+    const again = await post("link", { token: "t" }, { cookie: mark });
+    expect(again.headers.getSetCookie()).toHaveLength(0);
+    expect(new Headers(asked[1]?.init?.headers).get("x-multivrs-browser")).toBe(
+      mark.split("=")[1] ?? "",
+    );
+    // The callback's own step isn't for the form.
+    expect((await post("arrive", { step: "s" })).status).toBe(400);
+    expect(auth.isProtected("/sign-in")).toBe(false);
   });
 
   test("a Google sign-in that fails comes back to the form, which says why once", async () => {

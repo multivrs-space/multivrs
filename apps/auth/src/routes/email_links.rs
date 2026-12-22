@@ -17,7 +17,7 @@ use crate::apps::App;
 use crate::html::q;
 use crate::ratelimit::MINUTE;
 use crate::steps::{self, SIGN_IN_TOKEN, SignedIn, Stage, user_for_email, verified_user};
-use crate::users;
+use crate::users::{self, User};
 use crate::verify::{self, Link};
 use crate::views::{self, Ctx, LinkPage};
 use crate::{Client, HostApp, State};
@@ -32,22 +32,25 @@ struct LinkParams {
     token: String,
 }
 
-async fn find(
+pub(super) async fn find(
     state: &State,
     app: &App,
-    jar: &CookieJar,
+    browser: Option<&str>,
     token: &str,
 ) -> sqlx::Result<Option<Link>> {
-    let browser = jar.get(ASK_COOKIE).map(|cookie| cookie.value());
     Ok(verify::peek_link(&state.db, &app.id, token, browser)
         .await?
         .filter(|link| link.verifies_email || app.settings.methods.email_link))
 }
 
+fn asked_here(jar: &CookieJar) -> Option<&str> {
+    jar.get(ASK_COOKIE).map(|cookie| cookie.value())
+}
+
 /// Whether this browser may use the link. One that verifies an address must
 /// come back to the browser that signed up: opened elsewhere, it could
 /// confirm an account a stranger made, password and all, with your address.
-fn usable(app: &App, link: &Link) -> bool {
+pub(super) fn usable(app: &App, link: &Link) -> bool {
     link.same_browser || !(link.verifies_email || app.settings.email_link_same_browser)
 }
 
@@ -60,7 +63,7 @@ async fn page(
     if params.token.starts_with(SIGN_IN_TOKEN) {
         return token_page(&state, &app, jar, &params.token).await;
     }
-    let link = match find(&state, &app, &jar, &params.token).await {
+    let link = match find(&state, &app, asked_here(&jar), &params.token).await {
         Ok(link) => link,
         Err(error) => return server_error(error.into()),
     };
@@ -109,7 +112,7 @@ async fn open(
     if form.token.starts_with(SIGN_IN_TOKEN) {
         return use_token(&state, &app, &client, jar, &form.token).await;
     }
-    let link = match find(&state, &app, &jar, &form.token).await {
+    let link = match find(&state, &app, asked_here(&jar), &form.token).await {
         Ok(Some(link)) if usable(&app, &link) => link,
         Ok(_) => return fail("That link has expired or was already used. Ask for a new one."),
         Err(error) => return server_error(error.into()),
@@ -119,20 +122,29 @@ async fn open(
         Ok(false) => return fail("That link has expired or was already used. Ask for a new one."),
         Err(error) => return server_error(error.into()),
     }
-    let (found, method) = if link.verifies_email {
-        let found = verified_user(&state, &app, &client, &link.email).await;
-        (found, "email_verification")
-    } else {
-        let method = "email_link";
-        let found = user_for_email(&state, &app, &client, &link.email, method).await;
-        (found, method)
-    };
+    let (found, method) = whose(&state, &app, &client, &link).await;
     let return_to = safe_return(link.data["return_to"].as_str());
     match found {
         Ok(Ok(user)) => finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await,
         Ok(Err(reason)) => fail(reason),
         Err(error) => server_error(error),
     }
+}
+
+/// Who a used link signs in, and how. The inner error is for them to read.
+pub(super) async fn whose(
+    state: &State,
+    app: &App,
+    client: &Client,
+    link: &Link,
+) -> (anyhow::Result<Result<User, &'static str>>, &'static str) {
+    if link.verifies_email {
+        let found = verified_user(state, app, client, &link.email).await;
+        return (found, "email_verification");
+    }
+    let method = "email_link";
+    let found = user_for_email(state, app, client, &link.email, method).await;
+    (found, method)
 }
 
 /// A link the app's own server made for someone. Opening it only says who for:

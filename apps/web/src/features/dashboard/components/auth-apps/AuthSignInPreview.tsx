@@ -1,19 +1,17 @@
 "use client";
 
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { DashCard, DashCardHeader } from "@/components/dashboard/DashCard";
 import { SegmentedControl } from "@/components/dashboard/SegmentedControl";
 import { LiveMonitor, LiveMoon, LiveSun } from "@/components/icons/animated";
 import type {
   AuthAppSettings,
-  AuthLayout,
   AuthProviderSetup,
 } from "@/features/dashboard/types/auth-app.types";
-import { cn } from "@/lib/utils";
 import { providerIsOn } from "./AuthProviderDialog";
 import { AuthProviderMark } from "./AuthProviderMark";
 
-/** White or near-black, whichever reads better: the hosted page's own rule. */
+/** White or near-black, whichever reads better: the form's own rule. */
 function inkFor(color: string): string {
   const digits =
     color.length === 4
@@ -31,117 +29,61 @@ function inkFor(color: string): string {
     : "#0a0a0c";
 }
 
-// Drawn like `.folds` in the hosted page's stylesheet.
-const LIT = "color-mix(in oklab, var(--p-brand) 72%, white)";
-const DEEP = "color-mix(in oklab, var(--p-brand) 55%, #050507)";
-const FOLDS = [
-  "repeating-linear-gradient(90deg, rgb(255 255 255 / 0.09) 0 1px, rgb(255 255 255 / 0.05) 1px, transparent 14px, rgb(0 0 0 / 0.16) 26px)",
-  `radial-gradient(38% 58% at 78% 12%, ${LIT}, transparent 72%)`,
-  "radial-gradient(62% 48% at 20% 42%, var(--p-brand), transparent 74%)",
-  `radial-gradient(70% 46% at 92% 74%, ${DEEP}, transparent 76%)`,
-  `linear-gradient(200deg, ${DEEP}, #08080a 88%)`,
-].join(", ");
-
 type Variables = Record<`--${string}`, string>;
 
-// The hosted page's own colours, which don't follow the dashboard's theme.
+// The form's own colours, which don't follow the dashboard's theme.
 const THEMES: Record<"dark" | "light", Variables> = {
   dark: {
-    "--p-bg": "#08080a",
-    "--p-line": "rgb(255 255 255 / 0.12)",
-    "--p-surface": "#111114",
-    "--p-text": "#f4f4f6",
-    "--p-text-2": "#a3a3ad",
+    "--p-bg": "#18181b",
+    "--p-dev": "#f5b74e",
+    "--p-line": "#3a3a41",
+    "--p-page": "#0c0c0e",
+    "--p-text": "#fafafa",
+    "--p-text-2": "#a1a1aa",
   },
   light: {
-    "--p-bg": "#f6f6f7",
-    "--p-line": "rgb(9 9 11 / 0.14)",
-    "--p-surface": "#ffffff",
-    "--p-text": "#0a0a0c",
-    "--p-text-2": "#55555e",
+    "--p-bg": "#ffffff",
+    "--p-dev": "#9a5b00",
+    "--p-line": "#d9d9de",
+    "--p-page": "#f4f4f5",
+    "--p-text": "#18181b",
+    "--p-text-2": "#63636e",
   },
 };
 
-/** A still picture of the sign-in page with the branding being edited. */
+const LINK =
+  "font-medium underline decoration-current/35 underline-offset-[3px]";
+
+/** A still picture of `<SignIn />` with the settings being edited. */
 export function AuthSignInPreview({
   name,
   color,
   logoUrl,
   methods,
   providers: offered,
-  address,
   badge,
-  layout,
-  imageUrl,
-  headline,
-  tagline,
-  homeLink,
+  development,
 }: {
-  layout: AuthLayout;
-  imageUrl: string;
-  headline: string;
-  tagline: string;
-  /** Whether there's a website to go back to. */
-  homeLink: boolean;
   badge: boolean;
+  development: boolean;
   name: string;
   color: string;
   logoUrl: string;
   methods: AuthAppSettings["methods"];
   providers: AuthProviderSetup[];
-  address: string;
 }) {
   const [theme, setTheme] = useState<keyof typeof THEMES>("light");
   const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
-  const split = layout === "split";
-  const cover = layout === "cover";
   const providers = offered.filter(({ id }) => providerIsOn(methods, id));
   const emails = methods.email_code || methods.email_link;
   const typed = methods.password || emails;
-  const byEmail = methods.email_link
-    ? "Email me a sign-in link"
-    : "Email me a sign-in code";
-  const field = "h-9 rounded-[9px] border border-(--p-line) bg-(--p-surface)";
+  const box =
+    "flex h-10 min-w-0 items-center justify-center gap-2 rounded-[8px] px-3 font-medium";
   const style: CSSProperties & Variables = {
     ...THEMES[theme],
     "--p-brand": color,
     "--p-ink": inkFor(color),
-    ...(layout === "centered" && {
-      backgroundImage:
-        "radial-gradient(60% 45% at 50% 0%, color-mix(in oklab, var(--p-brand) 16%, transparent), transparent)",
-    }),
   };
-  const mark = (size: string) =>
-    logoUrl && logoUrl !== brokenLogo ? (
-      // biome-ignore lint/performance/noImgElement: any address the person types.
-      <img
-        alt=""
-        className={cn("shrink-0 object-cover", size)}
-        onError={() => setBrokenLogo(logoUrl)}
-        src={logoUrl}
-      />
-    ) : (
-      <span
-        className={cn(
-          "grid shrink-0 place-items-center bg-(--p-brand) font-semibold text-(--p-ink)",
-          size,
-        )}
-      >
-        {[...name][0]?.toUpperCase()}
-      </span>
-    );
-  const back = homeLink ? (
-    <span
-      className={cn(
-        "flex h-6 shrink-0 items-center rounded-full px-2.5 text-[10px] font-medium",
-        split
-          ? "bg-black/30 text-white ring-1 ring-white/20"
-          : "absolute top-3 left-3 z-10 bg-(--p-surface) text-(--p-text-2) ring-1 ring-(--p-line)",
-      )}
-    >
-      ← Back to website
-    </span>
-  ) : null;
   return (
     <DashCard className="xl:sticky xl:top-20">
       <DashCardHeader
@@ -156,136 +98,91 @@ export function AuthSignInPreview({
             value={theme}
           />
         }
-        description={`For testing, or if you'd rather not build your own. ${address}`}
+        description="A preview of <SignIn />, which you put on a page of your own app."
         icon={LiveMonitor}
-        title="The page we host"
+        title="How it looks"
       />
       <div
-        aria-label={`Preview of the ${name} sign-in page`}
-        className={cn(
-          "relative isolate m-5 mt-4 overflow-hidden rounded-tile border border-hairline bg-(--p-bg) text-(--p-text)",
-          split ? "grid grid-cols-2" : "px-5 py-9",
-        )}
+        aria-label={`Preview of the ${name} sign-in form`}
+        className="m-5 mt-4 rounded-tile border border-hairline bg-(--p-page) px-5 py-9 text-(--p-text)"
         role="img"
         style={style}
       >
-        {split ? (
-          <div className="relative isolate m-1.5 flex min-w-0 flex-col justify-between gap-6 overflow-hidden rounded-[12px] p-4 text-white">
-            <Artwork imageUrl={imageUrl} shaded />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-2 text-[12px] font-semibold">
-                {mark("size-6 rounded-[7px] text-[11px]")}
-                <span className="truncate">{name}</span>
-              </span>
-              {back}
-            </div>
-            <div className="wrap-anywhere">
-              <p className="text-[20px] leading-[1.08] font-medium tracking-[-0.03em] text-balance">
-                {headline}
-              </p>
-              <p className="mt-2 text-[11.5px] text-white/80">{tagline}</p>
-            </div>
-          </div>
-        ) : (
-          back
-        )}
-        {cover ? <Artwork imageUrl={imageUrl} /> : null}
-        <div
-          className={cn(
-            "mx-auto grid w-full max-w-72",
-            split ? "content-center px-5 py-9" : "justify-items-center",
-          )}
-        >
-          <div
-            className={cn(
-              "grid w-full",
-              !split && "justify-items-center",
-              cover &&
-                "rounded-[16px] bg-(--p-surface) p-5 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)]",
-            )}
-          >
-            {split ? null : mark("size-10 rounded-[11px] text-[17px]")}
-            <p
-              className={cn(
-                "max-w-full truncate text-[18px] font-semibold tracking-[-0.02em]",
-                !split && "mt-4",
-              )}
-            >
+        <div className="mx-auto grid w-full max-w-90 gap-4.5 rounded-[12px] border border-(--p-line) bg-(--p-bg) p-7 text-[13px]">
+          <div className="min-w-0">
+            {logoUrl && logoUrl !== brokenLogo ? (
+              // biome-ignore lint/performance/noImgElement: any address the person types.
+              <img
+                alt=""
+                className="mb-4 h-8 max-w-36 object-contain object-left"
+                onError={() => setBrokenLogo(logoUrl)}
+                src={logoUrl}
+              />
+            ) : null}
+            <p className="wrap-anywhere text-[19px] leading-tight font-semibold tracking-[-0.01em] text-balance">
               Sign in to {name}
             </p>
-            <p className="mt-1 text-[11.5px] text-(--p-text-2)">
-              Welcome back. Choose how you'd like to continue.
-            </p>
-            <div
-              className={cn(
-                "mt-5 grid w-full gap-3 text-[11.5px]",
-                layout === "centered" &&
-                  "rounded-[14px] border border-(--p-line) bg-(--p-surface) p-4 shadow-[0_24px_48px_-24px_rgb(9_9_11/0.2)]",
-              )}
-            >
-              {providers.length ? (
-                <div
-                  className={cn(
-                    "grid gap-2",
-                    providers.length > 1 && "grid-cols-2",
-                  )}
-                >
-                  {providers.map((provider) => (
-                    <span
-                      className={`${field} flex min-w-0 items-center justify-center gap-1.5 font-medium`}
-                      key={provider.id}
-                    >
-                      <AuthProviderMark provider={provider} />
-                      <span className="truncate">{provider.label}</span>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              {typed ? (
-                <>
-                  <div className="grid gap-1.5">
-                    <span className="font-medium">
-                      {methods.username ? "Email or username" : "Email address"}
-                    </span>
-                    <span
-                      className={`${field} flex items-center px-3 text-(--p-text-2)`}
-                    >
-                      {methods.username ? null : "you@example.com"}
-                    </span>
-                  </div>
-                  {methods.password ? (
-                    <div className="grid gap-1.5">
-                      <span className="font-medium">Password</span>
-                      <span className={field} />
-                    </div>
-                  ) : null}
-                  <span className="grid h-9 place-items-center rounded-[9px] bg-(--p-brand) font-medium text-(--p-ink)">
-                    {methods.password ? "Continue" : byEmail}
-                  </span>
-                  {methods.password && emails ? (
-                    <span className="text-center font-medium text-(--p-text-2)">
-                      {byEmail} instead
-                    </span>
-                  ) : null}
-                </>
-              ) : null}
-              {methods.passkey ? (
-                <span className="text-center font-medium text-(--p-text-2)">
-                  Use a passkey
-                </span>
-              ) : null}
-            </div>
           </div>
-          {badge ? (
-            <p
-              className={cn(
-                "mt-4 text-[10.5px]",
-                cover
-                  ? "rounded-full bg-black/40 px-2.5 py-1 text-white/80"
-                  : "text-(--p-text-2)",
-              )}
-            >
-              Secured by <span className="font-semibold">Multivrs</span>
+          {providers.length ? (
+            <div className="grid gap-2">
+              {providers.map((provider) => (
+                <span
+                  className={`${box} border border-(--p-line)`}
+                  key={provider.id}
+                >
+                  <AuthProviderMark provider={provider} />
+                  <span className="truncate">
+                    Continue with {provider.label}
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {providers.length && typed ? (
+            <div className="flex items-center gap-3 text-[12px] text-(--p-text-2) before:h-px before:flex-1 before:bg-(--p-line) after:h-px after:flex-1 after:bg-(--p-line)">
+              or
+            </div>
+          ) : null}
+          {typed ? (
+            <div className="grid gap-3.5">
+              <Field
+                label={
+                  methods.username && methods.password
+                    ? "Email or username"
+                    : "Email"
+                }
+              />
+              {methods.password ? (
+                <Field
+                  aside={<span className={LINK}>Forgot password?</span>}
+                  label="Password"
+                />
+              ) : null}
+              <span className={`${box} bg-(--p-brand) text-(--p-ink)`}>
+                {methods.password ? "Sign in" : "Email me a code"}
+              </span>
+            </div>
+          ) : null}
+          {methods.password && emails ? (
+            <span className={`${LINK} justify-self-center`}>
+              Email me a code instead
+            </span>
+          ) : null}
+          {methods.guest ? (
+            <span className={`${LINK} justify-self-center`}>
+              Continue as a guest
+            </span>
+          ) : null}
+          <p className="text-center text-(--p-text-2)">
+            New to {name}?{" "}
+            <span className={`${LINK} text-(--p-text)`}>Create an account</span>
+          </p>
+          {badge || development ? (
+            <p className="flex justify-center gap-2 border-t border-(--p-line) pt-4 text-[12px] text-(--p-text-2)">
+              {development ? (
+                <span className="font-medium text-(--p-dev)">Development</span>
+              ) : null}
+              {badge ? <span>Secured by Multivrs</span> : null}
             </p>
           ) : null}
         </div>
@@ -294,26 +191,14 @@ export function AuthSignInPreview({
   );
 }
 
-/** The hosted page's artwork: the app's picture, or folds of its colour. */
-function Artwork({ imageUrl, shaded }: { imageUrl: string; shaded?: boolean }) {
-  const [broken, setBroken] = useState<string | null>(null);
-  const shade =
-    "linear-gradient(rgb(0 0 0 / 0.32), transparent 22%, transparent 48%, rgb(0 0 0 / 0.66))";
+function Field({ label, aside }: { label: string; aside?: ReactNode }) {
   return (
-    <div className="absolute inset-0 -z-10" style={{ background: FOLDS }}>
-      {imageUrl && imageUrl !== broken ? (
-        // biome-ignore lint/performance/noImgElement: any address the person types.
-        <img
-          alt=""
-          className="absolute inset-0 size-full object-cover"
-          onError={() => setBroken(imageUrl)}
-          referrerPolicy="no-referrer"
-          src={imageUrl}
-        />
-      ) : null}
-      {shaded ? (
-        <div className="absolute inset-0" style={{ background: shade }} />
-      ) : null}
+    <div className="grid gap-1.5">
+      <span className="flex items-baseline justify-between gap-3 font-medium">
+        {label}
+        {aside}
+      </span>
+      <span className="h-10 rounded-[8px] border border-(--p-line)" />
     </div>
   );
 }

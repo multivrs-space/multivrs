@@ -5,7 +5,7 @@ import type { Challenge } from "./proof";
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface AuthConfig {
-  /** Your app's Auth address, e.g. `https://acme.auth.multivrs.space`. */
+  /** Your app's Auth address, e.g. `https://acme.auth.multivrs.app`. */
   issuer: string;
   /** The app's client id (`app_…`). */
   clientId: string;
@@ -63,6 +63,8 @@ export interface FlowOptions {
   botProtection: boolean;
   /** The Google client id for Google's own prompt, when that's on. */
   oneTapClientId: string | null;
+  /** Who the invitation they opened was for. */
+  invitedEmail: string | null;
   /** The form's words in the visitor's language, by the English. */
   phrases: Record<string, string>;
 }
@@ -84,6 +86,13 @@ export type FlowStep =
   | "code"
   | "code/verify"
   | "second-factor"
+  | "second-factor/start"
+  | "second-factor/confirm"
+  | "arrive"
+  | "provider/email"
+  | "provider/verify"
+  | "link"
+  | "link/open"
   | "sign-up"
   | "email/verify"
   | "email/resend"
@@ -103,13 +112,29 @@ export interface FlowResult {
     | "check_email"
     /** Ask for their authenticator code, and send it with `step`. */
     | "second_factor"
-    /** The app requires two-factor and they haven't set it up yet. */
+    /**
+     * The app requires two-factor and they haven't set it up yet. Send `step`
+     * to `second-factor/start` for the key, then a first code to
+     * `second-factor/confirm`.
+     */
     | "set_up_second_factor"
     /** Ask them to agree to the terms, then send `step`. */
     | "accept_terms"
+    /** `provider` gave no address. Ask for one, and send it with `step`. */
+    | "needs_email"
+    /** Their link signs in `email`. Unless `atOnce`, ask before opening it. */
+    | "open_link"
     | "waiting";
   email?: string;
   step?: string;
+  provider?: string;
+  /** This browser asked for the link, so there's nothing to ask them. */
+  atOnce?: boolean;
+  /** For their authenticator app: the key, and a QR code of it as SVG. */
+  secret?: string;
+  qrSvg?: string;
+  /** Show these once, whatever `status` says: they've just set up two-factor. */
+  backupCodes?: string[];
 }
 
 export interface User {
@@ -166,6 +191,10 @@ export interface Visitor {
   session?: string;
   /** The language to answer in, such as `fr`. */
   language?: string;
+  /** A random mark kept by this browser. With one, emails can have a link too. */
+  browser?: string;
+  /** The path on your site that link should go on to. */
+  returnTo?: string;
 }
 
 export interface Session {
@@ -245,6 +274,11 @@ export class Auth {
       state?: string;
       /** From `holdGuest`, so a guest comes back with an account and the same id. */
       guestToken?: string;
+      /**
+       * With `provider`: whatever is left after it, such as a second factor,
+       * comes back as `step` for the flow's `arrive`, to finish on your page.
+       */
+      inApp?: boolean;
       /** Come straight back, signed in or not, without showing them anything. */
       silent?: boolean;
       /** The language for the page, such as `fr`. */
@@ -269,6 +303,7 @@ export class Auth {
       ...(options.forceLogin ? { prompt: "login" } : {}),
       ...(options.silent ? { prompt: "none" } : {}),
       ...(options.provider ? { provider: options.provider } : {}),
+      ...(options.inApp ? { in_app: "1" } : {}),
       ...(options.guestToken ? { guest_token: options.guestToken } : {}),
       ...(options.language ? { ui_locales: options.language } : {}),
     }).toString();
@@ -278,8 +313,9 @@ export class Auth {
   // ---------------------------------------------------------------- your own form
 
   /** What a sign-in form on your own page should offer. */
-  async flowOptions(language?: string): Promise<FlowOptions> {
-    const response = await this.fetcher(`${this.issuer}/v1/flow/options`, {
+  async flowOptions(language?: string, invite?: string): Promise<FlowOptions> {
+    const query = invite ? `?invite=${encodeURIComponent(invite)}` : "";
+    const response = await this.fetcher(`${this.issuer}/v1/flow/options${query}`, {
       headers: this.flowHeaders({ language }),
     });
     if (!response.ok) throw await this.failure(response);
@@ -305,6 +341,7 @@ export class Auth {
       termsRequired: body.terms_required === true,
       botProtection: body.bot_protection === true,
       oneTapClientId: text(body.one_tap_client_id),
+      invitedEmail: text(body.invited_email),
       phrases: (body.phrases as Record<string, string> | undefined) ?? {},
     };
   }
@@ -324,17 +361,17 @@ export class Auth {
       body: JSON.stringify(body),
     });
     if (!response.ok) throw await this.failure(response);
-    const {
-      status,
-      email,
-      step: held,
-      ...rest
-    } = (await response.json()) as FlowResult & Record<string, unknown>;
+    const answer = (await response.json()) as FlowResult & Record<string, unknown>;
     return {
-      status,
-      email,
-      step: held,
-      tokens: status === "signed_in" ? tokensFrom(rest) : undefined,
+      status: answer.status,
+      email: answer.email,
+      step: answer.step,
+      provider: answer.provider,
+      atOnce: answer.at_once as boolean | undefined,
+      secret: answer.secret,
+      qrSvg: answer.qr_svg as string | undefined,
+      backupCodes: answer.backup_codes as string[] | undefined,
+      tokens: answer.status === "signed_in" ? tokensFrom(answer) : undefined,
     };
   }
 
@@ -392,6 +429,8 @@ export class Auth {
     }
     if (visitor.language) headers["accept-language"] = visitor.language;
     if (visitor.session) headers["x-multivrs-session"] = visitor.session;
+    if (visitor.browser) headers["x-multivrs-browser"] = visitor.browser;
+    if (visitor.returnTo) headers["x-multivrs-return-to"] = visitor.returnTo;
     if (typeof proof === "string") headers["x-multivrs-proof"] = proof;
     return headers;
   }

@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useMultivrs, useSessionState } from "./provider";
-import { Code, Field, Fields, Password } from "./sign-in";
+import { BackupCodes, Code, Field, Fields, Password, Scan } from "./sign-in";
 import { FORM_CSS } from "./sign-in-styles";
 import { Avatar } from "./user-button";
 import { PROFILE_CSS } from "./user-profile-styles";
@@ -89,20 +89,30 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
   useEffect(() => {
     if (!member || asked.current) return;
     asked.current = true;
-    load().catch(failed);
     // Back from connecting an account.
     const url = new URL(window.location.href);
-    const [notice, problem] = [
-      url.searchParams.get("connect_notice"),
-      url.searchParams.get("connect_error"),
-    ];
-    if (!notice && !problem) return;
+    const take = (name: string) => {
+      const value = url.searchParams.get(name);
+      url.searchParams.delete(name);
+      return value;
+    };
+    const token = take("connect_token");
+    const notice = take("connect_notice");
+    const problem = take("connect_error");
+    if (token || notice || problem) window.history.replaceState(window.history.state, "", url);
     if (notice) setNote(notice);
     if (problem) setError({ text: problem });
-    url.searchParams.delete("connect_notice");
-    url.searchParams.delete("connect_error");
-    window.history.replaceState(window.history.state, "", url);
-  }, [member, load, failed]);
+    if (!token) {
+      load().catch(failed);
+      return;
+    }
+    // Connected only now that we know who is signed in here.
+    source
+      .account<{ notice: string }>("/connect/finish", { token })
+      .then((done) => setNote(done.notice), failed)
+      .then(load)
+      .catch(failed);
+  }, [member, source, load, failed]);
 
   /** One change at a time, then what it left them with. */
   async function change<T>(
@@ -404,14 +414,6 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
             title={key.name}
           />
         ))}
-        {account.passkeys && (
-          <Row
-            action={t("Add")}
-            detail={t("Sign in with your fingerprint, face or screen lock.")}
-            onAction={() => void source.openAccount()}
-            title={t("Passkey")}
-          />
-        )}
         {account.connected.map((way) => (
           <Row
             action={t("Disconnect")}
@@ -428,7 +430,12 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
             const connect = (form: Values) =>
               change<{ url: string }>(
                 "/connect",
-                { ...form, provider: provider.id, return_to: window.location.href },
+                {
+                  ...form,
+                  provider: provider.id,
+                  return_to: window.location.href,
+                  in_app: true,
+                },
                 null,
                 ({ url }) => window.location.assign(url),
               );
@@ -544,11 +551,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
               "Save these backup codes somewhere safe. Each signs you in once, without your phone.",
             )}
           </p>
-          <ul className="mv-profile-codes">
-            {codes.map((code) => (
-              <li key={code}>{code}</li>
-            ))}
-          </ul>
+          <BackupCodes codes={codes} />
           <button className="mv-form-main" onClick={() => toggle("two-factor")} type="button">
             {t("I've saved them")}
           </button>
@@ -565,14 +568,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
           <p className="mv-form-lede">
             {t("Scan this with your authenticator app, then enter the code it shows.")}
           </p>
-          <img
-            alt={t("QR code for your authenticator app")}
-            className="mv-profile-qr"
-            src={`data:image/svg+xml,${encodeURIComponent(setUp.qr_svg)}`}
-          />
-          <p className="mv-form-hint">
-            {t("Can't scan it? Enter this key instead:")} <code>{setUp.secret}</code>
-          </p>
+          <Scan qrSvg={setUp.qr_svg} secret={setUp.secret} />
           <Code />
         </Fields>
       );

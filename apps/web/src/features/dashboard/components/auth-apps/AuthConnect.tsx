@@ -29,6 +29,7 @@ import type {
 } from "@/features/dashboard/types/auth-app.types";
 import { readableError } from "@/lib/api/request.client";
 import { AuthDomainCard } from "./AuthDomainCard";
+import { AuthPages } from "./AuthPages";
 import { authRequest, useAuthResource, useAuthSettings } from "./auth-api";
 import { AUTH_KEY_PREFIX } from "./auth-keys";
 import { SecretKeyReveal } from "./SecretKeyReveal";
@@ -50,6 +51,7 @@ export function AuthConnect({ app }: { app: AuthAppDetail }) {
         </SettingsCardBody>
       </SettingsCard>
       <AuthDomainCard app={app} />
+      <AuthPages app={app} />
       <RedirectUrls app={app} />
       <SecretKeys app={app} />
     </>

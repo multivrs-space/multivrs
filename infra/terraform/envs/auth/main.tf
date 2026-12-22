@@ -169,6 +169,7 @@ module "service" {
   source          = "../../modules/auth-service"
   name            = local.name
   domain          = var.domain
+  more_domains    = { (var.app_domain) = var.app_domain_ready }
   vpc_id          = module.network.vpc_id
   subnet_ids      = module.network.public_subnet_ids
   kms_key_arn     = aws_kms_key.auth.arn
@@ -177,9 +178,12 @@ module "service" {
   tasks           = var.tasks
 
   environment = {
-    AUTH_BASE_DOMAIN = var.domain
-    AUTH_LISTEN      = "0.0.0.0:4400"
-    AUTH_EMAIL_FROM  = var.email_from
+    AUTH_BASE_DOMAIN      = var.app_domain_ready ? var.app_domain : var.domain
+    AUTH_OLD_BASE_DOMAINS = var.app_domain_ready ? var.domain : ""
+    # Google and GitHub know this one by its address.
+    AUTH_SHARED_ORIGIN = "https://${var.domain}"
+    AUTH_LISTEN        = "0.0.0.0:4400"
+    AUTH_EMAIL_FROM    = var.email_from
     # The load balancer adds the address it saw to the end.
     AUTH_CLIENT_IP_HEADER = "x-forwarded-for"
   }

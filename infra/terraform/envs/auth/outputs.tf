@@ -6,7 +6,18 @@ output "certificate_record" {
   value = module.service.certificate_record
 }
 
-# Every app's address, and the one shared sign-ins and the dashboard use.
+# For the DNS of the domain customers' apps live on.
+output "app_dns_records" {
+  value = {
+    certificate = module.service.more_certificate_records[var.app_domain]
+    addresses = {
+      (var.app_domain)      = module.service.address
+      "*.${var.app_domain}" = module.service.address
+    }
+  }
+}
+
+# Every app's first address, and the one shared sign-ins and the dashboard use.
 output "dns_records" {
   value = {
     (var.domain)          = module.service.address

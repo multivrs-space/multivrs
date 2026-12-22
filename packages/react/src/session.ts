@@ -67,17 +67,20 @@ export interface SignOutOptions {
 export interface FormOptions extends FlowOptions {
   /** Why a provider such as Google didn't work, once. */
   notice: string | null;
+  /** What's left of a sign-in that came back from a provider, once. */
+  next: FlowResult | null;
 }
 
 /** What `<SignIn />` needs to do its work. */
 export interface FormActions {
-  options(): Promise<FormOptions>;
-  /** One step. When it signs them in, the session is ready by the time it returns. */
-  step(step: FlowStep, body: Record<string, unknown>): Promise<FlowResult>;
+  options(invite?: string): Promise<FormOptions>;
+  /**
+   * One step. When it signs them in, the session is ready by the time it
+   * returns. A link in an email it sends goes on to `returnTo`.
+   */
+  step(step: FlowStep, body: Record<string, unknown>, returnTo?: string): Promise<FlowResult>;
   /** Leave for a provider such as Google, landing on `returnTo`, or back here if it fails. */
   provider(provider: Provider, returnTo: string): Promise<void>;
-  /** Finish on the page Multivrs hosts: setting up two-factor happens there. */
-  hosted(returnTo: string): Promise<void>;
 }
 
 export interface SessionSource {
@@ -164,6 +167,8 @@ const SIGNED_OUT: SessionState = {
 };
 
 const LOADING: SessionState = { ...SIGNED_OUT, isLoaded: false };
+
+const UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
 
 /** A token with less than this many seconds left is renewed before use. */
 const MARGIN = 10;
@@ -416,10 +421,11 @@ export class ServerSession extends Store implements SessionSource {
   }
 
   form: FormActions = {
-    options: () => this.flowOptions(),
-    step: async (step, sent) => {
+    options: (invite) => this.flowOptions(invite),
+    step: async (step, sent, returnTo) => {
       const body = await this.proven(step, sent);
-      const result = await this.flow<FlowResult>(`?step=${step}${this.inLanguage("&")}`, {
+      const to = returnTo && returnTo !== "/" ? `&return_to=${encodeURIComponent(returnTo)}` : "";
+      const result = await this.flow<FlowResult>(`?step=${step}${to}${this.inLanguage("&")}`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify(body),
@@ -431,15 +437,17 @@ export class ServerSession extends Store implements SessionSource {
       const from = new URL(this.platform.location.href).pathname;
       this.open("sign-in", { provider, return_to: returnTo, from });
     },
-    hosted: async (returnTo) => this.open("sign-in", { hosted: "1", return_to: returnTo }),
   };
 
   private inLanguage(join: "?" | "&"): string {
     return this.language ? `${join}language=${encodeURIComponent(this.language)}` : "";
   }
 
-  protected async flowOptions(): Promise<FormOptions> {
-    const options = await this.flow<FormOptions>(this.inLanguage("?"));
+  protected async flowOptions(invite?: string): Promise<FormOptions> {
+    const query = invite
+      ? `?invite=${encodeURIComponent(invite)}${this.inLanguage("&")}`
+      : this.inLanguage("?");
+    const options = await this.flow<FormOptions>(query);
     this.knows(options);
     return options;
   }
@@ -503,7 +511,7 @@ export class ServerSession extends Store implements SessionSource {
 // ------------------------------------------------------------ browser only
 
 export interface BrowserSessionOptions {
-  /** Your Auth app's address, e.g. `https://acme.auth.multivrs.space`. */
+  /** Your Auth app's address, e.g. `https://acme.auth.multivrs.app`. */
   issuer: string;
   /** The app's client id (`app_…`). Never the secret key. */
   clientId: string;
@@ -532,6 +540,8 @@ export class BrowserSession extends Store implements SessionSource {
   private readonly refreshKey: string;
   private readonly pendingKey: string;
   private readonly noticeKey: string;
+  private readonly nextKey: string;
+  private readonly browserKey: string;
   private readonly othersKey: string;
   private readonly addingKey: string;
   private access: { value: string; expiresAt: number } | null = null;
@@ -551,6 +561,8 @@ export class BrowserSession extends Store implements SessionSource {
     this.refreshKey = `multivrs:${options.clientId}:refresh`;
     this.pendingKey = `multivrs:${options.clientId}:pending`;
     this.noticeKey = `multivrs:${options.clientId}:notice`;
+    this.nextKey = `multivrs:${options.clientId}:next`;
+    this.browserKey = `multivrs:${options.clientId}:browser`;
     this.othersKey = `multivrs:${options.clientId}:others`;
     this.addingKey = `multivrs:${options.clientId}:adding`;
   }
@@ -563,10 +575,7 @@ export class BrowserSession extends Store implements SessionSource {
     this.watchOtherTabs();
     const url = new URL(this.platform.location.href);
     const pending = this.readPending();
-    const returned =
-      url.searchParams.has("state") &&
-      (url.searchParams.has("code") || url.searchParams.has("error"));
-    if (returned && pending && url.searchParams.get("state") === pending.state) {
+    if (pending && url.searchParams.get("state") === pending.state) {
       await this.finishSignIn(url, pending);
       return;
     }
@@ -593,6 +602,25 @@ export class BrowserSession extends Store implements SessionSource {
     const iss = url.searchParams.get("iss");
     const code = url.searchParams.get("code");
     if (iss && iss !== this.auth.issuer) return this.signedOut("wrong_issuer");
+    const step = url.searchParams.get("step");
+    if (pending.from && (step || url.searchParams.get("outcome") === "waiting")) {
+      try {
+        const next: FlowResult & { tokens?: Tokens } = step
+          ? await this.auth.flow(
+              "arrive",
+              { step, code_verifier: pending.verifier },
+              { session: this.held().refresh, language: this.language },
+            )
+          : { status: "waiting" };
+        if (next.tokens) return await this.accept(next.tokens);
+        this.platform.pending.setItem(this.nextKey, JSON.stringify(next));
+      } catch (error) {
+        const why = error instanceof AuthError && error.status ? error.message : UNREACHABLE;
+        this.platform.pending.setItem(this.noticeKey, why);
+      }
+      this.platform.location.assign(pending.from);
+      return;
+    }
     if (!code && pending.from) {
       // Back to their form, to say why.
       const why = url.searchParams.get("error_description") ?? "Sign-in was cancelled. Try again.";
@@ -690,24 +718,36 @@ export class BrowserSession extends Store implements SessionSource {
   }
 
   form: FormActions = {
-    options: async () => {
-      const options = await this.flowOptions();
+    options: async (invite) => {
+      const options = await this.flowOptions(invite);
       const notice = this.platform.pending.getItem(this.noticeKey);
+      const next = JSON.parse(this.platform.pending.getItem(this.nextKey) ?? "null");
       this.platform.pending.removeItem(this.noticeKey);
-      return { ...options, notice };
+      this.platform.pending.removeItem(this.nextKey);
+      return { ...options, notice, next };
     },
-    step: async (step, body) => {
+    step: async (step, body, returnTo) => {
       const { tokens, ...result } = await this.auth.flow(step, await this.proven(step, body), {
         session: this.state().isGuest ? this.held().refresh : undefined,
         language: this.language,
+        browser: this.mark(),
+        returnTo,
       });
       if (tokens) await this.accept(tokens);
       return result;
     },
     provider: (provider, returnTo) =>
       this.leave({ provider, returnTo, from: here(this.platform.location.href) }),
-    hosted: (returnTo) => this.leave({ returnTo }),
   };
+
+  /** This browser's mark, so a link in an email knows who asked for it. */
+  private mark(): string {
+    const kept = this.platform.local.getItem(this.browserKey);
+    if (kept) return kept;
+    const made = crypto.randomUUID();
+    this.platform.local.setItem(this.browserKey, made);
+    return made;
+  }
 
   async signIn(options: SignInOptions & { signUp?: boolean } = {}): Promise<void> {
     const returnTo = options.returnTo ?? here(this.platform.location.href);
@@ -723,8 +763,8 @@ export class BrowserSession extends Store implements SessionSource {
     this.platform.location.assign(here(url.toString()));
   }
 
-  protected async flowOptions(): Promise<FlowOptions> {
-    const options = await this.auth.flowOptions(this.language);
+  protected async flowOptions(invite?: string): Promise<FlowOptions> {
+    const options = await this.auth.flowOptions(this.language, invite);
     this.knows(options);
     return options;
   }
@@ -761,6 +801,8 @@ export class BrowserSession extends Store implements SessionSource {
       redirectUri,
       signUp,
       provider,
+      // Their form takes it from there.
+      inApp: !!provider && !!from,
       forceLogin: options.again,
       language: this.language,
       // A guest who can't be carried over can still sign in, as someone new.

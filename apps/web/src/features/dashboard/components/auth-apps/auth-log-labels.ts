@@ -57,6 +57,7 @@ const SETTING_LABELS: Record<string, string> = {
   emails: "emails",
   legal: "terms and privacy",
   methods: "sign-in methods",
+  pages: "your pages",
   password: "password rules",
   require_email_verification: "email verification",
   restrictions: "who can join",

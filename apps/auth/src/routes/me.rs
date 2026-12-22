@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::hosted::tidy_name;
 use super::oidc::bearer;
+use super::social;
 use crate::account::{Person, Refused};
 use crate::apps::{self, App, TwoFactor};
 use crate::error::{ApiError, ApiResult};
@@ -18,7 +19,7 @@ use crate::providers::Provider;
 use crate::sessions::{self, Session};
 use crate::steps::{self, Held, Stage};
 use crate::users::{self, User, WayIn, normalize_email};
-use crate::{Client, HostApp, State, passkeys, second_factor, views};
+use crate::{Client, HostApp, State, crypto, passkeys, second_factor, views};
 
 pub fn router() -> Router<State> {
     Router::new()
@@ -30,6 +31,7 @@ pub fn router() -> Router<State> {
         .route("/v1/me/email/resend", post(email_resend))
         .route("/v1/me/email/verify", post(email_verify))
         .route("/v1/me/connect", post(connect))
+        .route("/v1/me/connect/finish", post(finish_connect))
         .route("/v1/me/identities/{id}/remove", post(remove_identity))
         .route("/v1/me/passkeys/{id}/remove", post(remove_passkey))
         .route("/v1/me/sessions/{id}/end", post(end_session))
@@ -264,10 +266,14 @@ struct ConnectBody {
     /// The page to come back to, on a site this app signs people in on.
     return_to: String,
     current_password: Option<String>,
+    /// The page there finishes it, with `/connect/finish`.
+    #[serde(default)]
+    in_app: bool,
 }
 
-/// Connect another account: answers with where to send them. That page says
-/// whose account it's for before anything is connected.
+/// Connect another account: answers with where to send them. Nothing is
+/// connected until they come back to an app they're signed in to or, for apps
+/// that can't do that, until a page has said whose account it's for.
 async fn connect(me: Me, Json(body): Json<ConnectBody>) -> Answer {
     let bad = |message: &str| ApiError::BadRequest("invalid_request", message.into());
     let provider = Provider::usable(&me.app, &body.provider)
@@ -285,13 +291,43 @@ async fn connect(me: Me, Json(body): Json<ConnectBody>) -> Answer {
         user_id: me.user.id.clone(),
         method: provider.id().into(),
         return_to: body.return_to,
-        second: None,
+        second: body.in_app.then(|| social::IN_APP.into()),
     };
     let token = steps::hold(&me.state, &me.app, Stage::Connect, &held, 10).await?;
     let origin = me.app.origin(&me.state.config);
     Ok(Json(json!({
         "url": format!("{origin}/account/connect?token={token}"),
     })))
+}
+
+#[derive(Deserialize)]
+struct FinishConnect {
+    token: String,
+}
+
+/// Back from the provider. Only the person who asked can finish: a link from
+/// a stranger brings someone else here, and connects nothing.
+async fn finish_connect(me: Me, Json(body): Json<FinishConnect>) -> Answer {
+    let bad = |message: String| ApiError::BadRequest("refused", message);
+    let found: Option<social::Pending> = sqlx::query_as(
+        "DELETE FROM pending_profiles WHERE token_hash = $1 AND app_id = $2 AND stage = 'connect' \
+         AND user_id = $3 AND expires_at > now() \
+         RETURNING provider, subject, email, name, image_url, return_to",
+    )
+    .bind(crypto::sha256(body.token.as_bytes()))
+    .bind(&me.app.id)
+    .bind(&me.user.id)
+    .fetch_optional(&me.state.db)
+    .await?;
+    let again = "It took too long or was already used. Try connecting it again.";
+    let found = found.ok_or_else(|| bad(again.into()))?;
+    let provider = Provider::usable(&me.app, &found.provider).ok_or_else(|| bad(again.into()))?;
+    let profile = found.profile(None);
+    let (state, app, client) = (&me.state, &me.app, &me.client);
+    let notice = social::attach(state, app, client, &provider, &profile, &me.user.id)
+        .await?
+        .map_err(bad)?;
+    Ok(Json(json!({ "notice": notice })))
 }
 
 async fn remove_identity(me: Me, Path(id): Path<String>) -> Answer {

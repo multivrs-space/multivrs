@@ -1,11 +1,13 @@
 /**
  * Slugs taken by dashboard routes under /[username] (e.g. /[username]/new) or
  * by platform hostnames under the deployment domain (cname.<domain> is where
- * custom domains point).
+ * custom domains point, auth.<domain> holds every Auth app's address).
  */
 export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "new",
   "cname",
+  "auth",
+  "realtime",
 ]);
 
 /**

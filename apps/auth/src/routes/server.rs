@@ -210,6 +210,7 @@ async fn new_sign_in_token(
             "A sign-in link can last from a minute to 30 days.".into(),
         ));
     }
+    let body_to = body.return_to.clone();
     let return_to = match body.return_to {
         Some(to) if to.starts_with('/') => hosted::safe_return(Some(&to)),
         Some(to) if apps::redirect_allowed(&app, &to) => to,
@@ -221,6 +222,12 @@ async fn new_sign_in_token(
         }
         None => "/account".into(),
     };
+    // On the app's own page, when we know where that is and they stay on its site.
+    let path = match body_to.as_deref() {
+        None => Some("/".to_string()),
+        Some(to) if to.starts_with('/') => Some(return_to.clone()),
+        Some(to) => path_beside(&app, to),
+    };
     let held = Held {
         user_id: user.id.clone(),
         method: "sign_in_token".into(),
@@ -231,12 +238,18 @@ async fn new_sign_in_token(
     let data = json!({ "by": "server_api" });
     let who = Some(user.id.as_str());
     audit::log(&state.db, &app.id, who, "sign_in_token.made", &client, data).await;
-    let origin = app.origin(&state.config);
     Ok(Json(json!({
-        "url": format!("{origin}/sign-in/link?token={token}"),
+        "url": steps::link_url(&app, &state.config, &token, path.as_deref()),
         "token": token,
         "expires_in": minutes * 60,
     })))
+}
+
+/// The path of an address on the same site as the app's sign-in page.
+fn path_beside(app: &apps::App, address: &str) -> Option<String> {
+    let page = url::Url::parse(app.settings.pages.sign_in_url.as_deref()?).ok()?;
+    let to = url::Url::parse(address).ok()?;
+    (to.origin() == page.origin()).then(|| to[url::Position::BeforePath..].to_string())
 }
 
 /// For apps that cannot accept a token living out its 60 seconds after

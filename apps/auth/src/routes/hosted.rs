@@ -349,6 +349,7 @@ async fn sign_in_password(
         client: &client,
         browser: &browser,
         return_to: &return_to,
+        in_app: false,
     };
     match challenge::refusal(&state, &app, form.proof.as_deref()).await {
         Ok(None) => {}
@@ -465,6 +466,7 @@ async fn sign_in_code_start(
         client: &client,
         browser: &browser,
         return_to: &return_to,
+        in_app: false,
     };
     match steps::send_sign_in_code(context, &form.email).await {
         Ok(Err(message)) => back(&message),
@@ -520,6 +522,7 @@ async fn sign_in_code_verify(
         client: &client,
         browser: "",
         return_to: &return_to,
+        in_app: false,
     };
     match steps::check_sign_in_code(context, &email, &form.code).await {
         Ok(Step::Passed { user, method }) => {
@@ -642,6 +645,7 @@ async fn sign_up(
         client: &client,
         browser: &browser,
         return_to: &return_to,
+        in_app: false,
     };
     let new = SignUp {
         email: &form.email,
@@ -719,6 +723,7 @@ async fn verify_email(
         client: &client,
         browser: "",
         return_to: &return_to,
+        in_app: false,
     };
     match steps::verify_email(context, &email, &form.code).await {
         Ok(Step::Passed { user, method }) => {
@@ -751,6 +756,7 @@ async fn verify_email_resend(
         client: &client,
         browser: &browser,
         return_to: &return_to,
+        in_app: false,
     };
     if let Err(error) = steps::resend_verification(context, &email).await {
         return server_error(error);
@@ -812,6 +818,7 @@ async fn forgot(
         client: &client,
         browser: "",
         return_to: &return_to,
+        in_app: false,
     };
     match challenge::refusal(&state, &app, form.proof.as_deref()).await {
         Ok(None) => {}
@@ -907,6 +914,7 @@ async fn reset(
         client: &client,
         browser: "",
         return_to: &return_to,
+        in_app: false,
     };
     match steps::reset_password(context, &email, &form.code, &form.password).await {
         Ok(Step::Passed { user, method }) => {
