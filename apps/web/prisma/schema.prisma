@@ -160,6 +160,8 @@ model Project {
   id                     String    @id @default(uuid())
   name                   String
   slug                   String
+  // Its name under the deployment domain. The slug is only unique in an account.
+  address                String    @unique @default(dbgenerated("(gen_random_uuid())::text"))
   framework              String? // "nextjs" | "swift-rust" | "vite" | "static" | null (auto)
   repositoryUrl          String?
   // Build settings every repository build uses unless the deploy names its own.
@@ -217,6 +219,16 @@ model Project {
   @@index([ownerId])
   @@index([organizationId])
   @@map("projects")
+}
+
+// Addresses of deleted projects, filled by a trigger on "projects". Only the
+// account that had one can use it again.
+model RetiredProjectAddress {
+  address   String   @id
+  ownerId   String
+  retiredAt DateTime @default(now())
+
+  @@map("retired_project_addresses")
 }
 
 // Deployment model - an immutable build of a project (commit, status, artifact)

@@ -15,13 +15,13 @@ export function faviconUrl(siteUrl: string): string | null {
  * serving: asking a site that never went live just hangs the image.
  */
 export function projectFavicon(project: {
-  slug: string;
+  address: string;
   productionDeploymentId: string | null;
   hostname: string | null;
 }): string | null {
   if (!project.productionDeploymentId) return null;
   const site = project.hostname
     ? `https://${project.hostname}`
-    : projectUrl(project.slug);
+    : projectUrl(project.address);
   return site ? faviconUrl(site) : null;
 }

@@ -25,6 +25,7 @@ export async function projectNavSummary(
     where: { ownerId, slug, OR: projectAccessWhere(userId) },
     select: {
       name: true,
+      address: true,
       slug: true,
       productionDeploymentId: true,
       deployments: {
@@ -50,12 +51,12 @@ export async function projectNavSummary(
   });
   if (!project) return null;
   const hostname = project.domains[0]?.hostname ?? null;
-  const address = projectUrl(project.slug);
+  const address = projectUrl(project.address);
   return {
     name: project.name,
     slug: project.slug,
     faviconUrl: projectFavicon({
-      slug: project.slug,
+      address: project.address,
       productionDeploymentId: project.productionDeploymentId,
       hostname,
     }),

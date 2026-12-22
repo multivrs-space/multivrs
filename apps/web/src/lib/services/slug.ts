@@ -10,6 +10,19 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "realtime",
 ]);
 
+/** Names no project gets under the deployment domain, whatever its slug is. */
+export const RESERVED_ADDRESSES: ReadonlySet<string> = new Set([
+  ...RESERVED_PROJECT_SLUGS,
+  "accounts",
+  "admin",
+  "api",
+  "login",
+  "mail",
+  "status",
+  "support",
+  "www",
+]);
+
 /**
  * Derive a URL-safe kebab-case slug from a project name.
  * Matches `SLUG_PATTERN` in the API contract (@multivrs/client).

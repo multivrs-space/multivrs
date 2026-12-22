@@ -25,6 +25,7 @@ import {
   projectRole,
   projectRoleInclude,
 } from "@/lib/services/project-access";
+import { withFreeAddress } from "@/lib/services/project-address.service";
 import { RESERVED_PROJECT_SLUGS, slugify } from "@/lib/services/slug";
 
 function toProject(row: ProjectRow): Project {
@@ -32,6 +33,7 @@ function toProject(row: ProjectRow): Project {
     id: row.id,
     name: row.name,
     slug: row.slug,
+    address: row.address,
     framework: row.framework,
     repositoryUrl: row.repositoryUrl,
     rootDirectory: row.rootDirectory,
@@ -128,17 +130,20 @@ export async function createProject(
     resource: "projects",
     userId: ownerId,
   });
-  const row = await prisma.project.create({
-    data: {
-      name: input.name,
-      slug,
-      framework: input.framework ?? null,
-      repositoryUrl: input.repositoryUrl ?? null,
-      ...storedBuildSettings(input),
-      ownerId,
-      organizationId: input.organizationId,
-    },
-  });
+  const row = await withFreeAddress(slug, ownerId, (address) =>
+    prisma.project.create({
+      data: {
+        name: input.name,
+        slug,
+        address,
+        framework: input.framework ?? null,
+        repositoryUrl: input.repositoryUrl ?? null,
+        ...storedBuildSettings(input),
+        ownerId,
+        organizationId: input.organizationId,
+      },
+    }),
+  );
   await recordAuditEvent({
     action: "project.created",
     entityId: row.id,

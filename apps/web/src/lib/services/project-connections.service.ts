@@ -29,6 +29,7 @@ import {
   DATABASE_INCLUDE,
   loginOf,
 } from "@/lib/services/project-database.service";
+import { projectUrl } from "@/lib/services/serve.service";
 
 /** Where our packages finish a sign-in, on any site. */
 const CALLBACK_PATH = "/api/auth/callback";
@@ -130,8 +131,8 @@ export async function connectProject(
   }
   if (app && (authJoined || joined.hostname)) {
     await step(async () => {
-      if (await allowAddresses(userId, projectId, app, joined.hostname)) {
-        connected.push("Sign-in on the project's domains");
+      if (await allowAddresses(userId, project, app, joined.hostname)) {
+        connected.push("Sign-in on the project's addresses");
       }
     });
   }
@@ -273,17 +274,20 @@ async function forgetOldApp(
  */
 async function allowAddresses(
   userId: string,
-  projectId: string,
+  project: { address?: string; id: string },
   app: ProjectAuthApp,
   hostname?: string,
 ): Promise<boolean> {
   const domains = await prisma.domain.findMany({
-    where: { hostname, projectId, verified: true },
+    where: { hostname, projectId: project.id, verified: true },
     select: { hostname: true },
   });
-  const wanted = domains.map(
-    ({ hostname }) => `https://${hostname}${CALLBACK_PATH}`,
-  );
+  // Its own address is asked for with the app, not with one domain.
+  const own = !hostname && project.address ? projectUrl(project.address) : null;
+  const wanted = [
+    ...domains.map(({ hostname }) => `https://${hostname}`),
+    ...(own ? [own] : []),
+  ].map((site) => `${site}${CALLBACK_PATH}`);
   const missing = wanted.filter((url) => !app.redirectUrls.includes(url));
   if (!missing.length) return false;
   await updateAuthAppSettings(userId, app.id, {
