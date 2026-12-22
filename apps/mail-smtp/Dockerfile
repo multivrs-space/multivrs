@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7-labs
 # Built from the repo root so the workspace packages resolve:
 #   docker build -f apps/mail-smtp/Dockerfile .
-FROM oven/bun:1.3.5-slim AS build
+# The bundle is the same for every kind of processor.
+FROM --platform=$BUILDPLATFORM oven/bun:1.3.5-slim AS build
 
 WORKDIR /app
 

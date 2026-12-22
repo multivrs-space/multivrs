@@ -3,13 +3,16 @@ import { SMTPServer, type SMTPServerOptions } from "smtp-server";
 import type { Certificate, SmtpConfig } from "./config";
 import { authorize, submitMail } from "./control-plane";
 import { RejectedMail, toSubmission } from "./message";
+import { Turns } from "./turns";
 
 /** What one request to the control plane can carry, attachments included. */
 export const MAX_SIZE = 4 * 1024 * 1024;
 const MAX_RECIPIENTS = 50;
 /** Messages held in memory at once, on every port together. */
-const MAX_AT_ONCE = 24;
-let atOnce = 0;
+const MAX_AT_ONCE = 12;
+/** Mail programs give an answer longer than this. */
+const LONGEST_WAIT = 60_000;
+const turns = new Turns(MAX_AT_ONCE, LONGEST_WAIT);
 
 function reply(message: string, responseCode: number) {
   return Object.assign(new Error(message), { responseCode });
@@ -21,6 +24,8 @@ const log = (what: string, error: unknown) =>
 /** One listener; `secure` is encrypted from the start, for port 465. */
 export function smtpServer(config: SmtpConfig, certificate: Certificate | null, secure: boolean) {
   const passwords = new WeakMap<object, string>();
+  // By connection, so one that hangs up part way gives its turn back.
+  const hangUps = new Map<string, () => void>();
   const plain = config.allowInsecureLocal && !certificate;
   const options: SMTPServerOptions = {
     ...(certificate ?? {}),
@@ -59,16 +64,26 @@ export function smtpServer(config: SmtpConfig, certificate: Certificate | null, 
       }
       callback();
     },
+    onClose(session) {
+      hangUps.get(session.id)?.();
+    },
     async onData(stream, session, callback) {
-      if (atOnce >= MAX_AT_ONCE) {
-        // Read to the end without keeping it: the reply only comes after.
+      const gone = new Promise<never>((_, hangUp) => {
+        hangUps.set(session.id, () => hangUp(new Error("The connection closed part way")));
+      });
+      // Nothing is read while it waits, so waiting takes no memory.
+      const isTurn = await turns.take(gone.catch(() => undefined));
+      if (!isTurn) {
+        hangUps.delete(session.id);
         stream.on("end", () => callback(reply("Too busy right now, try again shortly", 451)));
         stream.resume();
         return;
       }
-      atOnce++;
       try {
-        const mail = await simpleParser(stream, { skipHtmlToText: true, skipImageLinks: true });
+        const reading = simpleParser(stream, { skipHtmlToText: true, skipImageLinks: true });
+        // It may still fail after the connection did, with nobody listening.
+        reading.catch(() => undefined);
+        const mail = await Promise.race([reading, gone]);
         if (stream.sizeExceeded) throw new RejectedMail("The message is larger than 4 MB", 552);
         const password = passwords.get(session);
         if (!password) throw new RejectedMail("Sign in first", 530);
@@ -83,7 +98,8 @@ export function smtpServer(config: SmtpConfig, certificate: Certificate | null, 
         log("Message not sent on", error);
         callback(reply("Sending isn't working right now, try again shortly", 451));
       } finally {
-        atOnce--;
+        hangUps.delete(session.id);
+        turns.done();
       }
     },
   };

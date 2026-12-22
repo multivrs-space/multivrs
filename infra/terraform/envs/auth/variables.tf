@@ -78,6 +78,18 @@ variable "data_api_image_tag" {
   default     = null
 }
 
+variable "smtp_domain" {
+  description = "The SMTP server's name for customers."
+  type        = string
+  default     = "smtp.multivrs.app"
+}
+
+variable "smtp_image_tag" {
+  description = "Tag of the SMTP server's image. Null until it's time to run it."
+  type        = string
+  default     = null
+}
+
 variable "dashboard_url" {
   type    = string
   default = "https://multivrs.space"

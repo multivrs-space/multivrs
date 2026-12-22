@@ -221,3 +221,18 @@ module "data_api" {
   tasks           = var.tasks
   dashboard_url   = var.dashboard_url
 }
+
+# Customers' apps that send with SMTP. It costs nothing until
+# `smtp_image_tag` is set, which `scripts/auth-aws.sh smtp` does.
+module "smtp" {
+  source          = "../../modules/smtp-server"
+  name            = "multivrs-smtp"
+  hostname        = var.smtp_domain
+  vpc_id          = module.network.vpc_id
+  subnet_id       = module.network.public_subnet_ids[0]
+  kms_key_arn     = aws_kms_key.auth.arn
+  alarm_topic_arn = aws_sns_topic.alerts.arn
+  cluster         = { id = module.service.cluster_id, name = module.service.cluster_name }
+  image_tag       = var.smtp_image_tag
+  dashboard_url   = var.dashboard_url
+}
