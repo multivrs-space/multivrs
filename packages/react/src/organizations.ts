@@ -147,13 +147,24 @@ export function joinFromLink(source: SessionSource): () => void {
 }
 
 let joining: Promise<void> | null = null;
+/** The one signed in when an invitation turned out to be someone else's. */
+let notFor: string | null = null;
+
+/** They'd rather stay who they are. */
+export function forgetInvitation() {
+  try {
+    window.sessionStorage.removeItem(KEPT);
+  } catch {
+    // Nothing was kept.
+  }
+}
 
 /**
  * Join what the kept invitation is for, if they're signed in. A page about to
  * move on waits for this, so the next one already has the organization.
  */
 export function joinNow(source: SessionSource): Promise<void> {
-  const { isSignedIn, isGuest } = source.state();
+  const { isSignedIn, isGuest, userId } = source.state();
   let token: string | null = null;
   try {
     token = window.sessionStorage.getItem(KEPT);
@@ -161,14 +172,26 @@ export function joinNow(source: SessionSource): Promise<void> {
     // Storage is blocked, so nothing was kept.
   }
   if (!token || !isSignedIn || isGuest) return joining ?? Promise.resolve();
+  const asking = `${userId} ${token}`;
+  if (notFor === asking) return joining ?? Promise.resolve();
   joining ??= (async () => {
     try {
+      let theirs = true;
       await source
         .account("/organizations/answer", { token, accept: true })
-        .catch((problem: { status?: number }) => {
-          // Used, expired, or someone else's: nothing more to do with it.
+        .catch((problem: { status?: number; code?: string }) => {
+          // Kept, for when the right person signs in here.
+          if (problem.code === "invitation_not_yours") {
+            theirs = false;
+            return;
+          }
+          // Used or expired: nothing more to do with it.
           if (!problem.status || problem.status >= 500) throw problem;
         });
+      if (!theirs) {
+        notFor = asking;
+        return;
+      }
       // Even when it was used: the page may have changed as it was answered.
       await source.update();
       window.sessionStorage.removeItem(KEPT);

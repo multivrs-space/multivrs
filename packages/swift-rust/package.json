@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/swift-rust",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Multivrs for swift-rust apps: sign-in, users, your database, files, realtime and email in one install.",
   "type": "module",
   "license": "MIT",

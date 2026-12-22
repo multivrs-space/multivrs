@@ -5,6 +5,7 @@ mod support;
 
 use multivrs_auth::second_factor::{STEP_SECONDS, code_at};
 use serde_json::{Value, json};
+use support::passkey::Authenticator;
 use support::{Harness, REDIRECT, TestApp, decode_base32, default_settings};
 
 const PASSWORD: &str = "tangerine-orbit-42";
@@ -310,4 +311,174 @@ async fn a_google_button_in_the_app_goes_straight_to_google() {
     let why = back.query("error_description").unwrap();
     assert!(why.contains("can't sign in"), "{why}");
     assert_eq!(back.query("state").as_deref(), Some("st-9"));
+}
+
+// ---------------------------------------------------------------- passkeys
+
+const SITE: &str = "http://localhost:3000";
+
+impl Form<'_> {
+    /// The same caller, with the person on a page at this address.
+    fn at(mut self, origin: &str) -> Self {
+        self.headers.push(("x-multivrs-origin", origin.into()));
+        self
+    }
+
+    async fn use_passkey(&self, device: &Authenticator) -> (u16, Value) {
+        let (status, asked) = self.send("passkey/start", json!({})).await;
+        assert_eq!(status, 200, "{asked}");
+        let credential = device.sign_in(&asked["passkey"]);
+        let body = json!({ "step": asked["step"], "credential": credential });
+        self.send("passkey/finish", body).await
+    }
+}
+
+async fn options(h: &Harness, app: &TestApp, origin: &str) -> Value {
+    let client = h.browser(app).client;
+    let asked = client.get(format!("{}/v1/flow/options", app.origin));
+    let response = asked.header("origin", origin).send().await.unwrap();
+    response.json().await.unwrap()
+}
+
+/// Add one from a page of the app, with the person's own token.
+async fn add_passkey(
+    h: &Harness,
+    app: &TestApp,
+    token: &str,
+    site: &str,
+) -> Result<Authenticator, Value> {
+    let client = h.browser(app).client;
+    let send = async |path: &str, body: Value| {
+        let response = client
+            .post(format!("{}/v1/me/passkeys/{path}", app.origin))
+            .bearer_auth(token)
+            .header("origin", site)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        let ok = response.status() == 200;
+        let body: Value = response.json().await.unwrap();
+        if ok { Ok(body) } else { Err(body) }
+    };
+    let started = send("start", json!({})).await?;
+    let (device, credential) = Authenticator::create(site, &started["options"]);
+    let made = json!({ "token": started["token"], "credential": credential });
+    send("finish", made.clone()).await?;
+    assert!(send("finish", made).await.is_err(), "used twice");
+    Ok(device)
+}
+
+#[tokio::test]
+async fn passkeys_are_added_and_used_on_the_apps_own_site() {
+    let h = Harness::start().await;
+    let mut settings = default_settings();
+    settings["methods"]["passkey"] = json!(true);
+    settings["two_factor"] = json!("required");
+    settings["allowed_redirect_urls"] = json!([REDIRECT, "http://localhost:4000/callback"]);
+    let app = h.create_app(settings.clone()).await;
+    let pat = email("pat");
+    h.browser(&app).register(&h.inbox, &pat, PASSWORD).await;
+    let form = server(&h, &app).at(SITE);
+
+    // Signed in with a password, this app would want a second factor. Turn
+    // that off for a moment to get in and add a passkey.
+    settings["two_factor"] = json!("off");
+    h.put_settings(&app, settings.clone()).await;
+    let (_, inside) = form
+        .send(
+            "password",
+            json!({ "identifier": pat, "password": PASSWORD }),
+        )
+        .await;
+    let token = inside["access_token"].as_str().expect("signed in");
+    let mut device = add_passkey(&h, &app, token, SITE).await.unwrap();
+    settings["two_factor"] = json!("required");
+    h.put_settings(&app, settings.clone()).await;
+
+    // From the app's server, and from a page with no server behind it. Either
+    // way it counts as two factors.
+    let (status, answer) = form.use_passkey(&device).await;
+    assert_eq!((status, &answer["status"]), (200, &json!("signed_in")));
+    let page = Form {
+        h: &h,
+        app: &app,
+        headers: vec![("origin", SITE.into())],
+    };
+    let (status, answer) = page.use_passkey(&device).await;
+    assert_eq!((status, &answer["status"]), (200, &json!("signed_in")));
+    let methods: Vec<(bool,)> = sqlx::query_as(
+        "SELECT two_factor FROM sessions WHERE app_id = $1 ORDER BY created_at DESC LIMIT 2",
+    )
+    .bind(&app.id)
+    .fetch_all(&h.db)
+    .await
+    .unwrap();
+    assert_eq!(methods, [(true,), (true,)]);
+
+    // Agreeing to new terms on the way in doesn't make it count for less.
+    settings["legal"] = json!({ "terms_url": "https://acme.example/terms", "required": true });
+    h.put_settings(&app, settings.clone()).await;
+    let (_, answer) = form.use_passkey(&device).await;
+    if answer["status"] == "accept_terms" {
+        let agreed = form.send("terms", json!({ "step": answer["step"] })).await;
+        assert_eq!(agreed.1["status"], "signed_in", "{agreed:?}");
+        let (two_factor,): (bool,) = sqlx::query_as(
+            "SELECT two_factor FROM sessions WHERE app_id = $1 ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(&app.id)
+        .fetch_one(&h.db)
+        .await
+        .unwrap();
+        assert!(two_factor);
+    } else {
+        panic!("terms weren't asked for: {answer}");
+    }
+
+    // A touch alone isn't enough.
+    device.verifies_user = false;
+    assert_eq!(form.use_passkey(&device).await.0, 400);
+    device.verifies_user = true;
+    // Nor is one made for another of its sites, or for a site that isn't this app's.
+    let elsewhere = server(&h, &app).at("http://localhost:4000");
+    assert_eq!(elsewhere.use_passkey(&device).await.0, 400);
+    for stranger in ["https://evil.example", "http://127.0.0.1:3000", ""] {
+        let refused = server(&h, &app)
+            .at(stranger)
+            .send("passkey/start", json!({}))
+            .await;
+        assert_eq!(refused.1["error"]["code"], "wrong_address", "{stranger}");
+    }
+    let refused = add_passkey(&h, &app, token, "https://evil.example").await;
+    assert_eq!(refused.err().unwrap()["error"]["code"], "wrong_address");
+
+    // Turned off, it's neither offered nor taken.
+    assert_eq!(options(&h, &app, SITE).await["passkey"], true);
+    settings["methods"]["passkey"] = json!(false);
+    h.put_settings(&app, settings).await;
+    assert_eq!(options(&h, &app, SITE).await["passkey"], false);
+    assert_eq!(form.send("passkey/start", json!({})).await.0, 400);
+}
+
+#[tokio::test]
+async fn a_site_with_and_without_www_shares_its_passkeys() {
+    let h = Harness::start().await;
+    let mut settings = default_settings();
+    settings["methods"]["passkey"] = json!(true);
+    settings["allowed_redirect_urls"] = json!([
+        "https://acme.example/api/auth/callback",
+        "https://www.acme.example/api/auth/callback",
+        "https://shop.acme.example/api/auth/callback",
+    ]);
+    let app = h.create_app(settings).await;
+    for (site, name) in [
+        ("https://acme.example", "acme.example"),
+        ("https://www.acme.example", "acme.example"),
+        ("https://shop.acme.example", "shop.acme.example"),
+    ] {
+        let form = server(&h, &app).at(site);
+        let (status, asked) = form.send("passkey/start", json!({})).await;
+        assert_eq!(status, 200, "{asked}");
+        assert_eq!(asked["passkey"]["publicKey"]["rpId"], name);
+    }
 }

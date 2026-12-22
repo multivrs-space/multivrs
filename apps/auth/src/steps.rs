@@ -7,6 +7,7 @@ use serde_json::json;
 use crate::account::tell;
 use crate::apps::{App, SignUpMode};
 use crate::config::Config;
+use crate::passkeys::{self, Answer, Site};
 use crate::providers::{Profile, Provider};
 use crate::ratelimit::{MINUTE, TEN_MINUTES};
 use crate::sessions::{self, Session};
@@ -905,6 +906,53 @@ pub fn link_url(app: &App, config: &Config, token: &str, path: Option<&str>) -> 
         .unwrap_or_else(|| format!("{}/sign-in/link?token={token}", app.origin(config)))
 }
 
+/// How a passkey sign-in is recorded.
+pub const PASSKEY: &str = "passkey";
+
+/// What their browser needs to ask for a passkey of this site's.
+pub async fn ask_passkey(
+    cx: Context<'_>,
+    site: &Site,
+) -> anyhow::Result<Result<passkeys::Started, &'static str>> {
+    if !cx.app.settings.methods.passkey {
+        return Ok(Err(passkeys::OFF));
+    }
+    let network = format!("passkey:ip:{}", cx.client.key());
+    if limited(cx.state, network, 60, MINUTE) {
+        return Ok(Err("Too many attempts. Wait a minute and try again."));
+    }
+    Ok(Ok(passkeys::start_sign_in(cx.state, cx.app, site).await?))
+}
+
+/// Who the passkey says they are.
+pub async fn check_passkey(
+    cx: Context<'_>,
+    site: &Site,
+    token: &str,
+    answer: &Answer,
+) -> anyhow::Result<Result<User, &'static str>> {
+    let Context { state, app, .. } = cx;
+    if !app.settings.methods.passkey {
+        return Ok(Err(passkeys::OFF));
+    }
+    if too_many_tries(cx) {
+        return Ok(Err("Too many attempts. Wait a minute and try again."));
+    }
+    let user = match passkeys::finish_sign_in(state, app, site, token, answer).await? {
+        Some(user_id) => users::by_id(&state.db, &app.id, &user_id).await?,
+        None => None,
+    };
+    let Some(user) = user else {
+        let data = json!({ "method": PASSKEY });
+        audit::log(&state.db, &app.id, None, "sign_in.failed", cx.client, data).await;
+        return Ok(Err("That passkey isn't recognised. Sign in another way."));
+    };
+    if user.banned {
+        return Ok(Err("This account can't sign in."));
+    }
+    Ok(Ok(user))
+}
+
 /// How someone got in.
 pub struct SignedIn<'a> {
     pub user: &'a User,
@@ -913,6 +961,17 @@ pub struct SignedIn<'a> {
     pub second: Option<&'a str>,
     /// True after a second step, or a passkey, which is two factors at once.
     pub two_factor: bool,
+}
+
+impl<'a> SignedIn<'a> {
+    pub fn by_passkey(user: &'a User) -> Self {
+        Self {
+            user,
+            method: PASSKEY,
+            second: None,
+            two_factor: true,
+        }
+    }
 }
 
 pub fn code_message(result: &Checked) -> &'static str {

@@ -473,3 +473,10 @@ It took too long or was already used. Try connecting it again.|Cela a pris trop 
 Google didn't confirm the sign-in. Try again.|Google n'a pas confirmé la connexion. Réessayez.|Google no confirmó el inicio de sesión. Inténtalo de nuevo.|Google hat die Anmeldung nicht bestätigt. Versuchen Sie es noch einmal.|O Google não confirmou o login. Tente de novo.
 Your role doesn't allow that.|Votre rôle ne le permet pas.|Tu rol no lo permite.|Ihre Rolle erlaubt das nicht.|Sua função não permite isso.
 {name} was removed.|{name} a été retiré.|{name} ya no está.|{name} wurde entfernt.|{name} foi removido.
+Passkeys can't be used at this address.|Les clés d'accès ne fonctionnent pas à cette adresse.|Las llaves de acceso no funcionan en esta dirección.|Passkeys funktionieren unter dieser Adresse nicht.|As chaves de acesso não funcionam neste endereço.
+That passkey didn't work. Try again.|Cette clé d'accès n'a pas fonctionné. Réessayez.|Esa llave de acceso no funcionó. Inténtalo de nuevo.|Der Passkey hat nicht funktioniert. Versuchen Sie es erneut.|Essa chave de acesso não funcionou. Tente de novo.
+That invitation is for another email address.|Cette invitation est destinée à une autre adresse e-mail.|Esa invitación es para otra dirección de correo.|Diese Einladung ist für eine andere E-Mail-Adresse.|Esse convite é para outro endereço de e-mail.
+This invitation is for someone else|Cette invitation est pour quelqu'un d'autre|Esta invitación es para otra persona|Diese Einladung ist für jemand anderen|Este convite é para outra pessoa
+It was sent to {email}. You're signed in as {current}.|Elle a été envoyée à {email}. Vous êtes connecté en tant que {current}.|Se envió a {email}. Has iniciado sesión como {current}.|Sie ging an {email}. Sie sind als {current} angemeldet.|Foi enviado para {email}. Você entrou como {current}.
+Use another account|Utiliser un autre compte|Usar otra cuenta|Anderes Konto verwenden|Usar outra conta
+Stay signed in as {email}|Rester connecté en tant que {email}|Seguir como {email}|Als {email} angemeldet bleiben|Continuar como {email}

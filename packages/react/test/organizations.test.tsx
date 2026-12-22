@@ -84,8 +84,8 @@ describe("an emailed invitation", () => {
     return {
       calls,
       kept,
-      async signIn(isGuest = false) {
-        state = { ...state, isSignedIn: true, isGuest };
+      async signIn(isGuest = false, userId = "user_1") {
+        state = { ...state, isSignedIn: true, isGuest, userId };
         for (const listener of listeners) listener();
         await new Promise((resolve) => setTimeout(resolve, 5));
       },
@@ -120,6 +120,22 @@ describe("an emailed invitation", () => {
     await offline.signIn();
     expect(offline.kept.size).toBe(1);
     offline.done();
+  });
+
+  test("someone else's waits for them, and is asked about once", async () => {
+    let mine = false;
+    const at = visit(link, () =>
+      mine ? Promise.resolve({}) : Promise.reject({ status: 400, code: "invitation_not_yours" }),
+    );
+    await at.signIn(false, "user_wrong");
+    await at.signIn(false, "user_wrong");
+    expect(at.calls).toEqual(["/organizations/answer oi_abc"]);
+    expect(at.kept.size).toBe(1);
+    mine = true;
+    await at.signIn(false, "user_right");
+    expect(at.calls).toEqual(["/organizations/answer oi_abc", ...joined]);
+    expect(at.kept.size).toBe(0);
+    at.done();
   });
 
   test("leaves the app's own invitations alone", async () => {

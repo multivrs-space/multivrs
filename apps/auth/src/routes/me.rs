@@ -3,6 +3,7 @@
 //! changes how they sign in asks for more than that.
 
 use axum::extract::{FromRequestParts, Path};
+use axum::http::header;
 use axum::http::request::Parts;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -15,6 +16,7 @@ use super::social;
 use crate::account::{Person, Refused};
 use crate::apps::{self, App, TwoFactor};
 use crate::error::{ApiError, ApiResult};
+use crate::passkeys::{NewCredential, Site};
 use crate::providers::Provider;
 use crate::sessions::{self, Session};
 use crate::steps::{self, Held, Stage};
@@ -33,6 +35,8 @@ pub fn router() -> Router<State> {
         .route("/v1/me/connect", post(connect))
         .route("/v1/me/connect/finish", post(finish_connect))
         .route("/v1/me/identities/{id}/remove", post(remove_identity))
+        .route("/v1/me/passkeys/start", post(start_passkey))
+        .route("/v1/me/passkeys/finish", post(finish_passkey))
         .route("/v1/me/passkeys/{id}/remove", post(remove_passkey))
         .route("/v1/me/sessions/{id}/end", post(end_session))
         .route("/v1/me/sessions/end-others", post(end_others))
@@ -50,6 +54,8 @@ pub(super) struct Me {
     pub client: Client,
     pub session: Session,
     pub user: User,
+    /// The site the page asking is on.
+    origin: Option<String>,
 }
 
 impl FromRequestParts<State> for Me {
@@ -73,6 +79,11 @@ impl FromRequestParts<State> for Me {
             client,
             session,
             user,
+            origin: parts
+                .headers
+                .get(header::ORIGIN)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string),
         })
     }
 }
@@ -86,6 +97,13 @@ impl Me {
             session: &self.session,
             user: &self.user,
         }
+    }
+
+    fn site(&self) -> ApiResult<Site> {
+        self.origin
+            .as_deref()
+            .and_then(|origin| Site::of(&self.app, origin))
+            .ok_or_else(|| ApiError::BadRequest("wrong_address", passkeys::NOT_HERE.into()))
     }
 }
 
@@ -332,6 +350,27 @@ async fn finish_connect(me: Me, Json(body): Json<FinishConnect>) -> Answer {
 
 async fn remove_identity(me: Me, Path(id): Path<String>) -> Answer {
     done(me.person().remove_way_in(WayIn::Identity, &id).await)
+}
+
+async fn start_passkey(me: Me, Json(body): Json<ProofBody>) -> Answer {
+    let password = body.current_password.as_deref();
+    let started = me.person().start_passkey(&me.site()?, password).await?;
+    Ok(Json(json!(started)))
+}
+
+#[derive(Deserialize)]
+struct NewPasskey {
+    token: String,
+    credential: NewCredential,
+}
+
+async fn finish_passkey(me: Me, Json(body): Json<NewPasskey>) -> Answer {
+    let site = me.site()?;
+    done(
+        me.person()
+            .finish_passkey(&site, &body.token, &body.credential)
+            .await,
+    )
 }
 
 async fn remove_passkey(me: Me, Path(id): Path<String>) -> Answer {

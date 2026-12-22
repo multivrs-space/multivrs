@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { makePasskey, passkeysWork } from "./passkeys";
 import { useMultivrs, useSessionState } from "./provider";
 import { BackupCodes, Code, Field, Fields, Password, Scan } from "./sign-in";
 import { FORM_CSS } from "./sign-in-styles";
@@ -75,7 +76,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
       setError({
         text:
           code && problem instanceof Error
-            ? problem.message
+            ? t(problem.message)
             : t("Couldn't reach the server. Check your connection and try again."),
         again: code === "sign_in_again",
       });
@@ -131,6 +132,29 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
       else setOpen(null);
       if (done) setNote(done);
       await Promise.all([load(), source.load()]);
+    } catch (problem) {
+      failed(problem);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addPasskey(form: Values) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const started = await source.account<{ token: string; options: unknown }>(
+        "/passkeys/start",
+        form,
+      );
+      const credential = await makePasskey(started.options);
+      if (!credential) return;
+      await source.account("/passkeys/finish", { token: started.token, credential });
+      setOpen(null);
+      setNote(t("Passkey added. Use it next time you sign in."));
+      await load();
     } catch (problem) {
       failed(problem);
     } finally {
@@ -414,6 +438,30 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
             title={key.name}
           />
         ))}
+        {account.passkeys &&
+          passkeysWork() &&
+          (account.proof === "none" ? (
+            <Row
+              action={t("Add")}
+              busy={busy}
+              detail={t("Sign in with your fingerprint, face or screen lock.")}
+              onAction={() => void addPasskey({})}
+              title={t("Passkeys")}
+            />
+          ) : (
+            row(
+              "passkey",
+              t("Passkeys"),
+              t("Sign in with your fingerprint, face or screen lock."),
+              t("Add"),
+              () =>
+                proven(
+                  <Fields busy={busy} label={t("Add a passkey")} onSend={addPasskey}>
+                    {proof}
+                  </Fields>,
+                ),
+            )
+          ))}
         {account.connected.map((way) => (
           <Row
             action={t("Disconnect")}

@@ -51,7 +51,7 @@ export async function createCredential(
     connection:
       input.kind === "smtp"
         ? {
-            host: process.env.MULTIVRS_SMTP_HOST ?? "smtp.multivrs.space",
+            host: process.env.MULTIVRS_SMTP_HOST ?? "smtp.multivrs.app",
             port: 587,
             tls: true,
             username: `mlv_${credential.id}`,

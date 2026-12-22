@@ -11,7 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { joinNow } from "./organizations";
+import { forgetInvitation, joinNow } from "./organizations";
+import { askForPasskey, passkeysSuggested, passkeysWork } from "./passkeys";
 import { useMultivrs, useSessionState } from "./provider";
 import type { FlowResult, FlowStep, FormOptions, ProviderButton } from "./session";
 import { FORM_CSS } from "./sign-in-styles";
@@ -58,6 +59,19 @@ export function SignUp({ signInUrl, ...props }: SignUpProps) {
   return <Form {...props} otherUrl={signInUrl} start="sign-up" />;
 }
 
+/** An invitation they left to open as someone else, for the form they come back to. */
+const INVITED = "multivrs:invited";
+
+function invitationHere(url: URL): string | undefined {
+  try {
+    const kept = window.sessionStorage.getItem(INVITED);
+    window.sessionStorage.removeItem(INVITED);
+    return url.searchParams.get("invite") ?? kept ?? undefined;
+  } catch {
+    return url.searchParams.get("invite") ?? undefined;
+  }
+}
+
 type Mode = "sign-in" | "sign-up";
 
 type Screen =
@@ -96,7 +110,7 @@ function Form({
   style,
 }: FormProps & { start: Mode; otherUrl?: string }) {
   const { source } = useMultivrs();
-  const { isLoaded, isSignedIn, isGuest } = useSessionState();
+  const { isLoaded, isSignedIn, isGuest, user } = useSessionState();
   const [options, setOptions] = useState<FormOptions | null>(null);
   const t = useWords(options?.phrases);
   const [unavailable, setUnavailable] = useState(false);
@@ -107,6 +121,9 @@ function Form({
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [inviteOver, setInviteOver] = useState(false);
+  // An invitation in the address, until we know who it's for.
+  const [checking, setChecking] = useState(true);
+  const invitation = useRef<string | undefined>(undefined);
   const left = useRef(false);
   // The server can't see the address, so this follows once in the browser.
   const [otherHref, setOtherHref] = useState(otherUrl);
@@ -124,7 +141,8 @@ function Form({
   const load = useCallback(() => {
     setUnavailable(false);
     const url = new URL(window.location.href);
-    const invite = url.searchParams.get("invite") ?? undefined;
+    invitation.current ??= invitationHere(url);
+    const invite = invitation.current;
     if (url.searchParams.has("link")) {
       link.current = url.searchParams.get("link");
       url.searchParams.delete("link");
@@ -141,8 +159,12 @@ function Form({
         } else if (invite) setInviteOver(true);
         if (link.current) open.current(link.current);
         else if (found.next) void follow.current(found.next);
+        setChecking(false);
       },
-      () => setUnavailable(true),
+      () => {
+        setUnavailable(true);
+        setChecking(false);
+      },
     );
   }, [source]);
   // Strict Mode mounts twice; asking once keeps the notice, which is read once.
@@ -162,6 +184,18 @@ function Form({
     void Promise.race([joinNow(source), longEnough]).then(go);
   }, [redirectTo, source]);
 
+  /** The address an invitation is for, when it isn't theirs. */
+  const invitedEmail = options?.invitedEmail;
+  const stranger =
+    isSignedIn &&
+    !isGuest &&
+    !!invitedEmail &&
+    // Here to sign in as whoever it's for.
+    !new URLSearchParams(window.location.search).has("add_account") &&
+    !!user &&
+    user.email?.toLowerCase() !== invitedEmail.toLowerCase() &&
+    invitedEmail;
+
   // Signed in already, so there's nothing to do here. Not when this is the
   // page they'd land on, or it would load over and over.
   useEffect(() => {
@@ -169,9 +203,11 @@ function Form({
     if (!isLoaded || !isSignedIn || isGuest || staying.current || link.current) return;
     const query = new URLSearchParams(window.location.search);
     if (query.has("add_account") || query.has("fresh")) return;
+    // An invitation may be for someone else, which is worth saying.
+    if (query.has("invite") && (checking || stranger || (invitedEmail && !user))) return;
     const to = new URL(landing(redirectTo, window.location.search), window.location.href);
     if (to.pathname !== window.location.pathname) leave();
-  }, [isLoaded, isSignedIn, isGuest, leave, redirectTo]);
+  }, [isLoaded, isSignedIn, isGuest, leave, redirectTo, checking, stranger, invitedEmail, user]);
 
   function go(next: Screen) {
     setScreen(next);
@@ -192,7 +228,7 @@ function Form({
       if (code === "expired") setScreen({ at: "start" });
       setError(
         code && problem instanceof Error
-          ? problem.message
+          ? t(problem.message)
           : t("Couldn't reach the server. Check your connection and try again."),
       );
     } finally {
@@ -230,23 +266,66 @@ function Form({
   }
 
   const send = (step: FlowStep, body: Record<string, unknown>, then: (r: FlowResult) => Screen) =>
-    run(step, async () => {
-      // They have backup codes to save before they go anywhere.
-      if (step === "second-factor/confirm") staying.current = true;
-      try {
-        const heading = landing(redirectTo, window.location.search);
-        const result = await source.form.step(step, body, heading);
-        const next = await after(result, () => then(result));
-        const codes = result.backupCodes;
-        if (codes?.length) return go({ at: "codes", codes, onward: next });
-        staying.current = false;
-        if (next) go(next);
-        else leave();
-      } catch (problem) {
-        staying.current = false;
-        throw problem;
-      }
+    run(step, () => take(step, body, then));
+
+  async function take(
+    step: FlowStep,
+    body: Record<string, unknown>,
+    then: (r: FlowResult) => Screen,
+  ) {
+    // They have backup codes to save before they go anywhere.
+    if (step === "second-factor/confirm") staying.current = true;
+    try {
+      const heading = landing(redirectTo, window.location.search);
+      const result = await source.form.step(step, body, heading);
+      const next = await after(result, () => then(result));
+      const codes = result.backupCodes;
+      if (codes?.length) return go({ at: "codes", codes, onward: next });
+      staying.current = false;
+      if (next) go(next);
+      else leave();
+    } catch (problem) {
+      staying.current = false;
+      throw problem;
+    }
+  }
+
+  // Only one request for a passkey may be open: pressing the button ends the
+  // browser's own suggestion of one.
+  const suggesting = useRef<AbortController | null>(null);
+  const [suggestions, setSuggestions] = useState(0);
+  const passkey = async () => {
+    suggesting.current?.abort();
+    await run("passkey", async () => {
+      const asked = await source.form.step("passkey/start", {});
+      const credential = await askForPasskey(asked.passkey);
+      if (credential)
+        await take("passkey/finish", { step: asked.step, credential }, () => ({ at: "start" }));
     });
+    setSuggestions((times) => times + 1);
+  };
+  const suggested = useRef<(step: string, credential: unknown) => void>(() => undefined);
+  suggested.current = (step, credential) =>
+    void send("passkey/finish", { step, credential }, () => ({ at: "start" }));
+  const suggests =
+    !!options?.passkey && mode === "sign-in" && screen.at === "start" && !stranger && !left.current;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each use of the button ends it, so begin again
+  useEffect(() => {
+    if (!suggests) return;
+    const waiting = new AbortController();
+    const { signal } = waiting;
+    suggesting.current = waiting;
+    const suggest = async () => {
+      if (!(await passkeysSuggested()) || signal.aborted) return;
+      const asked = await source.form.step("passkey/start", {});
+      if (signal.aborted) return;
+      const found = await askForPasskey(asked.passkey, { signal, mediation: "conditional" });
+      if (found && !signal.aborted) suggested.current(asked.step ?? "", found);
+    };
+    // Only a shortcut: the button is there either way.
+    void suggest().catch(() => undefined);
+    return () => waiting.abort();
+  }, [suggests, source, suggestions]);
 
   follow.current = (result) =>
     run("next", async () => {
@@ -337,6 +416,46 @@ function Form({
         <span />
         <span />
         <span />
+      </div>,
+    );
+  }
+
+  if (stranger) {
+    const theirs = user?.email || user?.username || user?.name || "";
+    return shell(
+      t("This invitation is for someone else"),
+      withParts(t("It was sent to {email}. You're signed in as {current}."), {
+        email: <strong>{stranger}</strong>,
+        current: <strong>{theirs}</strong>,
+      }),
+      <div className="mv-form-fields">
+        <button
+          className="mv-form-main"
+          onClick={() => {
+            try {
+              if (invitation.current) window.sessionStorage.setItem(INVITED, invitation.current);
+            } catch {
+              // They can type the address themselves.
+            }
+            const returnTo = landing(redirectTo, window.location.search);
+            void source.signIn({ addAccount: true, returnTo, signUp: !ready.invitedTo });
+          }}
+          type="button"
+        >
+          {t("Use another account")}
+        </button>
+        <div className="mv-form-links">
+          <button
+            className="mv-form-link"
+            onClick={() => {
+              forgetInvitation();
+              leave();
+            }}
+            type="button"
+          >
+            {t("Stay signed in as {email}", { email: theirs })}
+          </button>
+        </div>
       </div>,
     );
   }
@@ -682,6 +801,8 @@ function Form({
   const byCode = ready.emailCode && (!ready.password || !!screen.byCode);
   const usernames = ready.username && ready.password && !byCode && !signingUp;
   const typed = ready.password || ready.emailCode;
+  const passkeys = !signingUp && !!ready.passkey && passkeysWork();
+  const buttons = ready.providerButtons.length > 0 || passkeys;
   return shell(
     heading,
     ready.invitedTo
@@ -699,7 +820,7 @@ function Form({
           {t("That invitation has expired or was already used. Ask for a new one.")}
         </p>
       )}
-      {ready.providerButtons.length > 0 && (
+      {buttons && (
         <div className="mv-form-providers">
           {ready.providerButtons.map((provider) => (
             <button
@@ -717,9 +838,20 @@ function Form({
               {t("Continue with {provider}", { provider: provider.label })}
             </button>
           ))}
+          {passkeys && (
+            <button
+              className="mv-form-provider"
+              disabled={busy !== null}
+              onClick={() => void passkey()}
+              type="button"
+            >
+              <Key />
+              {t("Use a passkey")}
+            </button>
+          )}
         </div>
       )}
-      {ready.providerButtons.length > 0 && typed && <div className="mv-form-or">{t("or")}</div>}
+      {buttons && typed && <div className="mv-form-or">{t("or")}</div>}
       {typed && (
         <Fields
           busy={busy === "password" || busy === "code" || busy === "sign-up"}
@@ -751,7 +883,7 @@ function Form({
             <Field autoComplete="username" label={t("Username")} name="username" required />
           )}
           <Field
-            autoComplete={signingUp ? "email" : "username"}
+            autoComplete={signingUp ? "email" : passkeys ? "username webauthn" : "username"}
             defaultValue={email}
             label={usernames ? t("Email or username") : t("Email")}
             name="email"
@@ -975,6 +1107,25 @@ export function Code() {
       required
       title={t("6 digits")}
     />
+  );
+}
+
+function Key() {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height="18"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.75"
+      viewBox="0 0 24 24"
+      width="18"
+    >
+      <circle cx="8" cy="15" r="4.5" />
+      <path d="m11.3 11.7 8.2-8.2M16 7l3 3" />
+    </svg>
   );
 }
 

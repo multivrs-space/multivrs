@@ -6,12 +6,15 @@ use serde_json::{Value, json};
 
 use crate::apps::{App, TwoFactor};
 use crate::error::ApiError;
+use crate::passkeys::{self, NewCredential, Site};
 use crate::ratelimit::{MINUTE, TEN_MINUTES};
 use crate::sessions::{self, Session};
 use crate::steps::code_message;
 use crate::users::{self, User, WayIn, normalize_email};
 use crate::verify::{self, Ask, Checked, Purpose, Started};
-use crate::{Client, State, audit, crypto, email, organizations, restrictions, second_factor};
+use crate::{
+    Client, State, audit, crypto, email, organizations, restrictions, second_factor, views,
+};
 
 /// Why a change didn't happen.
 pub enum Refused {
@@ -297,6 +300,43 @@ impl Person<'_> {
             return because("You need at least one other way to sign in first.");
         }
         self.log(action, data).await;
+        Ok(())
+    }
+
+    /// What their browser needs to make a passkey for this site.
+    pub async fn start_passkey(
+        &self,
+        site: &Site,
+        password: Option<&str>,
+    ) -> Done<passkeys::Started> {
+        if !self.app.settings.methods.passkey {
+            return because(passkeys::OFF);
+        }
+        if self.limited(format!("passkey:{}", self.user.id), 20, TEN_MINUTES) {
+            return because(TOO_MANY);
+        }
+        self.prove(password, "Sign in again to add a passkey.")
+            .await?;
+        Ok(passkeys::start_adding(self.state, self.app, site, self.user).await?)
+    }
+
+    /// Keep the one it made. The token says they proved it was them.
+    pub async fn finish_passkey(
+        &self,
+        site: &Site,
+        token: &str,
+        credential: &NewCredential,
+    ) -> Done {
+        if !self.app.settings.methods.passkey {
+            return because(passkeys::OFF);
+        }
+        let name = views::device(self.client.user_agent.as_deref()).name;
+        let (state, app, user) = (self.state, self.app, self.user);
+        if !passkeys::finish_adding(state, app, site, user, token, credential, &name).await? {
+            return because("That passkey couldn't be added. Try again.");
+        }
+        self.log("passkey.added", json!({ "name": name })).await;
+        tell(state, app, user, "New passkey", "A passkey was added").await;
         Ok(())
     }
 

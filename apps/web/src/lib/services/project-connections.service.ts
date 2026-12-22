@@ -269,8 +269,8 @@ async function forgetOldApp(
 }
 
 /**
- * Let Production's sign-ins return to the project's own domains. Not to its
- * Multivrs address: nothing reserves that name for this account alone.
+ * Let Production's sign-ins return to the project's own domains, and to its
+ * Multivrs address, which no other account can take.
  */
 async function allowAddresses(
   userId: string,
