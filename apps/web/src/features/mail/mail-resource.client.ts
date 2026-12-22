@@ -8,6 +8,7 @@ import {
 
 const secretResponseSchema = z.object({
   secret: z.string().min(1),
+  savedToProject: z.boolean().optional(),
   connection: z
     .object({
       host: z.string().min(1),
@@ -63,6 +64,9 @@ export async function submitMailResource(
       dnsMode: resource.success ? resource.data.dnsMode : undefined,
       id: resource.success ? resource.data.id : undefined,
       secret: secret.success ? secret.data.secret : undefined,
+      savedToProject: secret.success
+        ? Boolean(secret.data.savedToProject)
+        : false,
       setupError: resource.success ? resource.data.setupError : undefined,
     };
   } catch {

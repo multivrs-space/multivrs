@@ -122,6 +122,7 @@ export function MailResourceActions({
             name: item.name,
             address: item.address ?? item.detail,
             kind: item.kind ?? "shared",
+            projectId: item.projectId ?? null,
           }}
           onOpenChange={setEditing}
           open={editing}

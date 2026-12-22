@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SecretKeyReveal } from "@/features/dashboard/components/auth-apps/SecretKeyReveal";
+import { ConnectChoice } from "@/features/dashboard/components/ConnectChoice";
 import { apiRequest } from "@/features/dashboard/lib/api-resource";
 import { readableError } from "@/lib/api/request.client";
 
@@ -23,17 +24,22 @@ export function NewProjectKeyDialog({
   const [name, setName] = useState("Server");
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<string | null>(null);
+  const [connect, setConnect] = useState<boolean | null>(null);
+  const [saved, setSaved] = useState(false);
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !name.trim()) return;
+    if (busy || !name.trim() || connect === null) return;
     setBusy(true);
     try {
-      const { key } = await apiRequest<{ key: string }>(
-        path,
-        "The key wasn't made",
-        { body: { name }, method: "POST" },
-      );
+      const { key, savedToProject } = await apiRequest<{
+        key: string;
+        savedToProject: boolean;
+      }>(path, "The key wasn't made", {
+        body: { connect: Boolean(connect), name },
+        method: "POST",
+      });
+      setSaved(savedToProject);
       setMade(key);
     } catch (error) {
       toast.error(readableError(error, "The key wasn't made"));
@@ -48,7 +54,9 @@ export function NewProjectKeyDialog({
         <DashDialogHeader
           description={
             made
-              ? "Copy it now into your project's variables. It can't be shown again."
+              ? saved
+                ? "Saved to this project for its next production deployment. Copy it for your own computer; it can't be shown again."
+                : "Copy it now into your project's variables. It can't be shown again."
               : "Name it after where it will be used, so you know which to delete one day."
           }
           icon={LiveKeyRound}
@@ -73,12 +81,17 @@ export function NewProjectKeyDialog({
               onChange={(event) => setName(event.target.value)}
               value={name}
             />
+            <ConnectChoice
+              description="It's saved as MULTIVRS_PROJECT_KEY for the next production deployment, unless there's one already."
+              onChange={setConnect}
+              value={connect}
+            />
             <DialogFooter className="gap-2">
               <Button onClick={onClose} size="sm" type="button" variant="quiet">
                 Cancel
               </Button>
               <Button
-                disabled={busy || !name.trim()}
+                disabled={busy || !name.trim() || connect === null}
                 size="sm"
                 type="submit"
                 variant="hero"

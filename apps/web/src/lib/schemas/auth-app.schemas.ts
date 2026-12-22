@@ -44,7 +44,12 @@ export const createAuthAppSchema = z.object({
 });
 
 export const updateAuthAppSchema = z
-  .object({ name: nameSchema, projectId: z.uuid().nullable() })
+  .object({
+    /** They said yes to linking it to the rest of the project. */
+    connect: z.boolean(),
+    name: nameSchema,
+    projectId: z.uuid().nullable(),
+  })
   .partial();
 
 const list = z.array(z.string().max(320)).max(1000);

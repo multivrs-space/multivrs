@@ -20,6 +20,7 @@ export function resourceItems(
       createdAt: "",
       address: item.address,
       kind: item.kind,
+      projectId: item.projectId,
     }));
   }
   if (view === "logs") return [];

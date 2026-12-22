@@ -22,6 +22,8 @@ export const assignDomainProjectSchema = z.object({
 
 export const updateDomainSchema = z
   .object({
+    /** They said yes to allowing sign-in on it. */
+    connect: z.boolean().optional(),
     projectId: z.uuid().optional(),
     autoRenew: z.boolean().optional(),
   })

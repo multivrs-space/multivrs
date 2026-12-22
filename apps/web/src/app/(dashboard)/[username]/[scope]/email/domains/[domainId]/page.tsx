@@ -4,6 +4,7 @@ import { StatusOrb } from "@/components/dashboard/StatusOrb";
 import { LiveArrowLeft, LiveShieldCheck } from "@/components/icons/animated";
 import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
 import { PageBody } from "@/features/dashboard/components/PageBody";
+import { ProjectChoiceCard } from "@/features/dashboard/components/ProjectChoiceCard";
 import { MailDnsRecordsCard } from "@/features/mail/domain/MailDnsRecordsCard";
 import { MailDomainChecks } from "@/features/mail/domain/MailDomainChecks";
 import { MailDomainSetupCard } from "@/features/mail/domain/MailDomainSetupCard";
@@ -19,6 +20,7 @@ import { isAuthenticatedSendingDomain } from "@/lib/mail/mail-domain-dns";
 import { RECEIVING_PURPOSE } from "@/lib/mail/ses-domain-snapshot";
 import { prisma } from "@/lib/prisma";
 import { ownedOrTeamWhere } from "@/lib/services/account-access";
+import { domainProjectOptions } from "@/lib/services/domain.service";
 import { mailDomainDnsMode } from "@/lib/services/mail-domain.service";
 
 export default async function MailDomainDnsPage({
@@ -39,9 +41,10 @@ export default async function MailDomainDnsPage({
   });
   if (!domain) notFound();
 
-  const [dnsMode, dnsZone] = await Promise.all([
+  const [dnsMode, dnsZone, projects] = await Promise.all([
     mailDomainDnsMode(domain.userId, domain.domain),
     findDnsZone(domain.domain),
+    domainProjectOptions(session.user.id, username),
   ]);
   const automatic = dnsMode === "automatic";
   const zone = dnsZone?.zone ?? null;
@@ -121,6 +124,21 @@ export default async function MailDomainDnsPage({
         receivingPurpose={RECEIVING_PURPOSE}
         records={domain.dnsRecords}
         zone={automatic ? null : zone}
+      />
+      <ProjectChoiceCard
+        connects={
+          verified
+            ? "The project's Auth emails come from this domain, and its code gets a key to send with. If it has no sending address, no-reply is made."
+            : null
+        }
+        description={
+          verified
+            ? "Its mailboxes move with it."
+            : "Its mailboxes move with it. You can connect it to the project once it's verified."
+        }
+        path={`/api/mail/domains/${domain.id}`}
+        projectId={domain.projectId}
+        projects={projects}
       />
       <p
         className="flex items-start gap-2.5 px-1 text-[12.5px] leading-relaxed text-muted-foreground"

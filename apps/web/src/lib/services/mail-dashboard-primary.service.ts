@@ -14,7 +14,14 @@ export async function mailDashboardPrimary(
       ...(projectId ? { projectId } : {}),
       ...visibleMailboxWhere(viewerId),
     },
-    select: { id: true, address: true, name: true, kind: true, status: true },
+    select: {
+      id: true,
+      address: true,
+      name: true,
+      kind: true,
+      status: true,
+      projectId: true,
+    },
     orderBy: { createdAt: "asc" },
   });
   return {

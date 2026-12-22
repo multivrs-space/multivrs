@@ -44,6 +44,7 @@ import type {
 import { releaseAuthDomain } from "@/lib/services/auth-domain-edge";
 import { resolveBillingEntitlements } from "@/lib/services/billing-entitlement.service";
 import { accountOwnerIdForSlug } from "@/lib/services/dashboard-scope.service";
+import { decryptEnvironmentValue } from "@/lib/services/environment-crypto.service";
 import { saveEnvironmentVariable } from "@/lib/services/environment-variable.service";
 import { logWarning } from "@/lib/services/logger.service";
 import { getProject, type ProjectAction } from "@/lib/services/project.service";
@@ -211,6 +212,98 @@ export async function dashboardAuthApps(
       project,
     };
   });
+}
+
+/** The Auth app a project uses, for connecting the rest of it. */
+export interface ProjectAuthApp {
+  id: string;
+  name: string;
+  issuer: string;
+  redirectUrls: string[];
+  development: { id: string; issuer: string } | null;
+}
+
+/**
+ * A project's Auth app, by its Production side. With several, the one that
+ * was just added (`preferId`, either side) or whose keys are in its
+ * variables; else none, since we can't tell which is meant.
+ */
+export async function projectAuthApp(
+  userId: string,
+  project: { id: string; ownerId: string },
+  preferId?: string,
+): Promise<ProjectAuthApp | null> {
+  const { data } = await authAdmin<{
+    data: {
+      id: string;
+      project_id: string | null;
+      development_id: string | null;
+    }[];
+  }>("/apps", { actor: userId, query: { owner: project.ownerId } });
+  const linked = data.filter((app) => app.project_id === project.id);
+  let chosen = linked.length === 1 ? linked[0] : undefined;
+  if (linked.length > 1) {
+    const current = await savedClientId(project.id);
+    chosen =
+      linked.find((app) => app.id === current) ??
+      linked.find((app) =>
+        [app.id, app.development_id].includes(preferId ?? ""),
+      );
+  }
+  if (!chosen) return null;
+  const [production, development] = await Promise.all([
+    findApp(userId, chosen.id, "update"),
+    chosen.development_id
+      ? findApp(userId, chosen.development_id, "update")
+      : null,
+  ]);
+  return {
+    id: production.app.id,
+    name: production.app.name,
+    issuer: production.issuer,
+    redirectUrls: production.app.settings.allowed_redirect_urls,
+    development: development
+      ? { id: development.app.id, issuer: development.issuer }
+      : null,
+  };
+}
+
+/** The app whose keys a project's variables hold. */
+async function savedClientId(projectId: string): Promise<string | null> {
+  const row = await prisma.environmentVariable.findUnique({
+    where: { projectId_key: { key: VARIABLES.clientId, projectId } },
+  });
+  return row ? decryptEnvironmentValue(row) : null;
+}
+
+/**
+ * Put Production's keys in its project's variables, with a new secret key.
+ * "taken" when another app's are there; those are never replaced.
+ */
+export async function saveAuthKeysToProject(
+  userId: string,
+  appId: string,
+): Promise<"failed" | "ready" | "saved" | "taken"> {
+  const { app, issuer, project } = await findApp(userId, appId, "update");
+  if (!project || app.environment !== "production") return "failed";
+  const rows = await prisma.environmentVariable.findMany({
+    where: { key: { in: Object.values(VARIABLES) }, projectId: project.id },
+    select: { key: true },
+  });
+  if (rows.length && (await savedClientId(project.id)) !== app.id) {
+    return "taken";
+  }
+  const has = new Set(rows.map(({ key }) => key));
+  if (has.size === Object.keys(VARIABLES).length) return "ready";
+  // The secret comes last: if there's no room for more, none is made.
+  const open = await saveVariablesTo(userId, project.id, {
+    ...(has.has(VARIABLES.clientId) ? {} : { [VARIABLES.clientId]: app.id }),
+    ...(has.has(VARIABLES.issuer) ? {} : { [VARIABLES.issuer]: issuer }),
+  });
+  if (!open) return "failed";
+  if (has.has(VARIABLES.secretKey)) return "saved";
+  const { savedToProject } = await createAuthKey(userId, appId, true);
+  return savedToProject ? "saved" : "failed";
 }
 
 /** Whether the app's account pays, so its pages may leave our name off. */
@@ -416,8 +509,12 @@ export async function updateAuthApp(
   userId: string,
   appId: string,
   input: z.infer<typeof updateAuthAppSchema>,
-) {
-  const { app } = await findApp(userId, appId, "update");
+): Promise<{ leftProjectId: string | null; productionId: string }> {
+  const {
+    app,
+    project,
+    sibling_id: siblingId,
+  } = await findApp(userId, appId, "update");
   if (input.projectId) {
     await linkableProject(userId, input.projectId, app.owner_account);
   } else if (
@@ -435,6 +532,13 @@ export async function updateAuthApp(
     },
     method: "PATCH",
   });
+  const moved =
+    input.projectId !== undefined && project?.id !== input.projectId;
+  return {
+    leftProjectId: moved ? (project?.id ?? null) : null,
+    productionId:
+      app.environment === "development" && siblingId ? siblingId : app.id,
+  };
 }
 
 /** Deletes every user, session and key in it too. */

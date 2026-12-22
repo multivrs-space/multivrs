@@ -49,6 +49,8 @@ export const listFilesSchema = z.object({
 });
 
 export const projectKeySchema = z.object({
+  /** Save it to the project's variables too. */
+  connect: z.boolean().default(false),
   name: z.string().trim().min(1, "Name the key").max(60),
 });
 

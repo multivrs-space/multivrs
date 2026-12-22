@@ -35,6 +35,12 @@ export const createDatabaseSchema = z.object({
     .optional(),
 });
 
+export const updateDatabaseSchema = z.object({
+  /** They said yes to linking it to the rest of the project. */
+  connect: z.boolean().default(false),
+  projectId: z.uuid().nullable(),
+});
+
 export const addDevelopmentDatabaseSchema = z.object({
   /** Copy Production's tables, without their rows. */
   copyTables: z.boolean().default(false),

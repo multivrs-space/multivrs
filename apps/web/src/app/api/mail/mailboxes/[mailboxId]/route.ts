@@ -6,6 +6,10 @@ import {
   deleteMailbox,
   updateMailbox,
 } from "@/lib/services/mail-resource.service";
+import {
+  connectProject,
+  disconnectMail,
+} from "@/lib/services/project-connections.service";
 
 export async function PATCH(
   request: Request,
@@ -14,7 +18,22 @@ export async function PATCH(
   try {
     const input = await parseBody(request, updateMailboxSchema);
     const { mailboxId } = await params;
-    return ok(await updateMailbox(await requireUserId(), mailboxId, input));
+    const userId = await requireUserId();
+    const { leftProjectId, mailbox } = await updateMailbox(
+      userId,
+      mailboxId,
+      input,
+    );
+    if (leftProjectId) {
+      await disconnectMail(userId, leftProjectId, mailbox.address);
+    }
+    return ok({
+      ...mailbox,
+      connections:
+        input.connect && input.projectId
+          ? await connectProject(userId, input.projectId, { mail: "mailbox" })
+          : null,
+    });
   } catch (error) {
     return fail(error);
   }

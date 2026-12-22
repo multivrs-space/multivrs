@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+import { ConnectChoice } from "@/features/dashboard/components/ConnectChoice";
 import type {
   AuthEnvironmentKeys,
   CreatedAuthApp,
@@ -69,7 +69,7 @@ export function CreateAuthAppDialog({
   const [projectId, setProjectId] = useState(
     allowNoProject ? NO_PROJECT : (projects[0]?.id ?? ""),
   );
-  const [saveVariables, setSaveVariables] = useState(true);
+  const [connect, setConnect] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedAuthApp | null>(null);
 
@@ -81,7 +81,7 @@ export function CreateAuthAppDialog({
   const project = projects.find((option) => option.id === projectId);
   const ready =
     Boolean(name.trim() && slug && !slugError) &&
-    Boolean(project || projectId === NO_PROJECT);
+    (projectId === NO_PROJECT || Boolean(project && connect !== null));
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,7 +94,7 @@ export function CreateAuthAppDialog({
             account,
             name: name.trim(),
             projectId: project?.id ?? null,
-            saveVariables: Boolean(project && saveVariables),
+            saveVariables: Boolean(project && connect),
             slug,
           },
           method: "POST",
@@ -244,22 +244,12 @@ export function CreateAuthAppDialog({
               </div>
             ) : null}
             {project ? (
-              <div className="flex items-start justify-between gap-4 rounded-tile border border-border/60 p-3.5">
-                <div className="min-w-0">
-                  <p className="text-[13px] font-medium">
-                    Save to environment variables
-                  </p>
-                  <p className="mt-0.5 text-[12px] text-muted-foreground">
-                    Production's keys, for {project.name}'s next production
-                    deployment.
-                  </p>
-                </div>
-                <Switch
-                  aria-label="Save to environment variables"
-                  checked={saveVariables}
-                  onCheckedChange={setSaveVariables}
-                />
-              </div>
+              <ConnectChoice
+                description="Production's keys are saved to its variables. Its databases recognise your users, its domains are allowed for sign-in, and Auth emails come from its Mail domain."
+                onChange={setConnect}
+                project={project.name}
+                value={connect}
+              />
             ) : null}
             <DialogFooter className="gap-2">
               <Button

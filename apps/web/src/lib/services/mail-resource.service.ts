@@ -8,6 +8,7 @@ import type {
 import { assertResourceAvailable } from "@/lib/services/billing-entitlement.service";
 import {
   accessibleMailbox,
+  assertMailProject,
   mailAccount,
 } from "@/lib/services/mail-access.service";
 
@@ -27,7 +28,7 @@ export {
   deleteWebhook,
 } from "@/lib/services/mail-credential.service";
 
-type MailboxInput = z.infer<typeof createMailboxSchema>;
+type MailboxInput = Omit<z.infer<typeof createMailboxSchema>, "connect">;
 
 /**
  * A mailbox in the account the request works in. A personal mailbox's
@@ -83,12 +84,16 @@ export async function updateMailbox(
   mailboxId: string,
   input: z.infer<typeof updateMailboxSchema>,
 ) {
-  await accessibleMailbox(actorId, mailboxId, "manage");
-  return prisma.mailbox.update({
+  const before = await accessibleMailbox(actorId, mailboxId, "manage");
+  if (input.projectId) {
+    await assertMailProject(actorId, before.userId, input.projectId);
+  }
+  const mailbox = await prisma.mailbox.update({
     where: { id: mailboxId },
     data: {
       name: input.name,
       kind: input.kind,
+      projectId: input.projectId,
       ...(input.kind === "personal"
         ? {
             members: {
@@ -101,8 +106,11 @@ export async function updateMailbox(
           }
         : {}),
     },
-    select: { id: true, name: true, kind: true },
+    select: { id: true, name: true, kind: true, address: true },
   });
+  const moved =
+    input.projectId !== undefined && input.projectId !== before.projectId;
+  return { leftProjectId: moved ? before.projectId : null, mailbox };
 }
 
 export async function deleteMailbox(actorId: string, mailboxId: string) {

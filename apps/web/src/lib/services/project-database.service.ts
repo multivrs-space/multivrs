@@ -1,5 +1,9 @@
 import "server-only";
-import { ConflictError, NotFoundError } from "@multivrs/error-utils";
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from "@multivrs/error-utils";
 import type { ProjectDatabase } from "@prisma/client";
 import { after } from "next/server";
 import type { z } from "zod";
@@ -394,6 +398,56 @@ export async function queryDatabase(
     after(() => recordQueryRun(userId, row.id, sql, false, durationMs));
     throw error;
   }
+}
+
+/**
+ * Move a database to another project of its account, or to none, with its
+ * Development side. Its variable leaves the old project with it.
+ */
+export async function moveDatabaseToProject(
+  userId: string,
+  databaseId: string,
+  projectId: string | null,
+): Promise<{ databaseId: string; leftProjectId: string | null }> {
+  const found = await findDatabase(userId, databaseId, "update");
+  const row = found.productionId
+    ? await findDatabase(userId, found.productionId, "update")
+    : found;
+  if (row.projectId === projectId) {
+    return { databaseId: row.id, leftProjectId: null };
+  }
+  if (projectId) {
+    const project = await getProject(userId, projectId, "update");
+    if (project.ownerId !== row.ownerId) {
+      throw new ValidationError("That project belongs to another account");
+    }
+  } else if (!(await canUseAccount(userId, row.ownerId, "update"))) {
+    // Without a project it's the account's, so it takes the account's access.
+    throw new NotFoundError("Database not found");
+  }
+  const taken = await prisma.projectDatabase.findFirst({
+    where: {
+      name: row.name,
+      ownerId: row.ownerId,
+      productionId: null,
+      projectId,
+    },
+    select: { id: true },
+  });
+  if (taken) {
+    throw new ConflictError(`There's already a database called ${row.name}`);
+  }
+  const variable = await savedVariable(row);
+  await prisma.$transaction([
+    prisma.projectDatabase.updateMany({
+      where: { OR: [{ id: row.id }, { productionId: row.id }] },
+      data: { environmentKey: null, projectId },
+    }),
+    ...(variable
+      ? [prisma.environmentVariable.delete({ where: { id: variable.id } })]
+      : []),
+  ]);
+  return { databaseId: row.id, leftProjectId: row.projectId };
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   removeDomain,
   updateDomainAutoRenew,
 } from "@/lib/services/domain-management.service";
+import { connectProject } from "@/lib/services/project-connections.service";
 
 interface RouteParams {
   params: Promise<{ domainId: string }>;
@@ -25,11 +26,15 @@ export async function PATCH(request: NextRequest, context: RouteParams) {
       return ok(await updateDomainAutoRenew(userId, domainId, input.autoRenew));
     }
     if (!input.projectId) throw new ValidationError("Project is required");
-    return ok(
-      await assignDomainProject(userId, domainId, {
-        projectId: input.projectId,
-      }),
-    );
+    const domain = await assignDomainProject(userId, domainId, {
+      projectId: input.projectId,
+    });
+    const connections = input.connect
+      ? await connectProject(userId, input.projectId, {
+          hostname: domain.hostname,
+        })
+      : null;
+    return ok({ ...domain, connections });
   } catch (error) {
     return fail(error);
   }

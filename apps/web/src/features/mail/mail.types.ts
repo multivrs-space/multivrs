@@ -4,6 +4,7 @@ export interface MailboxSummary {
   name: string;
   kind: string;
   status: string;
+  projectId: string | null;
 }
 
 export interface MailThreadSummary {
@@ -67,6 +68,8 @@ export interface MailResourceItem {
   /** Mailboxes only: its address, and who sees it (personal, shared, sending, no-reply). */
   address?: string;
   kind?: string;
+  /** Mailboxes only. */
+  projectId?: string | null;
 }
 
 /** One page of a thread list; `nextCursor` loads the page after it. */

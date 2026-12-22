@@ -9,16 +9,20 @@ import { DASH_FIELD } from "@/components/dashboard/menu";
 import { LiveTrash } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ProjectChoiceCard } from "@/features/dashboard/components/ProjectChoiceCard";
 import type { DatabaseDetail } from "@/features/dashboard/types/database.types";
 import { readableError } from "@/lib/api/request.client";
+import type { DomainProjectOption } from "@/lib/services/domain.service";
 
-/** Delete the database, or only its Development side, after typing its name. */
+/** Change its project. Delete the database, or only its Development side, after typing its name. */
 export function DatabaseSettings({
   database,
   backHref,
+  projects,
 }: {
   database: DatabaseDetail;
   backHref: string;
+  projects: DomainProjectOption[];
 }) {
   const router = useRouter();
   const [typed, setTyped] = useState("");
@@ -59,51 +63,65 @@ export function DatabaseSettings({
   }
 
   return (
-    <DashCard className="border border-rose-500/20">
-      <DashCardHeader
-        description={
-          development
-            ? "Removes every table and row in Development. Production isn't touched. This can't be undone."
-            : database.siblingId
-              ? "Removes every table and row in it, and its Development side. This can't be undone."
-              : "Removes every table and row in it. This can't be undone."
+    <>
+      <ProjectChoiceCard
+        connects="Its connection string is saved to the project's variables, and its rules recognise the project's Auth users."
+        description="People who can open the project can open this database."
+        helperText={
+          database.environmentKey
+            ? "Its variable moves with it. The old project loses it at its next deployment."
+            : undefined
         }
-        icon={LiveTrash}
-        title={title}
+        path={`/api/databases/${database.id}`}
+        projectId={database.project?.id ?? null}
+        projects={projects}
       />
-      <form className="grid gap-3 p-5 pt-4" onSubmit={remove}>
-        <p className="text-[13px] leading-relaxed text-muted-foreground">
-          {database.environmentKey && database.project
-            ? `${database.project.name}'s ${database.environmentKey} variable is removed too, if it still points here. Deployments already running keep the old value until they're replaced, and their queries will fail.`
-            : "Anything still connecting to it will start failing."}
-        </p>
-        <label
-          className="text-[12px] text-muted-foreground"
-          htmlFor="delete-database-name"
-        >
-          Type{" "}
-          <code className="font-geist-mono text-foreground">{expected}</code> to
-          confirm
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <Input
-            autoComplete="off"
-            className={`${DASH_FIELD} max-w-xs font-geist-mono`}
-            id="delete-database-name"
-            onChange={(event) => setTyped(event.target.value)}
-            spellCheck={false}
-            value={typed}
-          />
-          <Button
-            disabled={!confirmed || busy}
-            size="sm"
-            type="submit"
-            variant="danger"
+      <DashCard className="border border-rose-500/20">
+        <DashCardHeader
+          description={
+            development
+              ? "Removes every table and row in Development. Production isn't touched. This can't be undone."
+              : database.siblingId
+                ? "Removes every table and row in it, and its Development side. This can't be undone."
+                : "Removes every table and row in it. This can't be undone."
+          }
+          icon={LiveTrash}
+          title={title}
+        />
+        <form className="grid gap-3 p-5 pt-4" onSubmit={remove}>
+          <p className="text-[13px] leading-relaxed text-muted-foreground">
+            {database.environmentKey && database.project
+              ? `${database.project.name}'s ${database.environmentKey} variable is removed too, if it still points here. Deployments already running keep the old value until they're replaced, and their queries will fail.`
+              : "Anything still connecting to it will start failing."}
+          </p>
+          <label
+            className="text-[12px] text-muted-foreground"
+            htmlFor="delete-database-name"
           >
-            {busy ? "Deleting…" : title}
-          </Button>
-        </div>
-      </form>
-    </DashCard>
+            Type{" "}
+            <code className="font-geist-mono text-foreground">{expected}</code>{" "}
+            to confirm
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Input
+              autoComplete="off"
+              className={`${DASH_FIELD} max-w-xs font-geist-mono`}
+              id="delete-database-name"
+              onChange={(event) => setTyped(event.target.value)}
+              spellCheck={false}
+              value={typed}
+            />
+            <Button
+              disabled={!confirmed || busy}
+              size="sm"
+              type="submit"
+              variant="danger"
+            >
+              {busy ? "Deleting…" : title}
+            </Button>
+          </div>
+        </form>
+      </DashCard>
+    </>
   );
 }

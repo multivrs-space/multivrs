@@ -84,6 +84,16 @@ export async function mailAccount(
   return { ownerId: actorId, role: "owner" };
 }
 
+/** A project mail can move to: one of the same account, that they can change. */
+export async function assertMailProject(
+  actorId: string,
+  ownerId: string,
+  projectId: string,
+) {
+  const account = await mailAccount(actorId, { projectId });
+  if (account.ownerId !== ownerId) throw new NotFoundError("Project not found");
+}
+
 /** Mailboxes `viewerId` may see within an account. */
 export function visibleMailboxWhere(
   viewerId: string,

@@ -64,7 +64,11 @@ export function resourcePayload(
   projectId?: string,
   account?: string,
 ): object {
-  return { ...(account ? { account } : {}), ...fields(view, form, projectId) };
+  return {
+    ...(account ? { account } : {}),
+    ...(form.has("connect") ? { connect: form.get("connect") === "yes" } : {}),
+    ...fields(view, form, projectId),
+  };
 }
 
 function fields(
