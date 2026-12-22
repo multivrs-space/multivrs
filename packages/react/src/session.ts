@@ -8,9 +8,19 @@
 //   signs in with PKCE and keeps the refresh token, which Auth swaps for a new
 //   one on every use.
 
-import { Auth, AuthError, decodeJwt, type Profile } from "@multivrs/auth";
+import {
+  Auth,
+  AuthError,
+  decodeJwt,
+  type FlowOptions,
+  type FlowResult,
+  type FlowStep,
+  type Profile,
+  type Provider,
+  type Tokens,
+} from "@multivrs/auth";
 
-export type { Profile };
+export type { FlowOptions, FlowResult, FlowStep, Profile, Provider };
 
 export interface SessionState {
   /** False until the first check is done. Render nothing auth-related before. */
@@ -34,7 +44,25 @@ export interface SignOutOptions {
   redirectTo?: string;
 }
 
+/** What a form should offer, and what went wrong on the way back to it. */
+export interface FormOptions extends FlowOptions {
+  /** Why Google or GitHub didn't work, once. */
+  notice: string | null;
+}
+
+/** What `<SignIn />` needs to do its work. */
+export interface FormActions {
+  options(): Promise<FormOptions>;
+  /** One step. When it signs them in, the session is ready by the time it returns. */
+  step(step: FlowStep, body: Record<string, unknown>): Promise<FlowResult>;
+  /** Leave for Google or GitHub, landing on `returnTo`, or back here if it fails. */
+  provider(provider: Provider, returnTo: string): Promise<void>;
+  /** Finish on the page Multivrs hosts: setting up two-factor happens there. */
+  hosted(returnTo: string): Promise<void>;
+}
+
 export interface SessionSource {
+  form: FormActions;
   state(): SessionState;
   subscribe(listener: () => void): () => void;
   /** Check who is signed in (and finish a sign-in on the way back). */
@@ -43,6 +71,8 @@ export interface SessionSource {
   getToken(): Promise<string | null>;
   signIn(options?: SignInOptions & { signUp?: boolean }): Promise<void>;
   signOut(options?: SignOutOptions): Promise<void>;
+  /** Open the account page Auth hosts, where they change their own details. */
+  openAccount(): Promise<void>;
 }
 
 /** What the session needs from the browser; swapped out in tests. */
@@ -115,6 +145,26 @@ const now = () => Math.floor(Date.now() / 1000);
 function here(href: string): string {
   const url = new URL(href);
   return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/** The hosted account page of the Auth app that issued a token. */
+function accountUrl(token: string): string {
+  const url = new URL("/account", String(decodeJwt(token).claims.iss));
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new Error("Multivrs: the token doesn't name an Auth app.");
+  return url.toString();
+}
+
+/** The app's own form answered an error, with words for the person reading it. */
+async function refusal(response: Response): Promise<AuthError> {
+  const body = (await response.json().catch(() => null)) as {
+    error?: { code?: string; message?: string };
+  } | null;
+  return new AuthError(
+    body?.error?.code ?? "request_failed",
+    body?.error?.message ?? "Something went wrong. Try again in a moment.",
+    response.status,
+  );
 }
 
 /** Shared by both: listeners and the current state. */
@@ -249,8 +299,47 @@ export class ServerSession extends Store implements SessionSource {
     this.platform.location.assign(`${to.pathname}${to.search}`);
   }
 
+  form: FormActions = {
+    options: () => this.flow<FormOptions>(""),
+    step: async (step, body) => {
+      const result = await this.flow<FlowResult>(`?step=${step}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (result.status === "signed_in") await this.load();
+      return result;
+    },
+    provider: async (provider, returnTo) => {
+      const from = new URL(this.platform.location.href).pathname;
+      this.open("sign-in", { provider, return_to: returnTo, from });
+    },
+    hosted: async (returnTo) => this.open("sign-in", { hosted: "1", return_to: returnTo }),
+  };
+
+  private async flow<T>(query: string, init: RequestInit = {}): Promise<T> {
+    const response = await this.platform.fetch(`${this.basePath}/flow${query}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+      ...init,
+    });
+    if (!response.ok) throw await refusal(response);
+    return (await response.json()) as T;
+  }
+
+  private open(route: string, params: Record<string, string>) {
+    this.platform.location.assign(
+      `${this.basePath}/${route}?${new URLSearchParams(params).toString()}`,
+    );
+  }
+
   async signOut(): Promise<void> {
     this.platform.submitPost(`${this.basePath}/sign-out`);
+  }
+
+  async openAccount(): Promise<void> {
+    const token = await this.getToken();
+    if (token) this.platform.location.assign(accountUrl(token));
   }
 }
 
@@ -266,6 +355,10 @@ export interface BrowserSessionOptions {
    * Redirect URLs in the dashboard (Development accepts localhost as is).
    */
   redirectUri?: string;
+  /** Your page with `<SignIn />` on it, such as `/sign-in`. Default: the one Multivrs hosts. */
+  signInUrl?: string;
+  /** Your page with `<SignUp />` on it. Default: `signInUrl`. */
+  signUpUrl?: string;
 }
 
 interface Pending {
@@ -273,12 +366,15 @@ interface Pending {
   verifier: string;
   returnTo: string;
   redirectUri: string;
+  /** The form whose Google or GitHub button they pressed. */
+  from?: string;
 }
 
 export class BrowserSession extends Store implements SessionSource {
   private readonly auth: Auth;
   private readonly refreshKey: string;
   private readonly pendingKey: string;
+  private readonly noticeKey: string;
   private access: { value: string; expiresAt: number } | null = null;
   private renewing: Promise<string | null> | null = null;
   private stopWatching: (() => void) | null = null;
@@ -295,6 +391,7 @@ export class BrowserSession extends Store implements SessionSource {
     });
     this.refreshKey = `multivrs:${options.clientId}:refresh`;
     this.pendingKey = `multivrs:${options.clientId}:pending`;
+    this.noticeKey = `multivrs:${options.clientId}:notice`;
   }
 
   private redirectUri(): string {
@@ -335,15 +432,26 @@ export class BrowserSession extends Store implements SessionSource {
     const iss = url.searchParams.get("iss");
     const code = url.searchParams.get("code");
     if (iss && iss !== this.auth.issuer) return this.signedOut("wrong_issuer");
+    if (!code && pending.from) {
+      // Back to their form, to say why.
+      const why = url.searchParams.get("error_description") ?? "Sign-in was cancelled. Try again.";
+      this.platform.pending.setItem(this.noticeKey, why);
+      this.platform.location.assign(pending.from);
+      return;
+    }
     if (!code) return this.signedOut(url.searchParams.get("error") ?? "access_denied");
     try {
       const tokens = await this.auth.exchangeCode(code, pending.verifier, pending.redirectUri);
-      if (tokens.refreshToken) this.platform.local.setItem(this.refreshKey, tokens.refreshToken);
-      this.keep(tokens.accessToken);
-      await this.loadProfile(tokens.accessToken);
+      await this.accept(tokens);
     } catch (error) {
       this.signedOut(error instanceof AuthError ? error.code : "server_error");
     }
+  }
+
+  private async accept(tokens: Tokens) {
+    if (tokens.refreshToken) this.platform.local.setItem(this.refreshKey, tokens.refreshToken);
+    this.keep(tokens.accessToken);
+    await this.loadProfile(tokens.accessToken);
   }
 
   private keep(accessToken: string) {
@@ -403,14 +511,49 @@ export class BrowserSession extends Store implements SessionSource {
     }
   }
 
+  form: FormActions = {
+    options: async () => {
+      const options = await this.auth.flowOptions();
+      const notice = this.platform.pending.getItem(this.noticeKey);
+      this.platform.pending.removeItem(this.noticeKey);
+      return { ...options, notice };
+    },
+    step: async (step, body) => {
+      const { tokens, ...result } = await this.auth.flow(step, body);
+      if (tokens) await this.accept(tokens);
+      return result;
+    },
+    provider: (provider, returnTo) =>
+      this.leave({ provider, returnTo, from: here(this.platform.location.href) }),
+    hosted: (returnTo) => this.leave({ returnTo }),
+  };
+
   async signIn(options: SignInOptions & { signUp?: boolean } = {}): Promise<void> {
+    const returnTo = options.returnTo ?? here(this.platform.location.href);
+    const { signInUrl, signUpUrl = signInUrl } = this.options;
+    const own = options.signUp ? signUpUrl : signInUrl;
+    if (!own) return this.leave({ returnTo, signUp: options.signUp });
+    const url = new URL(own, this.platform.location.href);
+    url.searchParams.set("return_to", returnTo);
+    this.platform.location.assign(here(url.toString()));
+  }
+
+  /** Off to Auth, to come back signed in. */
+  private async leave(options: {
+    returnTo: string;
+    signUp?: boolean;
+    provider?: Provider;
+    from?: string;
+  }): Promise<void> {
     const redirectUri = this.redirectUri();
-    const started = await this.auth.signIn({ redirectUri, signUp: options.signUp });
+    const { signUp, provider, returnTo, from } = options;
+    const started = await this.auth.signIn({ redirectUri, signUp, provider });
     const pending: Pending = {
       state: started.state,
       verifier: started.codeVerifier,
-      returnTo: options.returnTo ?? here(this.platform.location.href),
+      returnTo,
       redirectUri,
+      from,
     };
     this.platform.pending.setItem(this.pendingKey, JSON.stringify(pending));
     this.platform.location.assign(started.url);
@@ -424,6 +567,11 @@ export class BrowserSession extends Store implements SessionSource {
     // Ends the session everywhere, Auth's own pages included.
     if (refreshToken) await this.auth.revoke(refreshToken).catch(() => undefined);
     if (options.redirectTo) this.platform.location.assign(options.redirectTo);
+  }
+
+  async openAccount(): Promise<void> {
+    const token = await this.getToken();
+    if (token) this.platform.location.assign(accountUrl(token));
   }
 
   /** Signing in or out in one tab does the same in the others. */

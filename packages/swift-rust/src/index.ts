@@ -11,7 +11,8 @@
 //   import { auth } from "@multivrs/swift-rust";
 //   const session = await auth(); // { userId, sessionId, claims, token } or null
 //
-// Reads MULTIVRS_AUTH_ISSUER, MULTIVRS_AUTH_CLIENT_ID and MULTIVRS_AUTH_SECRET_KEY.
+// Reads MULTIVRS_AUTH_ISSUER, MULTIVRS_AUTH_CLIENT_ID and MULTIVRS_AUTH_SECRET_KEY,
+// and MULTIVRS_AUTH_SIGN_IN_URL=/sign-in once you have a page with <SignIn /> on it.
 // For settings beyond those (another sign-in path, a custom fetch), make one
 // instance with multivrsAuth({ ... }) and use its handlers, proxy and auth.
 // Your database, files, realtime and email are at @multivrs/swift-rust/data,
@@ -74,7 +75,9 @@ export function multivrsAuth(options: SwiftRustAuthOptions = {}) {
   /** For src/app/api/auth/[action]/route.ts: sign-in, sign-up, callback, sign-out. */
   const handlers = {
     GET: ({ request }: Pick<RouteHandlerContext, "request">) => web.handle(request),
-    POST: ({ request }: Pick<RouteHandlerContext, "request">) => web.handle(request),
+    // swift-rust has read the body by now, and hands over what it found.
+    POST: ({ request, body }: Pick<RouteHandlerContext, "request"> & { body?: unknown }) =>
+      web.handle(request, body),
   };
 
   // ------------------------------------------------------------ proxy
@@ -166,7 +169,7 @@ export function defaultAuth(): ReturnType<typeof multivrsAuth> {
  * paths to sign in.
  */
 export function multivrsProxy(
-  options: Pick<SwiftRustAuthOptions, "protect" | "basePath"> = {},
+  options: Pick<SwiftRustAuthOptions, "protect" | "basePath" | "signInUrl" | "signUpUrl"> = {},
 ): (ctx: RouteRequest) => Promise<RouteControl | undefined> {
   return multivrsAuth(options).proxy;
 }

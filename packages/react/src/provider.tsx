@@ -30,6 +30,13 @@ export interface MultivrsProviderProps {
   clientId?: string;
   /** Browser-only apps: where Auth sends people back. Default: your site's root. */
   redirectUri?: string;
+  /**
+   * Browser-only apps: your page with `<SignIn />` on it, such as `/sign-in`.
+   * An app with a server sets it there, as MULTIVRS_AUTH_SIGN_IN_URL.
+   */
+  signInUrl?: string;
+  /** Browser-only apps: your page with `<SignUp />` on it. Default: `signInUrl`. */
+  signUpUrl?: string;
   /** Apps with a server: where its sign-in routes live. Default `/api/auth`. */
   basePath?: string;
   /**
@@ -56,6 +63,8 @@ function sourceFor(props: MultivrsProviderProps): SessionSource {
       issuer: props.issuer,
       clientId: props.clientId,
       redirectUri: props.redirectUri,
+      signInUrl: props.signInUrl,
+      signUpUrl: props.signUpUrl,
     };
     return new BrowserSession(options);
   }

@@ -1095,6 +1095,220 @@ details.fold[open] > summary .button {
   margin: 4px auto 0;
 }
 
+/* ------------------------------------------------------------ layouts */
+
+/* "Back to website". Top left, except on the split layout's artwork. */
+.home {
+  position: absolute;
+  z-index: 2;
+  top: 20px;
+  left: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px 0 9px;
+  border-radius: 999px;
+  color: var(--text-2);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 13px;
+}
+.home:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.home .arrow {
+  width: 15px;
+  height: 15px;
+  transform: rotate(180deg);
+}
+
+/* Artwork stays dark in both themes, so white always reads on it. */
+.art {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #fff;
+  background: color-mix(in oklab, var(--brand) 34%, #050507);
+}
+.photo,
+.folds {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+.photo {
+  object-fit: cover;
+}
+/* Light through ribbed glass, all of it mixed from the app's colour. */
+.folds {
+  --lit: color-mix(in oklab, var(--brand) 72%, white);
+  --deep: color-mix(in oklab, var(--brand) 55%, #050507);
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.09) 0 1px, rgb(255 255 255 / 0.05) 1px, transparent 30px, rgb(0 0 0 / 0.16) 56px),
+    radial-gradient(38% 58% at 78% 12%, var(--lit), transparent 72%),
+    radial-gradient(62% 48% at 20% 42%, var(--brand), transparent 74%),
+    radial-gradient(70% 46% at 92% 74%, var(--deep), transparent 76%),
+    linear-gradient(200deg, var(--deep), #08080a 88%);
+}
+
+.split .side {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+}
+.split .art {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .split {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    min-height: 100dvh;
+    background: var(--bg);
+  }
+  .split .art {
+    position: sticky;
+    top: 12px;
+    height: calc(100dvh - 24px);
+    margin: 12px 0 12px 12px;
+    padding: clamp(24px, 3vw, 40px);
+    border-radius: 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 40px;
+  }
+  /* Keeps the words readable over any picture. */
+  .split .art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(rgb(0 0 0 / 0.32), transparent 22%, transparent 48%, rgb(0 0 0 / 0.66));
+  }
+  .art-top,
+  .art-top .who {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .art-top {
+    justify-content: space-between;
+  }
+  .art-top .who {
+    min-width: 0;
+    font-weight: 600;
+    font-size: 16px;
+    letter-spacing: -0.015em;
+  }
+  .art-top .who span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .art-top .mark {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    margin: 0;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .art-top .home {
+    position: static;
+    flex: none;
+    color: #fff;
+    background: rgb(0 0 0 / 0.28);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18);
+  }
+  .art-top .home:hover {
+    background: rgb(0 0 0 / 0.42);
+  }
+  .art-top .home:focus-visible {
+    outline-color: #fff;
+  }
+  .headline,
+  .tagline {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .headline {
+    max-width: 16ch;
+    font-size: clamp(32px, 3.5vw, 52px);
+    line-height: 1.06;
+    font-weight: 550;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  .tagline {
+    max-width: 44ch;
+    font-size: 16.5px;
+    color: rgb(255 255 255 / 0.82);
+    text-wrap: pretty;
+  }
+  .headline + .tagline {
+    margin-top: 16px;
+  }
+
+  /* The artwork carries the logo, and the form needs no card of its own. */
+  .side > .home,
+  .side .head .mark {
+    display: none;
+  }
+  .side .stack {
+    align-self: center;
+  }
+  .side .head {
+    justify-items: start;
+    text-align: left;
+  }
+  .side .panel {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+}
+
+.cover {
+  position: relative;
+  z-index: 1;
+}
+.cover > .art {
+  position: fixed;
+  inset: 0;
+}
+.cover .stack {
+  align-self: center;
+  padding: 32px 28px 28px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line), 0 32px 80px -24px rgb(0 0 0 / 0.55);
+}
+.cover .panel {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+/* The picture can be anything, so the line under the card brings its own ground. */
+.cover .secured {
+  color: rgb(255 255 255 / 0.8);
+  background: rgb(0 0 0 / 0.36);
+}
+.cover .secured strong {
+  color: #fff;
+}
+.cover .development {
+  color: #451a03;
+  background: #fbbf24;
+}
+
 /* ------------------------------------------------------------ small screens */
 
 @media (max-width: 520px) {
@@ -1103,6 +1317,10 @@ details.fold[open] > summary .button {
   }
   .shell {
     padding-top: 40px;
+  }
+  /* Room for "Back to website" above the form. */
+  .home + .shell {
+    padding-top: 76px;
   }
   .panel {
     padding: 20px;

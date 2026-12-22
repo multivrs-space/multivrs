@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/react",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Multivrs for React: sign-in, the signed-in user, your database, uploads and realtime, with or without a server.",
   "type": "module",
   "license": "MIT",

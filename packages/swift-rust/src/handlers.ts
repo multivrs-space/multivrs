@@ -7,7 +7,7 @@
 import type { RouteHandlerContext } from "swift-rust/router";
 import { defaultAuth } from "./index";
 
-type Context = Pick<RouteHandlerContext, "request">;
+type Context = Pick<RouteHandlerContext, "request"> & { body?: unknown };
 
 export const GET = (ctx: Context): Promise<Response> => defaultAuth().handlers.GET(ctx);
 export const POST = (ctx: Context): Promise<Response> => defaultAuth().handlers.POST(ctx);

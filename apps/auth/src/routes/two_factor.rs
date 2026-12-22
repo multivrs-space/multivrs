@@ -11,14 +11,15 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::hosted::{
-    SignedIn, csrf, csrf_failed, csrf_ok, limited, open_session, prove, require_session,
-    safe_return, server_error, sign_in_again, tell, to_account, with_jar,
+    csrf, csrf_failed, csrf_ok, limited, open_session, prove, require_session, safe_return,
+    server_error, sign_in_again, tell, tell_backup_used, to_account, with_jar,
 };
 use crate::apps::{App, TwoFactor};
 use crate::html::q;
-use crate::ratelimit::{MINUTE, TEN_MINUTES};
-use crate::second_factor::{self, Checked};
-use crate::users::{self, User};
+use crate::ratelimit::TEN_MINUTES;
+use crate::second_factor;
+use crate::steps::{self, Held, SecondStep, SignedIn};
+use crate::users::User;
 use crate::views::{self, Ctx};
 use crate::{Client, HostApp, State, audit, crypto, sessions};
 
@@ -56,44 +57,19 @@ pub async fn ask(
     method: &str,
     return_to: &str,
 ) -> Response {
-    let token = crypto::random_token(32);
-    let saved = sqlx::query(
-        "INSERT INTO pending_sign_ins (token_hash, app_id, user_id, method, return_to, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, now() + interval '10 minutes')",
-    )
-    .bind(crypto::sha256(token.as_bytes()))
-    .bind(&app.id)
-    .bind(&user.id)
-    .bind(method)
-    .bind(return_to)
-    .execute(&state.db)
-    .await;
-    if let Err(error) = saved {
-        return server_error(error.into());
-    }
+    let token = match steps::hold(state, app, user, method, return_to).await {
+        Ok(token) => token,
+        Err(error) => return server_error(error.into()),
+    };
     let cookie = step_cookie(state, token, time::Duration::minutes(10));
     (jar.add(cookie), Redirect::to("/sign-in/two-factor")).into_response()
 }
 
-#[derive(sqlx::FromRow)]
-struct Pending {
-    user_id: String,
-    method: String,
-    return_to: String,
-}
-
-async fn pending(state: &State, app: &App, jar: &CookieJar) -> sqlx::Result<Option<Pending>> {
-    let Some(cookie) = jar.get(STEP_COOKIE) else {
-        return Ok(None);
-    };
-    sqlx::query_as(
-        "SELECT user_id, method, return_to FROM pending_sign_ins \
-         WHERE token_hash = $1 AND app_id = $2 AND expires_at > now()",
-    )
-    .bind(crypto::sha256(cookie.value().as_bytes()))
-    .bind(&app.id)
-    .fetch_optional(&state.db)
-    .await
+async fn pending(state: &State, app: &App, jar: &CookieJar) -> sqlx::Result<Option<Held>> {
+    match jar.get(STEP_COOKIE) {
+        Some(cookie) => steps::held(state, app, cookie.value()).await,
+        None => Ok(None),
+    }
 }
 
 fn start_over() -> Response {
@@ -157,59 +133,14 @@ async fn answer(
         ))
         .into_response()
     };
-    if limited(&state, format!("verify:ip:{}", client.key()), 30, MINUTE) {
-        return retry("Too many attempts. Wait a minute and try again.");
-    }
-    let pending = match pending(&state, &app, &jar).await {
-        Ok(Some(pending)) => pending,
-        Ok(None) => return start_over(),
-        Err(error) => return server_error(error.into()),
-    };
-    let checked =
-        match second_factor::check(&state, &app.id, &pending.user_id, &form.code, backup).await {
-            Ok(checked) => checked,
+    let token = jar.get(STEP_COOKIE).map(Cookie::value).unwrap_or_default();
+    let (user, pending, second) =
+        match steps::second_step(&state, &app, &client, token, &form.code, backup).await {
+            Ok(SecondStep::Passed { user, held, second }) => (user, held, second),
+            Ok(SecondStep::Refused(message)) => return retry(message),
+            Ok(SecondStep::Expired) => return start_over(),
             Err(error) => return server_error(error),
         };
-    let second = match checked {
-        Checked::App => "authenticator",
-        Checked::Backup => "backup_code",
-        Checked::Wrong | Checked::Locked => {
-            audit::log(
-                &state.db,
-                &app.id,
-                Some(&pending.user_id),
-                "sign_in.failed",
-                &client,
-                json!({ "method": "two_factor" }),
-            )
-            .await;
-            return retry(match checked {
-                Checked::Locked => "Too many wrong codes. Wait 15 minutes and try again.",
-                _ if backup => "That backup code is incorrect or already used.",
-                _ => "That code is incorrect. Use the newest one in your app.",
-            });
-        }
-    };
-    // Spend the half-finished sign-in, so it makes one session at most.
-    let spent = sqlx::query("DELETE FROM pending_sign_ins WHERE token_hash = $1")
-        .bind(crypto::sha256(
-            jar.get(STEP_COOKIE)
-                .map(Cookie::value)
-                .unwrap_or_default()
-                .as_bytes(),
-        ))
-        .execute(&state.db)
-        .await;
-    match spent {
-        Ok(done) if done.rows_affected() == 1 => {}
-        Ok(_) => return start_over(),
-        Err(error) => return server_error(error.into()),
-    }
-    let user = match users::by_id(&state.db, &app.id, &pending.user_id).await {
-        Ok(Some(user)) if !user.banned => user,
-        Ok(_) => return start_over(),
-        Err(error) => return server_error(error.into()),
-    };
     let jar = jar.add(step_cookie(&state, String::new(), time::Duration::ZERO));
     let signed_in = SignedIn {
         user: &user,
@@ -220,14 +151,7 @@ async fn answer(
     match open_session(&state, &app, jar, &client, signed_in).await {
         Ok(jar) => {
             if backup {
-                tell(
-                    &state,
-                    &app,
-                    &user,
-                    "Backup code used",
-                    "Someone signed in with a backup code",
-                )
-                .await;
+                tell_backup_used(&state, &app, &user).await;
             }
             (jar, Redirect::to(&pending.return_to)).into_response()
         }

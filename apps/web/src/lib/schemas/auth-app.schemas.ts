@@ -83,6 +83,11 @@ export const authAppSettingsPatchSchema = z.strictObject({
       display_name: text,
       logo_url: text,
       primary_color: text,
+      layout: z.enum(["centered", "split", "cover"]),
+      image_url: text,
+      headline: text,
+      tagline: text,
+      home_url: text,
       // Pro and up; the service checks the plan.
       hide_badge: z.boolean(),
     })

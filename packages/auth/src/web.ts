@@ -14,6 +14,15 @@
 
 import { Auth, type AuthConfig, type Tokens, type User } from "./client";
 import { AuthError } from "./errors";
+import {
+  handleFlow,
+  NOTICE,
+  ownPages,
+  pageUrl,
+  providerOf,
+  type SignInPages,
+  wantsHosted,
+} from "./flow";
 import type { Claims } from "./jwt";
 import {
   AGAIN,
@@ -32,7 +41,7 @@ import {
   THIRTY_DAYS,
 } from "./shared";
 
-export interface WebAuthOptions extends Partial<AuthConfig> {
+export interface WebAuthOptions extends Partial<AuthConfig>, SignInPages {
   /** Where the sign-in routes live. Default `/api/auth`. */
   basePath?: string;
   /** Paths that need a signed-in user: prefixes, or a function. */
@@ -157,7 +166,15 @@ export function createWebAuth(options: WebAuthOptions = {}) {
     };
     return scopeFor(request.headers, domain.value);
   };
+  let pages: ReturnType<typeof ownPages> | undefined;
+  const getPages = () => {
+    pages ??= ownPages(options);
+    return pages;
+  };
+  // Signing in never needs signing in, however wide `protect` is.
   const isProtected = (pathname: string) =>
+    pathname !== getPages().signIn && pathname !== getPages().signUp && guarded(pathname);
+  const guarded = (pathname: string) =>
     typeof options.protect === "function"
       ? options.protect(pathname)
       : (options.protect ?? []).some(
@@ -192,6 +209,8 @@ export function createWebAuth(options: WebAuthOptions = {}) {
 
   /** The address of the sign-in page, coming back to `returnTo` afterwards. */
   function signInUrl(request: Request, returnTo?: string): string {
+    const own = getPages().signIn;
+    if (own) return pageUrl(own, originOf(request), returnTo && safePath(returnTo));
     const url = new URL(`${basePath}/sign-in`, originOf(request));
     if (returnTo) url.searchParams.set("return_to", safePath(returnTo));
     return url.toString();
@@ -199,13 +218,27 @@ export function createWebAuth(options: WebAuthOptions = {}) {
 
   // ------------------------------------------------------------ sign-in routes
 
-  /** Answers every request under `basePath`; anything else gets a 404. */
-  async function handle(request: Request): Promise<Response> {
+  /**
+   * Answers every request under `basePath`; anything else gets a 404. Give
+   * `body` where the framework has already read the request's.
+   */
+  async function handle(request: Request, body?: unknown): Promise<Response> {
     const url = new URL(request.url);
     const action = url.pathname.slice(basePath.length).replace(/^\/+/, "");
     const origin = originOf(request);
     const secure = origin.startsWith("https:");
     const auth = getClient();
+
+    if (action === "flow" && ["GET", "POST"].includes(request.method)) {
+      const notice = readCookies(request).get(NOTICE);
+      const reply = await handleFlow(auth, request, origin, notice, body);
+      const headers = new Headers(reply.headers);
+      const cookies = reply.tokens ? tokenCookies(request, reply.tokens) : [];
+      if (reply.noticeRead)
+        cookies.push(serializeCookie(NOTICE, "", { maxAge: 0, path: basePath }));
+      for (const cookie of cookies) headers.append("set-cookie", cookie);
+      return new Response(reply.body, { status: reply.status, headers });
+    }
 
     if (request.method === "POST") {
       if (action !== "sign-out") return new Response("Not found", { status: 404 });
@@ -226,10 +259,15 @@ export function createWebAuth(options: WebAuthOptions = {}) {
 
     if (action === "sign-in" || action === "sign-up") {
       const returnTo = safePath(url.searchParams.get("return_to"));
+      const provider = providerOf(url.searchParams);
+      const own = action === "sign-up" ? getPages().signUp : getPages().signIn;
+      if (own && !provider && !wantsHosted(url.searchParams))
+        return redirect(pageUrl(own, origin, returnTo));
       const redirectUri = options.redirectUri ?? `${origin}${basePath}/callback`;
       const started = await auth.signIn({
         redirectUri,
         signUp: action === "sign-up",
+        provider,
         state: url.searchParams.has("again") ? `${AGAIN}${crypto.randomUUID()}` : undefined,
       });
       const pending = JSON.stringify({
@@ -237,6 +275,7 @@ export function createWebAuth(options: WebAuthOptions = {}) {
         verifier: started.codeVerifier,
         returnTo,
         redirectUri,
+        ...(provider ? { from: safePath(url.searchParams.get("from")) } : {}),
       });
       return redirect(started.url, [
         serializeCookie(PENDING, pending, cookieOptions(secure, 600, basePath)),
@@ -246,7 +285,7 @@ export function createWebAuth(options: WebAuthOptions = {}) {
     if (action === "callback") {
       const params = url.searchParams;
       let pending:
-        | { state: string; verifier: string; returnTo: string; redirectUri: string }
+        | { state: string; verifier: string; returnTo: string; redirectUri: string; from?: string }
         | undefined;
       try {
         pending = JSON.parse(readCookies(request).get(PENDING) ?? "");
@@ -270,6 +309,14 @@ export function createWebAuth(options: WebAuthOptions = {}) {
       const iss = params.get("iss");
       if (iss && iss !== auth.issuer) return fail("wrong_issuer");
       const code = params.get("code");
+      // Google or GitHub didn't work out: back to the form, to say why.
+      if (!code && pending.from) {
+        const notice = params.get("error_description") ?? "Sign-in was cancelled. Try again.";
+        return redirect(pageUrl(safePath(pending.from), origin, safePath(pending.returnTo)), [
+          clearPending(),
+          serializeCookie(NOTICE, notice, cookieOptions(secure, 60, basePath)),
+        ]);
+      }
       if (!code) return fail(params.get("error") ?? "access_denied");
       let tokens: Tokens;
       try {

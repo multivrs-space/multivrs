@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::hosted::{csrf, csrf_failed, csrf_ok, limited, safe_return, server_error, with_jar};
-use crate::apps::SignUpMode;
+use crate::apps::{App, SignUpMode};
 use crate::html::q;
 use crate::ratelimit::TEN_MINUTES;
 use crate::users::{self, normalize_email};
@@ -82,53 +82,62 @@ async fn join(
     if app.settings.restrictions.mode != SignUpMode::Waitlist {
         return Redirect::to(&format!("/sign-up?return_to={}", q(&return_to))).into_response();
     }
-    let Some(address) = normalize_email(&form.email) else {
-        return back("Enter a valid email address.");
+    match ask(&state, &app, &client, &form.email).await {
+        Ok(Ok(())) => joined(&return_to),
+        Ok(Err(message)) => back(message),
+        Err(error) => server_error(error),
+    }
+}
+
+/// Put an address on the list. The inner error is for them to read.
+pub(super) async fn ask(
+    state: &State,
+    app: &App,
+    client: &Client,
+    typed: &str,
+) -> anyhow::Result<Result<(), &'static str>> {
+    let Some(address) = normalize_email(typed) else {
+        return Ok(Err("Enter a valid email address."));
     };
     if limited(
-        &state,
+        state,
         format!("waitlist:ip:{}", client.key()),
         10,
         TEN_MINUTES,
     ) {
-        return back("Too many requests from this network. Wait a few minutes and try again.");
+        return Ok(Err(
+            "Too many requests from this network. Wait a few minutes and try again.",
+        ));
     }
     if let Some(reason) = restrictions::blocked(&app.settings, &address) {
-        return back(reason);
+        return Ok(Err(reason));
     }
     let mails_left = !limited(
-        &state,
+        state,
         format!("waitlist:{}:{address}", app.id),
         3,
         TEN_MINUTES,
     );
-    let outcome = async {
-        if users::by_email(&state.db, &app.id, &address)
-            .await?
-            .is_some()
-        {
-            if mails_left {
-                let notice = email::already_registered(app.display_name());
-                email::send(&state, &app, &address, &notice).await?;
-            }
-        } else if restrictions::refusal(&state.db, &app, &address)
-            .await?
-            .is_none()
-        {
-            if mails_left {
-                invitations::send(&state, &app, &address).await?;
-            }
-        } else if invitations::ask(&state.db, &app.id, &address).await? {
-            let data = json!({ "email": address });
-            audit::log(&state.db, &app.id, None, "waitlist.joined", &client, data).await;
+    if users::by_email(&state.db, &app.id, &address)
+        .await?
+        .is_some()
+    {
+        if mails_left {
+            let notice = email::already_registered(app.display_name());
+            email::send(state, app, &address, &notice).await?;
         }
-        anyhow::Ok(())
+    } else if restrictions::refusal(&state.db, app, &address)
+        .await?
+        .is_none()
+    {
+        if mails_left {
+            invitations::send(state, app, &address).await?;
+        }
+    } else if invitations::ask(&state.db, &app.id, &address).await? {
+        let data = json!({ "email": address });
+        audit::log(&state.db, &app.id, None, "waitlist.joined", client, data).await;
     }
-    .await;
-    match outcome {
-        Ok(()) => joined(&return_to),
-        Err(error) => server_error(error),
-    }
+    Ok(Ok(()))
 }
 
 /// "You're on the list."

@@ -34,8 +34,8 @@ export function getAuth(req: ExpressRequest): AuthState | null {
 }
 
 /**
- * The parts of the Express request Auth reads, as a web Request. The body is
- * left out: none of the sign-in routes read one.
+ * The parts of the Express request Auth reads, as a web Request. The body goes
+ * separately: a parser may have read it already.
  */
 function toWebRequest(req: ExpressRequest): Request {
   const headers = new Headers();
@@ -50,6 +50,20 @@ function toWebRequest(req: ExpressRequest): Request {
     method: req.method,
     headers,
   });
+}
+
+/** The body, whether or not express.json() ran first. Undefined when there is none. */
+async function bodyOf(req: ExpressRequest): Promise<unknown> {
+  if (req.method !== "POST" || !req.is("application/json")) return undefined;
+  if (req.readableEnded) return req.body;
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size > 16_384) return "";
+    parts.push(part);
+  }
+  return Buffer.concat(parts).toString("utf8");
 }
 
 async function send(res: ExpressResponse, response: Response) {
@@ -72,7 +86,7 @@ export function multivrsAuth(options: ExpressAuthOptions = {}) {
     const run = async () => {
       const request = toWebRequest(req);
       const { pathname, search } = new URL(request.url);
-      if (isAuthPath(pathname)) return send(res, await web.handle(request));
+      if (isAuthPath(pathname)) return send(res, await web.handle(request, await bodyOf(req)));
 
       const session = await web.session(request);
       // A refreshed token, or a session that ended elsewhere.

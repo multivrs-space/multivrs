@@ -26,7 +26,8 @@ const DESCRIPTIONS: Record<AuthView, string> = {
   invitations: "Who you've let in by name, and who is asking to join.",
   methods: "How people prove who they are.",
   access: "Who is allowed to create an account.",
-  branding: "How your sign-in pages look, and the name on your emails.",
+  branding:
+    "The name, logo and colour your sign-in form and emails start with.",
   connect: "What your code needs to use this app.",
   sessions: "How long people stay signed in.",
   logs: "Every sign-in, failure and change, newest first.",
@@ -60,7 +61,7 @@ export function AuthAppDetailPage({
               rel="noopener"
               target="_blank"
             >
-              Open sign-in page
+              Open test page
               <ExternalLink aria-hidden="true" className="size-3.5" />
             </a>
           </>
@@ -71,8 +72,10 @@ export function AuthAppDetailPage({
       />
       {app.environment === "development" ? (
         <p className="rounded-tile border border-amber-500/25 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-800 dark:text-amber-200">
-          You're in Development. It's for building and testing, and holds up to{" "}
-          {AUTH_DEVELOPMENT_USERS} people. Real users belong in Production.
+          You're in Development. Accounts made here are real but kept apart, for
+          you to test with: up to {AUTH_DEVELOPMENT_USERS} people, and none of
+          them exist in Production. When you deploy your app, give it the
+          Production keys.
         </p>
       ) : null}
       {view === "users" ? (

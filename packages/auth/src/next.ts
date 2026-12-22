@@ -16,6 +16,15 @@ import { cookies, headers } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { Auth, type AuthConfig, type Tokens, type User } from "./client";
 import { AuthError } from "./errors";
+import {
+  handleFlow,
+  NOTICE,
+  ownPages,
+  pageUrl,
+  providerOf,
+  type SignInPages,
+  wantsHosted,
+} from "./flow";
 import type { Claims } from "./jwt";
 import {
   AGAIN,
@@ -34,7 +43,7 @@ import {
   THIRTY_DAYS,
 } from "./shared";
 
-export interface NextAuthOptions extends Partial<AuthConfig> {
+export interface NextAuthOptions extends Partial<AuthConfig>, SignInPages {
   /** Where the route handler lives. Default `/api/auth`. */
   basePath?: string;
   /** Paths that need a signed-in user: prefixes, or a function. */
@@ -95,7 +104,15 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
     };
     return scopeFor(requestHeaders, domain.value);
   };
+  let pages: ReturnType<typeof ownPages> | undefined;
+  const getPages = () => {
+    pages ??= ownPages(options);
+    return pages;
+  };
+  // Signing in never needs signing in, however wide `protect` is.
   const isProtected = (pathname: string) =>
+    pathname !== getPages().signIn && pathname !== getPages().signUp && guarded(pathname);
+  const guarded = (pathname: string) =>
     typeof options.protect === "function"
       ? options.protect(pathname)
       : (options.protect ?? []).some(
@@ -120,19 +137,39 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
 
   // ------------------------------------------------------------ route handler
 
+  /** The form on the app's own page. */
+  async function flow(request: NextRequest): Promise<Response> {
+    const origin = originOf(request);
+    const notice = request.cookies.get(NOTICE)?.value;
+    const reply = await handleFlow(getClient(), request, origin, notice);
+    const response = new NextResponse(reply.body, { status: reply.status, headers: reply.headers });
+    if (reply.tokens)
+      setTokens(response, reply.tokens, origin.startsWith("https:"), scopeOf(request.headers));
+    if (reply.noticeRead) response.cookies.delete({ name: NOTICE, path: basePath });
+    return response;
+  }
+
   async function GET(request: NextRequest): Promise<Response> {
     const action = request.nextUrl.pathname.slice(basePath.length).replace(/^\/+/, "");
     const origin = originOf(request);
     const secure = origin.startsWith("https:");
     const client = getClient();
 
+    if (action === "flow") return flow(request);
+
     if (action === "sign-in" || action === "sign-up") {
-      const returnTo = safePath(request.nextUrl.searchParams.get("return_to"));
+      const params = request.nextUrl.searchParams;
+      const returnTo = safePath(params.get("return_to"));
+      const provider = providerOf(params);
+      const own = action === "sign-up" ? getPages().signUp : getPages().signIn;
+      if (own && !provider && !wantsHosted(params))
+        return NextResponse.redirect(pageUrl(own, origin, returnTo));
       const redirectUri = options.redirectUri ?? `${origin}${basePath}/callback`;
-      const again = request.nextUrl.searchParams.has("again");
+      const again = params.has("again");
       const started = await client.signIn({
         redirectUri,
         signUp: action === "sign-up",
+        provider,
         state: again ? `${AGAIN}${crypto.randomUUID()}` : undefined,
       });
       const response = NextResponse.redirect(started.url);
@@ -143,6 +180,7 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
           verifier: started.codeVerifier,
           returnTo,
           redirectUri,
+          ...(provider ? { from: safePath(params.get("from")) } : {}),
         }),
         cookieOptions(secure, 600, basePath),
       );
@@ -152,7 +190,7 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
     if (action === "callback") {
       const params = request.nextUrl.searchParams;
       let pending:
-        | { state: string; verifier: string; returnTo: string; redirectUri: string }
+        | { state: string; verifier: string; returnTo: string; redirectUri: string; from?: string }
         | undefined;
       try {
         pending = JSON.parse(request.cookies.get(PENDING)?.value ?? "");
@@ -178,6 +216,19 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
       const iss = params.get("iss");
       if (iss && iss !== client.issuer) return fail("wrong_issuer");
       const code = params.get("code");
+      // Google or GitHub didn't work out: back to the form, to say why.
+      if (!code && pending.from) {
+        const response = NextResponse.redirect(
+          pageUrl(safePath(pending.from), origin, safePath(pending.returnTo)),
+        );
+        response.cookies.delete({ name: PENDING, path: basePath });
+        response.cookies.set(
+          NOTICE,
+          params.get("error_description") ?? "Sign-in was cancelled. Try again.",
+          cookieOptions(secure, 60, basePath),
+        );
+        return response;
+      }
       if (!code) return fail(params.get("error") ?? "access_denied");
       let tokens: Tokens;
       try {
@@ -206,6 +257,7 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
 
   async function POST(request: NextRequest): Promise<Response> {
     const action = request.nextUrl.pathname.slice(basePath.length).replace(/^\/+/, "");
+    if (action === "flow") return flow(request);
     if (action !== "sign-out") return new Response("Not found", { status: 404 });
     // Only this site's own pages may sign people out.
     const origin = originOf(request);
@@ -258,9 +310,8 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
     }
 
     if (!signedIn && isProtected(pathname)) {
-      const url = new URL(`${basePath}/sign-in`, origin);
-      url.searchParams.set("return_to", `${pathname}${search}`);
-      const response = NextResponse.redirect(url);
+      const page = getPages().signIn ?? `${basePath}/sign-in`;
+      const response = NextResponse.redirect(pageUrl(page, origin, `${pathname}${search}`));
       if (ended) clearTokens(response, scope);
       return response;
     }

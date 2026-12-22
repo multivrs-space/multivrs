@@ -8,7 +8,7 @@ import { CodeBlock } from "@/features/dashboard/components/CodeBlock";
 import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
 import { AUTH_KEY_PREFIX } from "./auth-keys";
 
-type Step = "env" | "route" | "proxy" | "page";
+type Step = "env" | "route" | "signIn" | "proxy" | "page";
 type Framework = "swift-rust" | "nextjs";
 
 interface Guide {
@@ -26,6 +26,20 @@ const GUIDES: Record<Framework, Guide> = {
       route: {
         file: "src/app/api/auth/[action]/route.ts",
         code: `export { GET, POST } from "@multivrs/swift-rust/handlers";`,
+      },
+      signIn: {
+        file: "src/app/sign-in/page.tsx",
+        code: `"use client";
+
+import { MultivrsProvider, SignIn } from "@multivrs/swift-rust/react";
+
+export default function SignInPage() {
+  return (
+    <MultivrsProvider>
+      <SignIn />
+    </MultivrsProvider>
+  );
+}`,
       },
       proxy: {
         file: "src/proxy.ts",
@@ -57,6 +71,20 @@ export default async function Dashboard() {
 
 export const { GET, POST } = multivrsAuth().handlers;`,
       },
+      signIn: {
+        file: "app/sign-in/page.tsx",
+        code: `"use client";
+
+import { MultivrsProvider, SignIn } from "@multivrs/nextjs/react";
+
+export default function SignInPage() {
+  return (
+    <MultivrsProvider>
+      <SignIn />
+    </MultivrsProvider>
+  );
+}`,
+      },
       proxy: {
         file: "proxy.ts",
         code: `import { multivrsAuth } from "@multivrs/nextjs";
@@ -86,7 +114,7 @@ export default async function Dashboard() {
   },
 };
 
-/** The four files that connect a swift-rust or Next.js app. */
+/** The files that connect a swift-rust or Next.js app. */
 export function AuthQuickStart({
   app,
   href,
@@ -101,7 +129,7 @@ export function AuthQuickStart({
     step === "env"
       ? {
           file: ".env.local",
-          code: `MULTIVRS_AUTH_ISSUER=${app.issuer}\nMULTIVRS_AUTH_CLIENT_ID=${app.id}\nMULTIVRS_AUTH_SECRET_KEY=${AUTH_KEY_PREFIX[app.environment]}…`,
+          code: `MULTIVRS_AUTH_ISSUER=${app.issuer}\nMULTIVRS_AUTH_CLIENT_ID=${app.id}\nMULTIVRS_AUTH_SECRET_KEY=${AUTH_KEY_PREFIX[app.environment]}…\nMULTIVRS_AUTH_SIGN_IN_URL=/sign-in`,
         }
       : guide.steps[step];
   return (
@@ -115,14 +143,15 @@ export function AuthQuickStart({
             options={[
               { label: "1. Variables", value: "env" },
               { label: "2. Route", value: "route" },
-              { label: "3. Proxy", value: "proxy" },
-              { label: "4. Page", value: "page" },
+              { label: "3. Sign-in page", value: "signIn" },
+              { label: "4. Proxy", value: "proxy" },
+              { label: "5. Page", value: "page" },
             ]}
             value={step}
           />
         }
         className="flex-wrap"
-        description="Four small files, then people can sign in."
+        description="Five small files. People sign in on your own site, wherever you deploy it."
         icon={LiveSquareTerminal}
         title={`Connect a ${guide.name} app`}
       />

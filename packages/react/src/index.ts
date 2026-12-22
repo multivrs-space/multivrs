@@ -14,7 +14,8 @@
 //   const { isSignedIn, userId, getToken } = useAuth();
 //   const { user } = useUser();
 //   <SignedOut><SignInButton /></SignedOut>
-//   <SignedIn><SignOutButton /></SignedIn>
+//   <SignIn /> // the sign-in form itself, on a page of yours
+//   <UserButton /> // their picture, with a menu: manage account, sign out
 
 export { SignedIn, SignedOut, SignInButton, SignOutButton, SignUpButton } from "./components";
 export { type UseAuth, useAuth, useUser } from "./hooks";
@@ -26,3 +27,5 @@ export type {
   SignInOptions,
   SignOutOptions,
 } from "./session";
+export { SignIn, type SignInProps, SignUp, type SignUpProps } from "./sign-in";
+export { UserButton, type UserButtonProps } from "./user-button";

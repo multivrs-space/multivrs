@@ -160,7 +160,7 @@ export function CreateAuthAppDialog({
         ) : (
           <form className="grid gap-5" onSubmit={create}>
             <DashDialogHeader
-              description="A separate set of users with its own sign-in pages. Most people make one for each product."
+              description="A separate set of users for your app. Most people make one for each product."
               icon={LiveFingerprint}
               title="Create Auth app"
             />
@@ -180,7 +180,7 @@ export function CreateAuthAppDialog({
                 value={name}
               />
               <p className="text-[12px] text-muted-foreground">
-                People see it on the sign-in page and in emails.
+                People see it on the sign-in form and in emails.
               </p>
             </div>
             <div className="grid gap-2">
@@ -211,7 +211,7 @@ export function CreateAuthAppDialog({
                 id="auth-app-slug-hint"
               >
                 {slugError ??
-                  "Where its sign-in pages live. It can't be changed later."}
+                  "Your code uses it to reach Auth. The sign-in form goes on your own site. It can't be changed later."}
               </p>
             </div>
             {projects.length ? (

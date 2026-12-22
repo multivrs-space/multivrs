@@ -11,11 +11,12 @@ use serde::Deserialize;
 
 use super::hosted::{
     ASK_COOKIE, csrf, csrf_failed, csrf_ok, finish_sign_in, limited, safe_return, server_error,
-    user_for_email, verified_user, with_jar,
+    with_jar,
 };
 use crate::apps::App;
 use crate::html::q;
 use crate::ratelimit::MINUTE;
+use crate::steps::{user_for_email, verified_user};
 use crate::verify::{self, Link};
 use crate::views::{self, Ctx, LinkPage};
 use crate::{Client, HostApp, State};

@@ -221,6 +221,36 @@ async fn billing_can_find_every_page_without_our_name() {
 }
 
 #[tokio::test]
+async fn sign_in_pages_take_the_layout_the_app_chose() {
+    let h = Harness::start().await;
+    let (live, _) = both(&h).await;
+    let path = format!("/apps/{}/settings", live.id);
+    let page = h.browser(&live).get("/sign-in").await;
+    assert!(!page.body.contains("class=\"split\""));
+    assert!(!page.body.contains("Back to website"));
+
+    let patch = json!({ "branding": {
+        "layout": "split",
+        "headline": "Ship <b>today</b>",
+        "home_url": "https://example.com/?a=\"1",
+    } });
+    let (status, saved) = h.call_admin(Method::PATCH, &path, Some(patch)).await;
+    assert_eq!(status, 200, "{saved}");
+    // Every sign-in page follows, and nothing typed becomes markup.
+    for address in ["/sign-in", "/sign-up"] {
+        let page = h.browser(&live).get(address).await;
+        assert!(page.body.contains("class=\"split\""), "{address}");
+        assert!(page.body.contains("Ship &lt;b&gt;today"), "{address}");
+        assert!(page.body.contains("Back to website"), "{address}");
+        assert!(!page.body.contains("a=\"1"), "{address}");
+    }
+
+    let patch = json!({ "branding": { "layout": "sideways" } });
+    let (status, _) = h.call_admin(Method::PATCH, &path, Some(patch)).await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
 async fn old_activity_is_deleted_but_sign_ups_are_kept() {
     let h = Harness::start().await;
     let (live, _) = both(&h).await;
