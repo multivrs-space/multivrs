@@ -1,5 +1,6 @@
 import {
   LiveArchive,
+  LiveBoxes,
   LiveChartColumn,
   LiveLayoutGrid,
   LiveNetwork,
@@ -12,6 +13,7 @@ import {
 export const DATABASE_VIEWS = [
   "overview",
   "tables",
+  "documents",
   "sql",
   "api",
   "metrics",
@@ -26,6 +28,7 @@ export const DATABASE_NAVIGATION = [
   { label: "Overview", view: "overview", icon: LiveLayoutGrid },
   { divider: "Data" },
   { label: "Tables", view: "tables", icon: LiveTable },
+  { label: "Documents", view: "documents", icon: LiveBoxes },
   { label: "SQL", view: "sql", icon: LiveSquareTerminal },
   { label: "API", view: "api", icon: LiveNetwork },
   { divider: "Observe" },

@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/sheet";
 import { SidebarAccountNav } from "@/features/dashboard/components/SidebarAccountNav";
 import { SidebarAuthNav } from "@/features/dashboard/components/SidebarAuthNav";
+import { SidebarDatabaseAreaNav } from "@/features/dashboard/components/SidebarDatabaseAreaNav";
 import { SidebarDatabaseNav } from "@/features/dashboard/components/SidebarDatabaseNav";
 import { SidebarFooter } from "@/features/dashboard/components/SidebarFooter";
 import { SidebarMailNav } from "@/features/dashboard/components/SidebarMailNav";
@@ -27,6 +28,7 @@ import type {
 } from "@/features/dashboard/types/workspace.types";
 
 const PANEL_FOR_SLUG: Record<string, DashboardContextNav> = {
+  database: "database-area",
   emails: "mail",
   observability: "observability",
 };
@@ -94,6 +96,8 @@ export function DashboardMobileNavigation({
           <SidebarMailNav onBack={back} onLinkClick={close} />
         ) : view === "observability" ? (
           <SidebarObservabilityNav onBack={back} onLinkClick={close} />
+        ) : view === "database-area" ? (
+          <SidebarDatabaseAreaNav onBack={back} onLinkClick={close} />
         ) : view === "database" ? (
           <SidebarDatabaseNav onBack={back} onLinkClick={close} />
         ) : view === "auth" ? (

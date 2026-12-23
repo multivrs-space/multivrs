@@ -9,8 +9,8 @@ use crate::sessions::Session;
 use crate::users::User;
 
 /// Claims that say who the token is from and for. Ours to set.
-const RESERVED: [&str; 10] = [
-    "iss", "sub", "aud", "sid", "iat", "nbf", "exp", "jti", "guest", "nonce",
+const RESERVED: [&str; 11] = [
+    "act", "iss", "sub", "aud", "sid", "iat", "nbf", "exp", "jti", "guest", "nonce",
 ];
 /// Tokens live in cookies, and browsers stop at 4 KB for all of one.
 const MOST_BYTES: usize = 1500;
@@ -49,6 +49,7 @@ fn known(name: &str) -> bool {
         name,
         "user.id"
             | "user.email"
+            | "user.external_id"
             | "user.email_verified"
             | "user.username"
             | "user.name"

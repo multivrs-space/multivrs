@@ -17,7 +17,7 @@ import { useDashboardScope } from "@/features/dashboard/lib/useDashboardScope";
 export const OPENS_PANEL = new Set([
   "emails",
   "observability",
-  "databases",
+  "database",
   "auth",
 ]);
 

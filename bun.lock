@@ -338,7 +338,7 @@
     },
     "packages/auth": {
       "name": "@multivrs/auth",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "devDependencies": {
         "@repo/biome-config": "*",
         "@repo/typescript-config": "*",
@@ -473,13 +473,21 @@
     },
     "packages/data": {
       "name": "@multivrs/data",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "devDependencies": {
         "@repo/biome-config": "*",
         "@repo/typescript-config": "*",
         "@types/bun": "^1.3.5",
+        "@types/react": "^19.0.0",
+        "react": "19.2.4",
         "typescript": "5.9.2",
       },
+      "peerDependencies": {
+        "react": ">=18",
+      },
+      "optionalPeers": [
+        "react",
+      ],
     },
     "packages/edge": {
       "name": "@multivrs/edge",
@@ -501,7 +509,7 @@
     },
     "packages/express": {
       "name": "@multivrs/express",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -573,7 +581,7 @@
     },
     "packages/hono": {
       "name": "@multivrs/hono",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -615,7 +623,7 @@
     },
     "packages/nextjs": {
       "name": "@multivrs/nextjs",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -652,7 +660,7 @@
     },
     "packages/react": {
       "name": "@multivrs/react",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -731,7 +739,7 @@
     },
     "packages/swift-rust": {
       "name": "@multivrs/swift-rust",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "dependencies": {
         "@multivrs/auth": "*",
         "@multivrs/data": "*",
@@ -4030,6 +4038,8 @@
     "@multivrs/auth/react": ["react@19.2.4", "", {}, "sha512-9nfp2hYpCwOjAN+8TZFGhtWEwgvWHXqESH8qT89AT/lWklpLON22Lc8pEtnpsZz7VmawabSU0gCjnj8aC0euHQ=="],
 
     "@multivrs/auth/react-dom": ["react-dom@19.2.4", "", { "dependencies": { "scheduler": "^0.27.0" }, "peerDependencies": { "react": "^19.2.4" } }, "sha512-AXJdLo8kgMbimY95O2aKQqsz2iWi9jMgKJhRBAxECE4IFxfcazB2LmzloIoibJI3C12IlY20+KFaLv+71bUJeQ=="],
+
+    "@multivrs/data/react": ["react@19.2.4", "", {}, "sha512-9nfp2hYpCwOjAN+8TZFGhtWEwgvWHXqESH8qT89AT/lWklpLON22Lc8pEtnpsZz7VmawabSU0gCjnj8aC0euHQ=="],
 
     "@multivrs/nextjs/react": ["react@19.2.4", "", {}, "sha512-9nfp2hYpCwOjAN+8TZFGhtWEwgvWHXqESH8qT89AT/lWklpLON22Lc8pEtnpsZz7VmawabSU0gCjnj8aC0euHQ=="],
 

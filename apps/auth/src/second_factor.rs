@@ -62,6 +62,27 @@ pub fn base32(bytes: &[u8]) -> String {
     out
 }
 
+/// A key as someone would type it, spaces and all.
+pub fn from_base32(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let (mut buffer, mut bits) = (0u32, 0u32);
+    for c in text.chars().filter(|c| !matches!(c, ' ' | '-' | '=')) {
+        let value = match c.to_ascii_uppercase() {
+            c @ 'A'..='Z' => c as u32 - 'A' as u32,
+            c @ '2'..='7' => c as u32 - '2' as u32 + 26,
+            _ => return None,
+        };
+        buffer = (buffer << 5) | value;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
 /// What the QR code holds. Six digits every 30 seconds is the default, so
 /// leaving it unsaid keeps the code easy to scan.
 pub fn otpauth_url(app_name: &str, account: &str, secret: &[u8]) -> String {

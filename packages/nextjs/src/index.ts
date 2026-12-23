@@ -28,7 +28,17 @@ import type { ActiveOrganization } from "@multivrs/auth";
 import type { AuthState } from "@multivrs/auth/next";
 
 export type { ActiveOrganization, User } from "@multivrs/auth";
-export { AuthError, allows, verifyWebhook, type WebhookEvent } from "@multivrs/auth";
+export {
+  AuthError,
+  allows,
+  type HookAnswer,
+  type HookRequest,
+  type LogEntry,
+  verifyHook,
+  verifyLogs,
+  verifyWebhook,
+  type WebhookEvent,
+} from "@multivrs/auth";
 export {
   type AuthState,
   multivrsAuth,
@@ -44,6 +54,7 @@ export function initialSession(state: Pick<AuthState, "userId" | "sessionId" | "
   sessionId: string;
   isGuest: boolean;
   organization: ActiveOrganization | null;
+  actor: string | null;
 } | null {
   if (!state) return null;
   return {
@@ -51,5 +62,6 @@ export function initialSession(state: Pick<AuthState, "userId" | "sessionId" | "
     sessionId: state.sessionId,
     isGuest: state.claims.guest === true,
     organization: state.claims.org ?? null,
+    actor: state.claims.act?.sub ?? null,
   };
 }

@@ -3,6 +3,7 @@ use serde::Serialize;
 use sqlx::{FromRow, PgPool};
 
 use crate::apps::App;
+use crate::steps::Acting;
 use crate::{Client, crypto};
 
 #[derive(Clone, Debug, FromRow, Serialize)]
@@ -20,19 +21,20 @@ pub struct Session {
     pub two_factor: bool,
     /// The organization they're working in.
     pub organization_id: Option<String>,
+    /// Who this really is, when one of the app's own people is acting as the user.
+    pub actor: Option<String>,
 }
 
 impl Session {
     /// Signed in within the last ten minutes. Asked for before a change that
     /// could hand the account to someone else, when there is no password to ask for.
     pub fn is_recent(&self) -> bool {
-        Utc::now() - self.created_at < Duration::minutes(10)
+        self.actor.is_none() && Utc::now() - self.created_at < Duration::minutes(10)
     }
 }
 
-const SESSION_COLUMNS: &str =
-    "id, app_id, user_id, user_agent, ip, created_at, last_active_at, expires_at, two_factor, \
-     organization_id";
+const SESSION_COLUMNS: &str = "id, app_id, user_id, user_agent, ip, created_at, last_active_at, expires_at, two_factor, \
+     organization_id, actor";
 
 /// Start a session; returns it with the cookie token (shown once, stored hashed).
 pub async fn create(
@@ -41,15 +43,20 @@ pub async fn create(
     user_id: &str,
     client: &Client,
     two_factor: bool,
+    acting: Option<Acting<'_>>,
 ) -> sqlx::Result<(Session, String)> {
     let token = crypto::random_token(32);
     let now = Utc::now();
     let settings = &app.settings.session;
-    let max = now + Duration::days(i64::from(settings.max_days.max(1)));
+    let max = now
+        + match acting {
+            Some(acting) => Duration::minutes(i64::from(acting.minutes)),
+            None => Duration::days(i64::from(settings.max_days.max(1))),
+        };
     let idle = (now + Duration::days(i64::from(settings.inactivity_days.max(1)))).min(max);
     let session: Session = sqlx::query_as(&format!(
-        "INSERT INTO sessions (id, app_id, user_id, token_hash, user_agent, ip, expires_at, max_expires_at, two_factor, organization_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT last_organization_id FROM users WHERE id = $3)) RETURNING {SESSION_COLUMNS}"
+        "INSERT INTO sessions (id, app_id, user_id, token_hash, user_agent, ip, expires_at, max_expires_at, two_factor, organization_id, actor) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT last_organization_id FROM users WHERE id = $3), $10) RETURNING {SESSION_COLUMNS}"
     ))
     .bind(crypto::new_id("sess"))
     .bind(&app.id)
@@ -65,8 +72,13 @@ pub async fn create(
     .bind(idle)
     .bind(max)
     .bind(two_factor)
+    .bind(acting.map(|acting| acting.actor))
     .fetch_one(db)
     .await?;
+    // That wasn't them.
+    if acting.is_some() {
+        return Ok((session, token));
+    }
     sqlx::query(
         "WITH seen AS (UPDATE users SET last_active_at = now(), last_sign_in_at = now() WHERE id = $1 RETURNING app_id, id) \
          INSERT INTO user_days (app_id, user_id, day) SELECT app_id, id, (now() AT TIME ZONE 'utc')::date FROM seen \
@@ -126,7 +138,7 @@ pub async fn touch(db: &PgPool, app: &App, session_id: &str) -> sqlx::Result<()>
     .await?;
     sqlx::query(
         "WITH seen AS (UPDATE users SET last_active_at = now() \
-            WHERE id = (SELECT user_id FROM sessions WHERE app_id = $1 AND id = $2) \
+            WHERE id = (SELECT user_id FROM sessions WHERE app_id = $1 AND id = $2 AND actor IS NULL) \
             AND (last_active_at IS NULL OR last_active_at < now() - interval '1 minute') RETURNING app_id, id) \
          INSERT INTO user_days (app_id, user_id, day) SELECT app_id, id, (now() AT TIME ZONE 'utc')::date FROM seen \
          ON CONFLICT DO NOTHING",
@@ -217,9 +229,14 @@ pub async fn create_refresh_token(
 /// What a refresh token turned out to be.
 pub enum RefreshUse {
     /// Good: the session it belongs to, and whether a new token replaces it.
-    Live { session_id: String, rotates: bool },
+    Live {
+        session_id: String,
+        rotates: bool,
+    },
     /// A rotating token that was already spent: a copy is in someone's hands.
-    Reused { session_id: String },
+    Reused {
+        session_id: String,
+    },
     Unknown,
 }
 
@@ -243,7 +260,10 @@ pub async fn use_refresh_token(db: &PgPool, app_id: &str, token: &str) -> sqlx::
         .bind(&session_id)
         .execute(db)
         .await?;
-        return Ok(RefreshUse::Live { session_id, rotates: true });
+        return Ok(RefreshUse::Live {
+            session_id,
+            rotates: true,
+        });
     }
     let row: Option<(String, bool, bool)> = sqlx::query_as(
         "SELECT session_id, rotates, used_at IS NOT NULL FROM refresh_tokens \
@@ -255,7 +275,10 @@ pub async fn use_refresh_token(db: &PgPool, app_id: &str, token: &str) -> sqlx::
     .await?;
     Ok(match row {
         Some((session_id, true, true)) => RefreshUse::Reused { session_id },
-        Some((session_id, false, _)) => RefreshUse::Live { session_id, rotates: false },
+        Some((session_id, false, _)) => RefreshUse::Live {
+            session_id,
+            rotates: false,
+        },
         _ => RefreshUse::Unknown,
     })
 }
@@ -270,7 +293,11 @@ pub async fn by_refresh_token(
         "SELECT {} FROM sessions s JOIN refresh_tokens r ON r.session_id = s.id \
          WHERE r.app_id = $1 AND r.token_hash = $2 AND r.used_at IS NULL \
          AND s.revoked_at IS NULL AND s.expires_at > now()",
-        SESSION_COLUMNS.split(", ").map(|c| format!("s.{c}")).collect::<Vec<_>>().join(", ")
+        SESSION_COLUMNS
+            .split(", ")
+            .map(|c| format!("s.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ")
     ))
     .bind(app_id)
     .bind(crypto::sha256(token.as_bytes()))

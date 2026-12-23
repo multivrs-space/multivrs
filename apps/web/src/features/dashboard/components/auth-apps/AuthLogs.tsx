@@ -7,6 +7,7 @@ import { SegmentedControl } from "@/components/dashboard/SegmentedControl";
 import { Spinner } from "@/components/dashboard/Spinner";
 import { LiveRefresh, LiveScrollText } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import {
   fullTimestamp,
   relativeTime,
@@ -18,6 +19,7 @@ import type {
 } from "@/features/dashboard/types/auth-app.types";
 import { readableError } from "@/lib/api/request.client";
 import { cn } from "@/lib/utils";
+import { AuthLogExport } from "./AuthLogExport";
 import { authRequest, useAuthResource } from "./auth-api";
 import {
   authLogDetail,
@@ -33,7 +35,13 @@ const TONES = {
 };
 
 /** The app's history: sign-ins, failures, and what the team changed. */
-export function AuthLogs({ appId }: { appId: string }) {
+export function AuthLogs({
+  appId,
+  canEdit,
+}: {
+  appId: string;
+  canEdit: boolean;
+}) {
   const [kind, setKind] = useState<AuthLogKind>("all");
   const { data, error, loading, reload } = useAuthResource<AuthLogPage>(
     `/${appId}/logs?kind=${kind}`,
@@ -87,15 +95,31 @@ export function AuthLogs({ appId }: { appId: string }) {
           ]}
           value={kind}
         />
-        <Button
-          aria-label="Refresh"
-          disabled={loading}
-          onClick={reload}
-          size="icon"
-          variant="ghost"
-        >
-          {loading ? <Spinner /> : <LiveRefresh className="size-4" />}
-        </Button>
+        <div className="flex items-center gap-2">
+          {canEdit ? (
+            <a
+              className={buttonVariants({
+                className: "rounded-full",
+                size: "sm",
+                variant: "raised",
+              })}
+              download="auth-logs.csv"
+              href={`/api/auth-apps/${appId}/logs/export`}
+              title="The latest 50,000 lines"
+            >
+              Download CSV
+            </a>
+          ) : null}
+          <Button
+            aria-label="Refresh"
+            disabled={loading}
+            onClick={reload}
+            size="icon"
+            variant="ghost"
+          >
+            {loading ? <Spinner /> : <LiveRefresh className="size-4" />}
+          </Button>
+        </div>
       </div>
       {error ? (
         <p className="text-[13px] text-rose-700 dark:text-rose-300">{error}</p>
@@ -140,6 +164,7 @@ export function AuthLogs({ appId }: { appId: string }) {
           {moreBusy ? "Loading…" : "Load older"}
         </Button>
       ) : null}
+      {canEdit ? <AuthLogExport appId={appId} /> : null}
     </div>
   );
 }

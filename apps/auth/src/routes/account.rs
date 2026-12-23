@@ -42,7 +42,9 @@ pub(super) async fn require_session(
     match current_session(state, app, jar).await {
         // A guest has nothing to change yet but having no account.
         Ok(Some((_, user))) if user.guest => Err(to("/sign-up")),
-        Ok(Some((_, user))) if app.needs_terms(&user) => Err(to("/account/terms")),
+        Ok(Some((session, user))) if session.actor.is_none() && app.needs_terms(&user) => {
+            Err(to("/account/terms"))
+        }
         Ok(Some(found)) => Ok(found),
         Ok(None) => Err(to("/sign-in")),
         Err(error) => Err(server_error(error)),
@@ -59,7 +61,11 @@ pub(super) async fn sender(
     if !csrf_ok(jar, csrf) {
         return Err(csrf_failed());
     }
-    require_session(state, app, jar).await
+    let found = require_session(state, app, jar).await?;
+    if found.0.actor.is_some() {
+        return Err(to_account(Some(crate::account::NOT_THEM), None));
+    }
+    Ok(found)
 }
 
 /// Back through sign-in, for changes that need a fresh one.

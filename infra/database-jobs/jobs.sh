@@ -151,6 +151,12 @@ copy_tables() {
 	file="$WORK_DIR/tables.dump"
 	pg_dump --format=custom --schema-only --no-owner --no-acl --dbname="$source" --file="$file"
 	pg_restore --no-owner --no-acl --exit-on-error --role="$target" --dbname="$target" "$file"
+	# Which document collections there are, and their rules, are part of the
+	# structure too, though they're kept as rows.
+	if [ "$(admin_sql --dbname="$source" -c "SELECT to_regclass('_mv.collections') IS NOT NULL")" = t ]; then
+		pg_dump --format=custom --data-only --table=_mv.collections --dbname="$source" --file="$file"
+		pg_restore --no-owner --exit-on-error --role="$target" --dbname="$target" "$file"
+	fi
 	rm -f "$file"
 	log "copied the tables of $source to $target"
 }

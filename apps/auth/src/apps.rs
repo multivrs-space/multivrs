@@ -450,6 +450,15 @@ impl App {
         self.environment == Environment::Development
     }
 
+    /// An address made up for trying things out: nothing is ever sent there,
+    /// and its codes are known beforehand. Never in production.
+    pub fn is_test_address(&self, email: &str) -> bool {
+        self.is_development()
+            && email
+                .split_once('@')
+                .is_some_and(|(name, _)| name.to_ascii_lowercase().ends_with("+multivrs_test"))
+    }
+
     pub fn display_name(&self) -> &str {
         self.settings
             .branding

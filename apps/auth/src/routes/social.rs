@@ -508,6 +508,7 @@ async fn arrive_in_app(
                 method: provider.id().into(),
                 return_to: home.challenge.clone(),
                 second: None,
+                ..Default::default()
             };
             steps::hold(state, app, Stage::Arrived, &held, 5).await
         }
@@ -517,7 +518,7 @@ async fn arrive_in_app(
         }
         Entered::Waiting => return home.back("outcome", "waiting"),
         Entered::Refused(reason) => {
-            return home.back("error_description", &words::current().say(reason));
+            return home.back("error_description", &words::current().say(&reason));
         }
     };
     match token {
@@ -544,7 +545,7 @@ async fn arrive(
             finish_sign_in(state, app, jar, client, &user, provider.id(), return_to).await
         }
         Entered::Waiting => super::waitlist::joined(return_to),
-        Entered::Refused(reason) => failed(return_to, reason),
+        Entered::Refused(reason) => failed(return_to, &reason),
         Entered::NeedsEmail(profile) => {
             let kept = keep(state, app, "hosted", provider, &profile, return_to, None);
             let token = match kept.await {

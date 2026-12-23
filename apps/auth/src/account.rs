@@ -50,6 +50,9 @@ fn because<T>(message: &str) -> Done<T> {
 const TOO_MANY: &str = "Too many attempts. Wait a few minutes and try again.";
 const WRONG_PASSWORD: &str = "Your current password is incorrect.";
 
+/// To someone acting as a user, about anything of the user's to change.
+pub const NOT_THEM: &str = "You're signed in as someone else, so you can look but not change this.";
+
 /// Someone signed in, changing their own account.
 #[derive(Clone, Copy)]
 pub struct Person<'a> {
@@ -198,6 +201,7 @@ impl Person<'_> {
                 target: &self.change_target(address),
                 link_for: None,
                 data: json!({}),
+                fixed: app.is_test_address(address).then_some(verify::TEST_CODE),
             },
         )
         .await?;

@@ -79,7 +79,7 @@ function Menu({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useMenu(button, menu);
-  const { active, organizations, invitations } = mine;
+  const { active, organizations, invitations, suggestions } = mine;
   const label = active?.name ?? (hidePersonal ? t("Choose an organization") : t("Personal"));
 
   async function run(task: () => Promise<void>, closes = true) {
@@ -190,6 +190,28 @@ function Menu({
                   type="button"
                 >
                   {t("Decline")}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {suggestions.length > 0 && (
+          <div className="mv-user-others">
+            {suggestions.map((one) => (
+              <div className="mv-org-invited" key={one.organizationId}>
+                <Avatar label={one.organizationName} url={one.organizationImageUrl} />
+                <span className="mv-user-text">
+                  <span className="mv-user-name">{one.organizationName}</span>
+                  <span className="mv-user-detail">{t("Open to your email address")}</span>
+                </span>
+                <button
+                  aria-label={t("Join {name}", { name: one.organizationName })}
+                  className="mv-org-answer"
+                  disabled={busy}
+                  onClick={() => void run(() => mine.join(one.organizationId))}
+                  type="button"
+                >
+                  {t("Join")}
                 </button>
               </div>
             ))}

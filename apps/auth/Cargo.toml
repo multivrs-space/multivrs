@@ -17,6 +17,8 @@ argon2 = { version = "0.5", features = ["std"] }
 axum = { version = "0.8", features = ["macros"] }
 axum-extra = { version = "0.10", features = ["cookie"] }
 base64 = "0.22"
+# Only to check passwords people bring from elsewhere.
+bcrypt = "0.17"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 hmac = "0.12"
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
@@ -25,6 +27,7 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 ring = "0.17"
+scrypt = { version = "0.11", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 sha1 = "0.10"
@@ -37,6 +40,7 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal
 tower-http = { version = "0.6", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
 # Half-done passkey checks are kept in our own database, never in the browser.

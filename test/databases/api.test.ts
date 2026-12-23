@@ -3,50 +3,24 @@
  * and the real API service answers over HTTP, with real signed-in people.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { runDatabaseQuery } from "../../apps/web/src/lib/databases/postgres-server";
 import { createData } from "../../packages/data/src/index";
+import { base64url, type Harness, startApi } from "./api-harness";
 import { enabled, servers } from "./env";
 
-type Services = typeof import("../../apps/web/src/lib/services/project-database.service");
-type Api = typeof import("../../apps/web/src/lib/services/project-database-api.service");
-
-const run = crypto.randomUUID().slice(0, 8);
 const server = servers[1] as (typeof servers)[number];
-let prisma: typeof import("../../apps/web/src/lib/prisma").prisma;
-let services: Services;
-let api: Api;
-let owner: { id: string; username: string };
-let database: string;
+let started: Harness;
 let secretKey: string;
 let publicKey: string;
-let issuer: ReturnType<typeof Bun.serve>;
-let control: ReturnType<typeof Bun.serve>;
-let service: ReturnType<typeof Bun.spawn>;
 let base: string;
-let signer: CryptoKeyPair;
+let database: string;
+let owner: Harness["owner"];
+let prisma: Harness["prisma"];
+let api: Harness["api"];
+let sql: Harness["sql"];
+let token: Harness["token"];
 
 const nobody = { who: "nobody" } as const;
 const CLOSED = { select: nobody, insert: nobody, update: nobody, delete: nobody };
-
-const base64url = (value: unknown) =>
-  Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
-
-async function token(sub: string, claims: Record<string, unknown> = {}, key = signer.privateKey) {
-  const body = `${base64url({ alg: "ES256", kid: "one" })}.${base64url({
-    iss: issuer.url.origin,
-    aud: "my-app",
-    exp: Math.floor(Date.now() / 1000) + 60,
-    sub,
-    ...claims,
-  })}`;
-  const signature = await crypto.subtle.sign(
-    { hash: "SHA-256", name: "ECDSA" },
-    key,
-    Buffer.from(body),
-  );
-  return `${body}.${Buffer.from(signature).toString("base64url")}`;
-}
 
 async function call(
   method: string,
@@ -70,85 +44,13 @@ async function call(
   return { status: response.status, ...json };
 }
 
-const sql = async (text: string) =>
-  runDatabaseQuery(
-    services.loginOf(await prisma.projectDatabase.findUniqueOrThrow({ where: { id: database } })),
-    text,
-  );
-
 beforeAll(async () => {
   if (!enabled) return;
-  process.env.ENVIRONMENT_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
-  process.env.MULTIVRS_DATA_API_URL = "http://data.test";
-  ({ prisma } = await import("../../apps/web/src/lib/prisma"));
-  services = await import("../../apps/web/src/lib/services/project-database.service");
-  api = await import("../../apps/web/src/lib/services/project-database-api.service");
-  signer = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
-    "sign",
-    "verify",
-  ])) as CryptoKeyPair;
-  const jwk = await crypto.subtle.exportKey("jwk", signer.publicKey);
-  issuer = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: ({ url }) =>
-      Response.json(
-        url.endsWith("openid-configuration")
-          ? { issuer: issuer.url.origin, jwks_uri: `${issuer.url.origin}/keys` }
-          : { keys: [{ ...jwk, alg: "ES256", kid: "one", use: "sig" }] },
-      ),
-  });
-  control = Bun.serve({
-    port: 0,
-    hostname: "localhost",
-    async fetch(request) {
-      if (request.headers.get("authorization") !== "Bearer control") {
-        return new Response(null, { status: 401 });
-      }
-      const { key } = (await request.json()) as { key: string };
-      const found = await api.databaseByApiKey(key);
-      return found ? Response.json(found) : new Response(null, { status: 404 });
-    },
-  });
-  const username = `api-${run}`;
-  const user = await prisma.user.create({
-    data: { email: `${username}@example.test`, name: username, username },
-  });
-  owner = { id: user.id, username };
-  ({ id: database } = await services.createProjectDatabase(user.id, {
-    account: username,
-    development: false,
-    name: "app",
-  }));
-  const probe = Bun.serve({ fetch: () => new Response(), port: 0 });
-  const { port } = probe;
-  probe.stop(true);
-  base = `http://127.0.0.1:${port}`;
-  service = Bun.spawn([process.env.DATABASES_TEST_API_BINARY ?? ""], {
-    env: {
-      CONTROL_PLANE_TOKEN: "control",
-      CONTROL_PLANE_URL: `http://localhost:${control.port}`,
-      DATA_API_ALLOW_LOCAL_ISSUERS: "1",
-      DATA_API_LISTEN: `127.0.0.1:${port}`,
-      RUST_LOG: "warn",
-    },
-    stderr: "inherit",
-    stdout: "inherit",
-  });
-  for (let tries = 0; tries < 50; tries += 1) {
-    if (await fetch(`${base}/healthz`).catch(() => null)) break;
-    await Bun.sleep(100);
-  }
+  started = await startApi("api");
+  ({ api, base, database, owner, prisma, sql, token } = started);
 });
 
-afterAll(async () => {
-  if (!enabled) return;
-  service?.kill();
-  issuer?.stop(true);
-  control?.stop(true);
-  if (database) await services.deleteProjectDatabase(owner.id, database).catch(() => undefined);
-  await prisma.user.delete({ where: { id: owner.id } });
-});
+afterAll(() => started?.stop());
 
 describe.if(enabled)(`automatic API on Postgres ${server.version}`, () => {
   test("starts with every table closed", async () => {
@@ -189,7 +91,7 @@ describe.if(enabled)(`automatic API on Postgres ${server.version}`, () => {
     expect((await call("GET", "notes", { as: ada })).status).toBe(401);
     await prisma.projectDatabase.update({
       where: { id: database },
-      data: { apiAudience: "my-app", apiIssuer: issuer.url.origin },
+      data: { apiAudience: "my-app", apiIssuer: started.issuer },
     });
     // The service keeps what a key opens for half a minute.
     await Bun.sleep(30_500);

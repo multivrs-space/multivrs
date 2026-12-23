@@ -36,7 +36,7 @@ export function DashboardAuthFallback({ className }: { className?: string }) {
               ) : null}
               <ul className="flex flex-col gap-0.5">
                 {DASHBOARD_NAV_ITEMS.filter(
-                  (item) => item.group === group.id,
+                  (item) => item.group === group.id && !item.parent,
                 ).map((item) => (
                   <li
                     className="flex h-9 items-center gap-3 rounded-control px-2.5 text-[13px] text-muted-foreground"

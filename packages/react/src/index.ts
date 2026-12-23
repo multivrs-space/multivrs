@@ -20,6 +20,7 @@
 //   <OrganizationProfile /> // that team: its people, roles and invitations
 //   <UserButton /> // their picture, with a menu: manage account, sign out
 
+export { ActingBanner, type ActingBannerProps } from "./acting-banner";
 export {
   Protect,
   SignedIn,
@@ -42,7 +43,12 @@ export {
   OrganizationSwitcher,
   type OrganizationSwitcherProps,
 } from "./organization-switcher";
-export { type MyOrganization, type UseOrganizations, useOrganizations } from "./organizations";
+export {
+  type MyOrganization,
+  type OrganizationSuggestion,
+  type UseOrganizations,
+  useOrganizations,
+} from "./organizations";
 export { MultivrsProvider, type MultivrsProviderProps, useMultivrs } from "./provider";
 export type {
   ActiveOrganization,

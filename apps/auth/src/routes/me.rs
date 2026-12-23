@@ -3,8 +3,8 @@
 //! changes how they sign in asks for more than that.
 
 use axum::extract::{FromRequestParts, Path};
-use axum::http::header;
 use axum::http::request::Parts;
+use axum::http::{Method, header};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::hosted::tidy_name;
 use super::oidc::bearer;
 use super::social;
-use crate::account::{Person, Refused};
+use crate::account::{NOT_THEM, Person, Refused};
 use crate::apps::{self, App, TwoFactor};
 use crate::error::{ApiError, ApiResult};
 use crate::passkeys::{NewCredential, Site};
@@ -67,6 +67,13 @@ impl FromRequestParts<State> for Me {
             .map_err(|_| ApiError::NotFound)?;
         let Ok(client) = Client::from_request_parts(parts, state).await;
         let (session, user) = bearer(state, &app, &parts.headers).await?;
+        // Someone acting as them looks around, and changes nothing of theirs.
+        if session.actor.is_some()
+            && parts.method != Method::GET
+            && parts.uri.path() != "/v1/me/organizations/switch"
+        {
+            return Err(ApiError::BadRequest("acting", NOT_THEM.into()));
+        }
         if user.guest {
             return Err(ApiError::BadRequest(
                 "guest",
@@ -148,6 +155,7 @@ async fn me(me: Me) -> Answer {
                 "ip": session.ip,
                 "last_active_at": session.last_active_at,
                 "current": session.id == me.session.id,
+                "support": session.actor.is_some(),
             })
         })
         .collect();
@@ -310,6 +318,7 @@ async fn connect(me: Me, Json(body): Json<ConnectBody>) -> Answer {
         method: provider.id().into(),
         return_to: body.return_to,
         second: body.in_app.then(|| social::IN_APP.into()),
+        ..Default::default()
     };
     let token = steps::hold(&me.state, &me.app, Stage::Connect, &held, 10).await?;
     let origin = me.app.origin(&me.state.config);

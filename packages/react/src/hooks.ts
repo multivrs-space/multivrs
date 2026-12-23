@@ -24,6 +24,10 @@ export interface UseAuth {
   orgSlug: string | null;
   /** Their role there: `admin`, `member` or one of your own. */
   orgRole: string | null;
+  /** The short names of the teams they're in there. */
+  orgTeams: string[];
+  /** Which of your people it really is, while they're signed in as this user. Or null. */
+  actor: string | null;
   /**
    * Whether they may do something in it: `has({ permission: "invoices:write" })`.
    * For what to show; your server still has to check with `allows()`.
@@ -46,6 +50,8 @@ export interface UseAuth {
   /** Open their account page on Auth: profile, password, passkeys, sessions. */
   openAccount(): Promise<void>;
 }
+
+const NO_TEAMS: string[] = [];
 
 /** Whether someone is signed in, and the actions to change that. */
 export function useAuth(): UseAuth {
@@ -72,6 +78,8 @@ export function useAuth(): UseAuth {
     orgId: state.organization?.id ?? null,
     orgSlug: state.organization?.slug ?? null,
     orgRole: state.organization?.role ?? null,
+    orgTeams: state.organization?.teams ?? NO_TEAMS,
+    actor: state.actor,
     has: (needs) => allows({ org: state.organization }, needs),
     error: state.error,
     ...actions,

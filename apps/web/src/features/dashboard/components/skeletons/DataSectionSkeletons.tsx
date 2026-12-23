@@ -97,3 +97,27 @@ export function WorkflowsSectionSkeleton() {
     </PageBody>
   );
 }
+
+/** Multivrs Database: a list of projects, or one project's three parts. */
+export function DatabaseAreaSkeleton({ inProject }: { inProject: boolean }) {
+  return (
+    <PageBody>
+      <main aria-busy className="space-y-5">
+        <SkeletonHeader action={inProject ? "w-24" : undefined} />
+        {inProject ? (
+          <div className="grid gap-3 lg:grid-cols-2 lg:[&>*:first-child]:col-span-2">
+            {SKELETON_ROWS.slice(0, 3).map((row) => (
+              <SkeletonCard className="lg:min-h-44" key={row}>
+                <SkeletonRows rows={2} />
+              </SkeletonCard>
+            ))}
+          </div>
+        ) : (
+          <SkeletonCard icon={false}>
+            <SkeletonRows rows={5} />
+          </SkeletonCard>
+        )}
+      </main>
+    </PageBody>
+  );
+}

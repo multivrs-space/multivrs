@@ -7,22 +7,32 @@ import { StatStrip } from "@/components/dashboard/StatStrip";
 import { LiveZap } from "@/components/icons/animated";
 import {
   CodeGuide,
-  type GuideStep,
+  type FrameworkGuide,
 } from "@/features/dashboard/components/CodeGuide";
 import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
 import { PageBody } from "@/features/dashboard/components/PageBody";
 import { ProjectPicker } from "@/features/dashboard/components/ProjectPicker";
 import { ProjectKeys } from "@/features/dashboard/components/project-keys/ProjectKeys";
+import { databaseAreaEyebrow } from "@/features/dashboard/constants/database-area";
 import { useApiResource } from "@/features/dashboard/lib/api-resource";
 import type { RealtimeUsage } from "@/features/dashboard/types/realtime.types";
 import type { DomainProjectOption } from "@/lib/services/domain.service";
 import { RealtimeConsole } from "./RealtimeConsole";
 
-const STEPS: GuideStep[] = [
-  {
-    label: "1. Your server",
-    file: "app/api/realtime/route.ts",
-    code: `import { createRealtime } from "@multivrs/realtime";
+/** The same steps, imported from the framework's own package. */
+const guide = (
+  name: string,
+  sdk: string,
+  from: string,
+  root: string,
+): FrameworkGuide => ({
+  name,
+  install: `bun add ${sdk}`,
+  steps: [
+    {
+      label: "1. Your server",
+      file: `${root}app/api/realtime/route.ts`,
+      code: `import { createRealtime } from "${from}";
 
 const realtime = createRealtime(); // reads MULTIVRS_PROJECT_KEY
 
@@ -36,12 +46,12 @@ export async function POST() {
   });
   return Response.json(pass);
 }`,
-  },
-  {
-    label: "2. Your page",
-    file: "components/Lobby.tsx",
-    code: `"use client";
-import { connect } from "@multivrs/realtime/client";
+    },
+    {
+      label: "2. Your page",
+      file: `${root}components/Lobby.tsx`,
+      code: `"use client";
+import { connect } from "${from}/client";
 
 const live = connect({ pass: "/api/realtime" });
 const lobby = live.channel("room:lobby");
@@ -51,15 +61,27 @@ lobby.onMembers((members) => showWhoIsHere(members));
 
 await lobby.setPresence({ typing: true });
 await lobby.send("chat", "Hello!");`,
-  },
-  {
-    label: "3. From your server",
-    file: "any file on your server",
-    code: `// After an order is paid, tell that person's open pages.
+    },
+    {
+      label: "3. From your server",
+      file: "any file on your server",
+      code: `// After an order is paid, tell that person's open pages.
 await realtime.send(\`user:\${order.userId}\`, "order.paid", {
   id: order.id,
 });`,
-  },
+    },
+  ],
+});
+
+const GUIDES = [
+  guide(
+    "swift-rust",
+    "@multivrs/swift-rust",
+    "@multivrs/swift-rust/realtime",
+    "src/",
+  ),
+  guide("Next.js", "@multivrs/nextjs", "@multivrs/nextjs/realtime", ""),
+  guide("Other JavaScript", "@multivrs/realtime", "@multivrs/realtime", "src/"),
 ];
 
 const compact = new Intl.NumberFormat("en", { notation: "compact" });
@@ -69,13 +91,11 @@ export function RealtimePage({
   configured,
   projects,
   scope,
-  teamSlug,
 }: {
   /** False where realtime isn't set up, e.g. a fresh environment. */
   configured: boolean;
   projects: DomainProjectOption[];
   scope: string;
-  teamSlug: string;
 }) {
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   return (
@@ -91,7 +111,7 @@ export function RealtimePage({
           ) : null
         }
         description="Messages that reach open pages the moment they're sent, and who else is here: chat, live cursors, notifications."
-        eyebrow={scope === "~" ? `${teamSlug} · All projects` : scope}
+        eyebrow={databaseAreaEyebrow(scope)}
         title="Realtime"
       />
       {!configured || !projectId ? (
@@ -148,7 +168,7 @@ function ProjectRealtime({ projectId }: { projectId: string }) {
       <RealtimeConsole projectId={projectId} />
       <CodeGuide
         description="Your server says who may join what; pages connect by themselves."
-        steps={STEPS}
+        guides={GUIDES}
         title="Use it in your app"
       >
         Put a project key in your server's variables as{" "}

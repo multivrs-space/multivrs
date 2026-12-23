@@ -3,6 +3,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::hooks;
+
 /// Errors from the JSON APIs. Hosted pages render their own messages.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -53,6 +55,10 @@ impl IntoResponse for ApiError {
                     Json(json!({ "error": code, "error_description": description })),
                 )
                     .into_response();
+            }
+            // Not a fault: the app's own server said no.
+            Self::Internal(error) if hooks::stopped(error).is_some() => {
+                (StatusCode::BAD_REQUEST, "refused", error.to_string())
             }
             Self::Internal(error) => {
                 tracing::error!(error = ?error, "internal error");

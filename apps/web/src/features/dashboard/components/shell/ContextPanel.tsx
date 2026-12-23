@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { SidebarAccountNav } from "@/features/dashboard/components/SidebarAccountNav";
 import { SidebarAuthNav } from "@/features/dashboard/components/SidebarAuthNav";
+import { SidebarDatabaseAreaNav } from "@/features/dashboard/components/SidebarDatabaseAreaNav";
 import { SidebarDatabaseNav } from "@/features/dashboard/components/SidebarDatabaseNav";
 import { SidebarMailNav } from "@/features/dashboard/components/SidebarMailNav";
 import { SidebarObservabilityNav } from "@/features/dashboard/components/SidebarObservabilityNav";
@@ -13,6 +14,7 @@ import { useContextNav } from "@/features/dashboard/lib/useContextNav";
 const LABELS: Record<DashboardContextNav, string> = {
   mail: "Mail",
   observability: "Monitoring",
+  "database-area": "Multivrs Database",
   database: "Database",
   auth: "Auth",
   "team-settings": "Team settings",
@@ -22,6 +24,7 @@ const LABELS: Record<DashboardContextNav, string> = {
 function ContextNav({ nav }: { nav: DashboardContextNav }) {
   if (nav === "mail") return <SidebarMailNav />;
   if (nav === "observability") return <SidebarObservabilityNav />;
+  if (nav === "database-area") return <SidebarDatabaseAreaNav />;
   if (nav === "database") return <SidebarDatabaseNav />;
   if (nav === "auth") return <SidebarAuthNav />;
   if (nav === "team-settings") return <SidebarTeamSettingsNav />;

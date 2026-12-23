@@ -29,12 +29,25 @@ interface AdminRequest {
   method?: "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
   body?: unknown;
   query?: Record<string, string | number | undefined>;
+  /** How long to wait, for the few that take longer than most. */
+  seconds?: number;
 }
 
 export async function authAdmin<T>(
   path: string,
-  { actor, method = "GET", body, query }: AdminRequest,
+  request: AdminRequest,
 ): Promise<T> {
+  const response = await authAdminResponse(path, request);
+  return response.status === 204
+    ? (undefined as T)
+    : ((await response.json().catch(() => null)) as T);
+}
+
+/** The same, for an answer that isn't JSON. */
+export async function authAdminResponse(
+  path: string,
+  { actor, method = "GET", body, query, seconds = 10 }: AdminRequest,
+): Promise<Response> {
   const service = connection();
   if (!service) throw new ConfigurationError("Auth isn't available here yet");
   const url = new URL(`${service.url}/admin${path}`);
@@ -54,14 +67,13 @@ export async function authAdmin<T>(
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       method,
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(seconds * 1000),
     });
   } catch {
     throw new ConfigurationError("Auth didn't answer. Try again in a moment.");
   }
-  if (response.status === 204) return undefined as T;
+  if (response.ok) return response;
   const result: unknown = await response.json().catch(() => null);
-  if (response.ok) return result as T;
 
   const error = (
     result as { error?: { code?: string; message?: string } } | null

@@ -7,20 +7,37 @@ const LABELS: Record<string, string> = {
   "domain.changed": "Sign-in domain changed",
   "email.changed": "Email changed",
   "email.verified": "Email verified",
+  "hook.failed": "Your server didn't answer a check",
+  "hook.refused": "Your server said no",
+  "hook.removed": "Check with your server removed",
+  "hook.saved": "Check with your server saved",
+  "hook.secret_replaced": "Secret of a check replaced",
+  "hook.secret_shown": "Secret of a check viewed",
   "identity.linked": "Sign-in method connected",
   "identity.unlinked": "Sign-in method disconnected",
   "invitation.removed": "Taken off the list",
   "invitation.sent": "Invitation sent",
   "key.created": "Secret key created",
   "key.revoked": "Secret key revoked",
+  "log_stream.removed": "Log export stopped",
+  "log_stream.saved": "Log export saved",
+  "log_stream.secret_shown": "Log export secret viewed",
+  "logs.downloaded": "Log downloaded",
   "organization.created": "Organization made",
   "organization.deleted": "Organization deleted",
+  "organization.domain_added": "Email domain added to an organization",
+  "organization.domain_removed": "Email domain taken from an organization",
+  "organization.domain_verified": "Email domain verified",
   "organization.invited": "Invited to an organization",
   "organization.joined": "Joined an organization",
   "organization.left": "Left an organization",
   "organization.member_added": "Added to an organization",
   "organization.member_removed": "Taken out of an organization",
   "organization.role_changed": "Role changed in an organization",
+  "organization.team_created": "Team made",
+  "organization.team_deleted": "Team deleted",
+  "organization.team_joined": "Added to a team",
+  "organization.team_left": "Taken out of a team",
   "organization.uninvited": "Organization invitation taken back",
   "organization.updated": "Organization changed",
   "passkey.added": "Passkey added",
@@ -44,11 +61,13 @@ const LABELS: Record<string, string> = {
   "two_factor.off": "Two-factor turned off",
   "two_factor.on": "Two-factor turned on",
   "two_factor.reset": "Two-factor reset",
+  "user.acted_as": "Signed in as by your team",
   "user.banned": "User banned",
   "user.created": "Signed up",
   "user.deleted": "User deleted",
   "user.guest_became": "A guest made an account",
   "user.unbanned": "User unbanned",
+  "users.imported": "Users imported",
   "username.changed": "Username changed",
   "waitlist.joined": "Joined the waitlist",
   "webhook.added": "Webhook added",
@@ -83,8 +102,9 @@ export function authLogLabel(action: string): string {
 }
 
 export function authLogTone(action: string): "bad" | "warn" | "plain" {
-  if (action === "sign_in.failed") return "bad";
+  if (action === "sign_in.failed" || action === "hook.failed") return "bad";
   return action === "user.banned" ||
+    action === "user.acted_as" ||
     action === "user.deleted" ||
     action === "key.revoked" ||
     action === "two_factor.off" ||
@@ -101,6 +121,7 @@ export function authMethodLabel(method: string): string {
   if (method === "passkey") return "Passkey";
   if (method === "guest") return "Guest";
   if (method === "sign_in_token") return "Sign-in link";
+  if (method === "acting") return "Signed in as them";
   if (method === "two_factor") return "Second step";
   return authProviderName(method);
 }
@@ -115,7 +136,17 @@ export function authLogDetail({ data }: AuthLogEntry): string | null {
   if (typeof data.from === "string" && typeof data.to === "string") {
     parts.push(`was ${data.from}`);
   }
+  if (typeof data.actor === "string") parts.push(data.actor);
   if (typeof data.name === "string") parts.push(data.name);
+  if (typeof data.team === "string") parts.push(data.team);
+  if (data.kind === "sign_up") parts.push("signing up");
+  if (data.kind === "sign_in") parts.push("signing in");
+  if (typeof data.error === "string") parts.push(data.error);
+  if (typeof data.created === "number") {
+    parts.push(`${data.created} brought over`);
+    if (typeof data.skipped === "number" && data.skipped)
+      parts.push(`${data.skipped} left out`);
+  }
   if (typeof data.domain === "string") parts.push(data.domain);
   if (typeof data.url === "string") parts.push(data.url);
   if (typeof data.hint === "string") parts.push(`ending ${data.hint}`);

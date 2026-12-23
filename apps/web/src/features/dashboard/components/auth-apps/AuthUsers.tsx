@@ -23,6 +23,7 @@ import { AuthPager } from "./AuthPager";
 import { AuthUserAvatar } from "./AuthUserAvatar";
 import { AuthUserSheet } from "./AuthUserSheet";
 import { useAuthResource } from "./auth-api";
+import { ImportUsersDialog } from "./ImportUsersDialog";
 import { InvitePeopleDialog } from "./InvitePeopleDialog";
 
 const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
@@ -37,6 +38,7 @@ export function AuthUsers({ app }: { app: AuthAppDetail }) {
   const [sort, setSort] = useState<Sort>({ by: "joined", order: "desc" });
   const [openId, setOpenId] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   // Search once typing pauses.
   useEffect(() => {
@@ -77,9 +79,18 @@ export function AuthUsers({ app }: { app: AuthAppDetail }) {
           />
         </div>
         {canEdit ? (
-          <Button onClick={() => setInviting(true)} size="sm" variant="hero">
-            Invite people
-          </Button>
+          <>
+            <Button
+              onClick={() => setImporting(true)}
+              size="sm"
+              variant="raised"
+            >
+              Import
+            </Button>
+            <Button onClick={() => setInviting(true)} size="sm" variant="hero">
+              Invite people
+            </Button>
+          </>
         ) : null}
       </div>
       {error ? (
@@ -170,6 +181,13 @@ export function AuthUsers({ app }: { app: AuthAppDetail }) {
         onSent={() => {}}
         open={inviting}
       />
+      {importing ? (
+        <ImportUsersDialog
+          appId={appId}
+          onClose={() => setImporting(false)}
+          onImported={reload}
+        />
+      ) : null}
       {openId ? (
         <AuthUserSheet
           appId={appId}

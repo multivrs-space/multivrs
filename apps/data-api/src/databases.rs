@@ -46,6 +46,14 @@ pub struct Login {
     /// Whose sign-ins it trusts.
     pub issuer: Option<String>,
     pub audience: Option<String>,
+    /// What follows its changes, where live updates have been turned on.
+    pub live: Option<LiveLogin>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct LiveLogin {
+    pub user: String,
+    pub password: String,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +98,10 @@ pub struct Databases {
 }
 
 impl Databases {
+    pub fn database_ca(&self) -> Option<&str> {
+        self.database_ca.as_deref()
+    }
+
     pub fn new(config: &Config) -> anyhow::Result<Self> {
         Ok(Self {
             http: reqwest::Client::builder()

@@ -12,6 +12,7 @@ import { AuthBranding } from "./AuthBranding";
 import { AuthConnect } from "./AuthConnect";
 import { AuthEmails } from "./AuthEmails";
 import { AuthEnvironmentSwitch } from "./AuthEnvironmentSwitch";
+import { AuthHooks } from "./AuthHooks";
 import { AuthInvitations } from "./AuthInvitations";
 import { AuthLanguages } from "./AuthLanguages";
 import { AuthLogs } from "./AuthLogs";
@@ -35,7 +36,8 @@ const DESCRIPTIONS: Record<AuthView, string> = {
   languages: "Sign-in in your visitors' own language, and in your own words.",
   connect: "What your code needs to use this app.",
   sessions: "How long people stay signed in, and what their tokens say.",
-  webhooks: "Tell your server when someone joins, changes or leaves.",
+  webhooks:
+    "Tell your server when someone joins, changes or leaves, or ask it first.",
   logs: "Every sign-in, failure and change, newest first.",
   settings: "Its name, its project, and deleting it.",
 };
@@ -68,7 +70,13 @@ export function AuthAppDetailPage({
           You're in Development. Accounts made here are real but kept apart, for
           you to test with: up to {AUTH_DEVELOPMENT_USERS} people, and none of
           them exist in Production. When you deploy your app, give it the
-          Production keys.
+          Production keys. For automated tests, sign in as{" "}
+          <code className="font-geist-mono text-[11.5px]">
+            you+multivrs_test@example.com
+          </code>{" "}
+          with the code{" "}
+          <code className="font-geist-mono text-[11.5px]">424242</code>; no
+          email is sent.
         </p>
       ) : null}
       {view === "users" ? (
@@ -92,9 +100,12 @@ export function AuthAppDetailPage({
       ) : view === "sessions" ? (
         <AuthSessions app={app} />
       ) : view === "webhooks" ? (
-        <AuthWebhooks app={app} />
+        <>
+          <AuthWebhooks app={app} />
+          {app.canEdit ? <AuthHooks appId={app.id} /> : null}
+        </>
       ) : view === "logs" ? (
-        <AuthLogs appId={app.id} />
+        <AuthLogs appId={app.id} canEdit={app.canEdit} />
       ) : view === "settings" ? (
         <AuthAppSettingsView
           app={app}

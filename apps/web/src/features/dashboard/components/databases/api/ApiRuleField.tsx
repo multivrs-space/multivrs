@@ -5,6 +5,7 @@ import {
   DASH_MENU,
   DASH_MENU_ITEM,
 } from "@/components/dashboard/menu";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -20,7 +21,10 @@ import type {
 } from "@/features/dashboard/types/database-api.types";
 import { ACTION_LABELS, likelyOwner, WHO_LABELS } from "./api-rules";
 
-/** One thing people can do with a table's rows, and who may. */
+/** What a collection offers: its rules can't be SQL. */
+const { custom: _, ...DOCUMENT_LABELS } = WHO_LABELS;
+
+/** One thing people can do with rows or documents, and who may. */
 export function ApiRuleField({
   action,
   onChange,
@@ -30,11 +34,14 @@ export function ApiRuleField({
   action: ApiAction;
   onChange: (rule: ApiRule) => void;
   rule: ApiRule;
-  table: ApiTable;
+  /** Left out for a collection, whose fields can be anything. */
+  table?: ApiTable;
 }) {
   function choose(who: ApiRule["who"]) {
     if (who === "owner") {
-      const column = likelyOwner(table) ?? table.columns[0]?.name ?? "";
+      const column = table
+        ? (likelyOwner(table) ?? table.columns[0]?.name ?? "")
+        : "user_id";
       onChange({ who, column });
     } else if (who === "custom") onChange({ who, sql: "" });
     else onChange({ who });
@@ -46,10 +53,21 @@ export function ApiRuleField({
       <Choice
         label={`Who may ${ACTION_LABELS[action].toLowerCase()}`}
         onChange={(who) => choose(who as ApiRule["who"])}
-        options={WHO_LABELS}
+        options={table ? WHO_LABELS : DOCUMENT_LABELS}
         value={rule.who}
       />
-      {rule.who === "owner" ? (
+      {rule.who === "owner" && !table ? (
+        <Input
+          aria-label="Field with the owner's id"
+          className={`${DASH_FIELD} font-geist-mono`}
+          onChange={(event) =>
+            onChange({ who: "owner", column: event.target.value })
+          }
+          placeholder="user_id"
+          spellCheck={false}
+          value={rule.column}
+        />
+      ) : rule.who === "owner" && table ? (
         <Choice
           label="Column with the owner's id"
           mono

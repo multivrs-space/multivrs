@@ -15,6 +15,7 @@ import { API_ACTIONS } from "@/features/dashboard/types/database-api.types";
 import {
   apiRoleOf,
   createApiRole,
+  createLiveLogin,
   type DatabaseLogin,
   withDatabase,
 } from "@/lib/databases/postgres-server";
@@ -26,6 +27,17 @@ import { storedRuleSchema } from "@/lib/schemas/database-api.schemas";
  * on each saying what was chosen. They name no login, so they also survive
  * being backed up and put back somewhere else.
  */
+
+/** The tables whose changes the API service hears of. */
+const LIVE_PUBLICATION = "multivrs_live";
+
+/** SQL that makes the publication if it isn't there. */
+export const MAKE_LIVE_PUBLICATION = `
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_publication WHERE pubname = '${LIVE_PUBLICATION}') THEN
+    CREATE PUBLICATION ${LIVE_PUBLICATION};
+  END IF;
+END $$;`;
 
 const policyName = (action: ApiAction) => `multivrs_api_${action}`;
 
@@ -47,6 +59,7 @@ COMMENT ON FUNCTION multivrs.user_id() IS
  */
 export async function prepareDataApi(login: DatabaseLogin) {
   await createApiRole(login);
+  await createLiveLogin(login);
   const role = escapeIdentifier(apiRoleOf(login));
   await withDatabase(login, (client) =>
     inTransaction(
@@ -63,7 +76,7 @@ export async function prepareDataApi(login: DatabaseLogin) {
   );
 }
 
-async function inTransaction(client: Client, sql: string) {
+export async function inTransaction(client: Client, sql: string) {
   try {
     await client.query("BEGIN");
     // Set by the database itself while it's over a limit; rules aren't data.
@@ -81,6 +94,7 @@ async function inTransaction(client: Client, sql: string) {
 interface TableRow {
   name: string;
   open: boolean;
+  live: boolean;
   columns: { name: string; type: string }[];
   policies: { name: string; note: string | null }[];
 }
@@ -90,6 +104,9 @@ export async function listApiTables(login: DatabaseLogin): Promise<ApiTable[]> {
   const { rows } = await withDatabase(login, (client) =>
     client.query<TableRow>(
       `SELECT c.relname AS name, c.relrowsecurity AS open,
+              EXISTS (SELECT FROM pg_publication_tables p
+                       WHERE p.pubname = '${LIVE_PUBLICATION}' AND p.schemaname = 'public'
+                         AND p.tablename = c.relname) AS live,
               (SELECT coalesce(json_agg(json_build_object(
                         'name', a.attname,
                         'type', format_type(a.atttypid, a.atttypmod)) ORDER BY a.attnum), '[]')
@@ -105,13 +122,14 @@ export async function listApiTables(login: DatabaseLogin): Promise<ApiTable[]> {
         ORDER BY c.relname`,
     ),
   );
-  return rows.map(({ columns, name, open, policies }) => {
+  return rows.map(({ columns, live, name, open, policies }) => {
     const ours = new Map(policies.map((policy) => [policy.name, policy.note]));
     const rule = (action: ApiAction) => ruleFrom(ours.get(policyName(action)));
     return {
       name,
       columns,
       open,
+      live,
       rules: {
         select: rule("select"),
         insert: rule("insert"),
@@ -199,4 +217,39 @@ export async function setApiRules(
     );
   }
   await withDatabase(login, (client) => inTransaction(client, sql.join("\n")));
+}
+
+/**
+ * Let apps watch a table's rows, or stop. Postgres then logs each changed
+ * row whole, so the service can tell whom a change matters to.
+ */
+export async function setLiveTable(
+  login: DatabaseLogin,
+  input: { table: string; live: boolean },
+) {
+  const table = (await listApiTables(login)).find(
+    (one) => one.name === input.table,
+  );
+  if (!table) throw new ValidationError("That table isn't there any more");
+  if (table.live === input.live) return;
+  if (input.live) await createLiveLogin(login);
+  const name = `public.${escapeIdentifier(table.name)}`;
+  await withDatabase(login, async (client) => {
+    const { rows } = await client.query<{ partitioned: boolean }>(
+      "SELECT relkind = 'p' AS partitioned FROM pg_class WHERE oid = $1::regclass",
+      [name],
+    );
+    if (rows[0]?.partitioned) {
+      throw new ValidationError("A table split into partitions can't be live");
+    }
+    await inTransaction(
+      client,
+      input.live
+        ? `${MAKE_LIVE_PUBLICATION}
+           ALTER PUBLICATION ${LIVE_PUBLICATION} ADD TABLE ${name};
+           ALTER TABLE ${name} REPLICA IDENTITY FULL;`
+        : `ALTER PUBLICATION ${LIVE_PUBLICATION} DROP TABLE ${name};
+           ALTER TABLE ${name} REPLICA IDENTITY DEFAULT;`,
+    );
+  });
 }

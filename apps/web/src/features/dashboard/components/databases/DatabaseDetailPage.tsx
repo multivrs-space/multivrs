@@ -15,6 +15,7 @@ import { DatabaseMove } from "./DatabaseMove";
 import { DatabaseOverview } from "./DatabaseOverview";
 import { DatabaseSettings } from "./DatabaseSettings";
 import { DATABASE_STATUS } from "./database-status";
+import { DocumentsView } from "./documents/DocumentsView";
 import { SqlEditor } from "./sql-editor/SqlEditor";
 import { TableEditor } from "./table-editor/TableEditor";
 
@@ -83,6 +84,8 @@ export function DatabaseDetailPage({
           initialTable={initialTable}
           sqlHref={database.canEdit ? `${href}?view=sql` : null}
         />
+      ) : view === "documents" ? (
+        <DocumentsView apiHref={`${href}?view=api`} databaseId={database.id} />
       ) : view === "sql" ? (
         <SqlEditor databaseId={database.id} />
       ) : view === "api" ? (

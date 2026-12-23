@@ -149,6 +149,8 @@ export interface FlowResult {
 
 export interface User {
   id: string;
+  /** Your own id for them, from before they came here. */
+  external_id: string | null;
   email: string | null;
   email_verified: boolean;
   /** Set when the app has usernames on and they've picked one. */
@@ -193,6 +195,41 @@ export interface SignInToken {
   expires_in: number;
 }
 
+/** A link that signs one of your own people in as a user, once. */
+export interface ActAsLink extends SignInToken {
+  /** How long they stay signed in as the user. */
+  session_minutes: number;
+}
+
+/** Someone from another service. Give an email address, or how they signed in there. */
+export interface ImportedUser {
+  /** Their id where they came from. It comes back as `external_id`. */
+  external_id?: string;
+  email?: string;
+  /** Only when the last service had proof of it. */
+  email_verified?: boolean;
+  username?: string;
+  name?: string;
+  image_url?: string;
+  public_metadata?: Record<string, unknown>;
+  private_metadata?: Record<string, unknown>;
+  unsafe_metadata?: Record<string, unknown>;
+  /** When they first signed up. */
+  created_at?: string;
+  /** Made with bcrypt, Argon2 or Better Auth. They keep their password. */
+  password_hash?: string;
+  /** An authenticator app's key, in base32, so theirs goes on working. */
+  totp_secret?: string;
+  identities?: { provider: Provider; subject: string; email?: string }[];
+  banned?: boolean;
+}
+
+export interface ImportResult {
+  /** `index` is each one's place in the list you sent, from 0. */
+  created: { index: number; id: string; external_id: string | null }[];
+  skipped: { index: number; reason: string; email?: unknown; external_id?: unknown }[];
+}
+
 /** Who is asking, when your server asks for them. */
 export interface Visitor {
   ip?: string;
@@ -219,6 +256,9 @@ export interface Session {
   expires_at: string;
   /** They passed a second factor, or used a passkey, to sign in. */
   two_factor: boolean;
+  organization_id?: string | null;
+  /** Which of your people it really is, when they're signed in as the user. */
+  actor?: string | null;
 }
 
 /** A team, company or workspace made of your users. */
@@ -249,7 +289,36 @@ export interface OrganizationMember {
   name: string | null;
   image_url: string | null;
   role: string;
+  /** The short names of the teams they're in. */
+  teams: string[];
   joined_at: string;
+}
+
+/** `join`: people with an address there join when they sign in. `suggest`: they're offered to. */
+export type DomainMode = "join" | "suggest";
+
+/** An email domain an organization says is its own. */
+export interface OrganizationDomain {
+  id: string;
+  domain: string;
+  mode: DomainMode;
+  /** What people who join this way get. */
+  role: string;
+  /** Nobody joins until it's verified. */
+  verified_at: string | null;
+  created_at: string;
+  /** The DNS record to add, until then. */
+  record: { type: string; name: string; value: string } | null;
+}
+
+/** Some of an organization's people. */
+export interface OrganizationTeam {
+  id: string;
+  /** What tokens call it, in `org.teams`. Never changes. */
+  slug: string;
+  name: string;
+  members: number;
+  created_at: string;
 }
 
 export interface OrganizationInvitation {
@@ -618,8 +687,9 @@ export class Auth {
   }
 
   readonly users = {
-    list: (options: { limit?: number; offset?: number; email?: string } = {}) =>
-      this.api<{ data: User[]; total: number }>(`/v1/users${queryOf(options)}`),
+    list: (
+      options: { limit?: number; offset?: number; email?: string; external_id?: string } = {},
+    ) => this.api<{ data: User[]; total: number }>(`/v1/users${queryOf(options)}`),
     get: (id: string) =>
       this.api<User & { identities: { id: string; kind: string; email: string | null }[] }>(
         `/v1/users/${encodeURIComponent(id)}`,
@@ -629,6 +699,7 @@ export class Auth {
       changes: Partial<
         Pick<
           User,
+          | "external_id"
           | "username"
           | "name"
           | "image_url"
@@ -668,6 +739,50 @@ export class Auth {
           return_to: options.returnTo,
         }),
       }),
+    /**
+     * A link that signs one of your own people in as this user, to see what
+     * they see. They can't change the user's account, tokens say who it really
+     * is in `act.sub`, and your app's log keeps it. The link works for ten
+     * minutes, once.
+     */
+    actAs: (
+      id: string,
+      options: {
+        /** Who is doing it: your own id or name for them. */
+        actor: string;
+        /** Up to 480. An hour unless you say otherwise. */
+        sessionMinutes?: number;
+        returnTo?: string;
+      },
+    ) =>
+      this.api<ActAsLink>(`/v1/users/${encodeURIComponent(id)}/act-as`, {
+        method: "POST",
+        body: JSON.stringify({
+          actor: options.actor,
+          session_minutes: options.sessionMinutes,
+          return_to: options.returnTo,
+        }),
+      }),
+    /**
+     * Bring people over from another service, with their passwords. Any number:
+     * they go 100 at a time. No one gets an email, and no webhooks are sent.
+     */
+    import: async (people: ImportedUser[]): Promise<ImportResult> => {
+      const all: ImportResult = { created: [], skipped: [] };
+      for (let from = 0; from < people.length; from += 100) {
+        const done = await this.api<ImportResult>("/v1/users/import", {
+          method: "POST",
+          body: JSON.stringify({ users: people.slice(from, from + 100) }),
+        });
+        const placed = <T extends { index: number }>(one: T) => ({
+          ...one,
+          index: one.index + from,
+        });
+        all.created.push(...done.created.map(placed));
+        all.skipped.push(...done.skipped.map(placed));
+      }
+      return all;
+    },
   };
 
   /** Turn organizations on in your Auth app first. An `id` can also be its slug. */
@@ -718,6 +833,50 @@ export class Auth {
       this.api<void>(`${organizationPath(id)}/invitations/${encodeURIComponent(invitationId)}`, {
         method: "DELETE",
       }),
+    /** Turn email domains on in your Auth app first. */
+    domains: (id: string) =>
+      this.api<{ data: OrganizationDomain[] }>(`${organizationPath(id)}/domains`),
+    /** The answer's `record` is what they add to their DNS before `verifyDomain`. */
+    addDomain: (id: string, domain: { domain: string; mode?: DomainMode; role?: string }) =>
+      this.api<OrganizationDomain>(`${organizationPath(id)}/domains`, {
+        method: "POST",
+        body: JSON.stringify(domain),
+      }),
+    updateDomain: (id: string, domainId: string, changes: { mode?: DomainMode; role?: string }) =>
+      this.api<OrganizationDomain>(domainPath(id, domainId), {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      }),
+    /** Look for its DNS record. Throws `AuthError` until it's there. */
+    verifyDomain: (id: string, domainId: string) =>
+      this.api<OrganizationDomain>(`${domainPath(id, domainId)}/verify`, { method: "POST" }),
+    /** People who joined through it stay. */
+    removeDomain: (id: string, domainId: string) =>
+      this.api<void>(domainPath(id, domainId), { method: "DELETE" }),
+    /** Turn teams on in your Auth app first. */
+    teams: (id: string) => this.api<{ data: OrganizationTeam[] }>(`${organizationPath(id)}/teams`),
+    /** `slug` is what tokens call it: made from the name if left out, and never changed. */
+    createTeam: (id: string, team: { name: string; slug?: string }) =>
+      this.api<OrganizationTeam>(`${organizationPath(id)}/teams`, {
+        method: "POST",
+        body: JSON.stringify(team),
+      }),
+    renameTeam: (id: string, teamId: string, name: string) =>
+      this.api<OrganizationTeam>(teamPath(id, teamId), {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      }),
+    /** Its people stay in the organization. */
+    deleteTeam: (id: string, teamId: string) =>
+      this.api<void>(teamPath(id, teamId), { method: "DELETE" }),
+    addToTeam: (id: string, teamId: string, userId: string) =>
+      this.api<void>(`${teamPath(id, teamId)}/members/${encodeURIComponent(userId)}`, {
+        method: "PUT",
+      }),
+    removeFromTeam: (id: string, teamId: string, userId: string) =>
+      this.api<void>(`${teamPath(id, teamId)}/members/${encodeURIComponent(userId)}`, {
+        method: "DELETE",
+      }),
   };
 
   readonly sessions = {
@@ -730,6 +889,14 @@ export class Auth {
 
 function organizationPath(id: string): string {
   return `/v1/organizations/${encodeURIComponent(id)}`;
+}
+
+function domainPath(id: string, domainId: string): string {
+  return `${organizationPath(id)}/domains/${encodeURIComponent(domainId)}`;
+}
+
+function teamPath(id: string, teamId: string): string {
+  return `${organizationPath(id)}/teams/${encodeURIComponent(teamId)}`;
 }
 
 export function createAuth(config: AuthConfig): Auth {

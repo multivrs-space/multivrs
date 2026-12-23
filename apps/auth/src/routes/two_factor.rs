@@ -61,6 +61,7 @@ pub async fn ask(
         method: method.into(),
         return_to: return_to.into(),
         second: None,
+        ..Default::default()
     };
     let token = match steps::hold(state, app, Stage::Second, &held, 10).await {
         Ok(token) => token,
@@ -152,6 +153,7 @@ async fn answer(
         method: &pending.method,
         second: Some(second),
         two_factor: true,
+        acting: None,
     };
     match open_session(&state, &app, jar, &client, signed_in).await {
         Ok(jar) => {

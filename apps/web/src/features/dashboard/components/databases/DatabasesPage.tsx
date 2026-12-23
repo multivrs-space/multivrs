@@ -15,6 +15,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
 import { DashboardSearchInput } from "@/features/dashboard/components/DashboardSearchInput";
 import { PageBody } from "@/features/dashboard/components/PageBody";
+import { databaseAreaEyebrow } from "@/features/dashboard/constants/database-area";
 import type { DatabaseLocationOption } from "@/features/dashboard/constants/database-options";
 import { relativeTime } from "@/features/dashboard/lib/relative-time";
 import type {
@@ -85,7 +86,7 @@ export function DatabasesPage({
       <DashboardPageHeader
         actions={createButton}
         description="Postgres databases for your projects. Browse tables and run SQL here."
-        eyebrow={scope === "~" ? `${teamSlug} · All projects` : scope}
+        eyebrow={databaseAreaEyebrow(scope)}
         title="Databases"
       />
 

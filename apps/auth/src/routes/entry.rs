@@ -76,6 +76,7 @@ async fn guest(
         method: "guest",
         second: None,
         two_factor: false,
+        acting: None,
     };
     match open_session(&state, &app, jar, &client, signed_in).await {
         Ok(jar) => (jar, Redirect::to(&onwards)).into_response(),
@@ -100,7 +101,7 @@ async fn terms_page(
 ) -> Response {
     let return_to = safe_return(params.return_to.as_deref());
     match current_session(&state, &app, &jar).await {
-        Ok(Some((_, user))) if app.needs_terms(&user) => {}
+        Ok(Some((session, user))) if session.actor.is_none() && app.needs_terms(&user) => {}
         Ok(Some(_)) => return Redirect::to(&return_to).into_response(),
         Ok(None) => return to_sign_in(&return_to),
         Err(error) => return server_error(error),
@@ -131,7 +132,8 @@ async fn accept(
     }
     let return_to = safe_return(form.return_to.as_deref());
     let user = match current_session(&state, &app, &jar).await {
-        Ok(Some((_, user))) => user,
+        Ok(Some((session, user))) if session.actor.is_none() => user,
+        Ok(Some(_)) => return Redirect::to(&return_to).into_response(),
         Ok(None) => return to_sign_in(&return_to),
         Err(error) => return server_error(error),
     };

@@ -16,6 +16,7 @@ import {
 import { readableError } from "@/lib/api/request.client";
 import { ApiRuleField } from "./ApiRuleField";
 import { firstRules } from "./api-rules";
+import { RuleNotes } from "./RuleNotes";
 
 /** Choose who may read, add, change and delete one table's rows. */
 export function ApiRulesDialog({
@@ -37,15 +38,6 @@ export function ApiRulesDialog({
   );
   const [busy, setBusy] = useState(false);
   const all: ApiRule[] = Object.values(rules);
-  const needsSignIn = all.some(
-    ({ who }) => who === "owner" || who === "signed_in",
-  );
-  const openToAll = API_ACTIONS.some(
-    (action) => action !== "select" && rules[action].who === "everyone",
-  );
-  const blind =
-    rules.select.who === "nobody" &&
-    (rules.update.who !== "nobody" || rules.delete.who !== "nobody");
   const complete = all.every(
     (rule) => rule.who !== "custom" || rule.sql.trim() !== "",
   );
@@ -87,24 +79,7 @@ export function ApiRulesDialog({
             />
           ))}
         </div>
-        {needsSignIn && !trustsSignIns ? (
-          <Note>
-            Choose whose sign-ins to trust, further down the API page. Until
-            then nobody counts as signed in.
-          </Note>
-        ) : null}
-        {openToAll ? (
-          <Note>
-            Anyone who finds your public key, which is in your pages, can do
-            what's set to Everyone.
-          </Note>
-        ) : null}
-        {blind ? (
-          <Note>
-            People can only change or delete rows they can read, so give Read a
-            rule as well.
-          </Note>
-        ) : null}
+        <RuleNotes rules={rules} trustsSignIns={trustsSignIns} />
         <DialogFooter className="gap-2">
           {table.open ? (
             <Button
@@ -131,13 +106,5 @@ export function ApiRulesDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Note({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-300">
-      {children}
-    </p>
   );
 }

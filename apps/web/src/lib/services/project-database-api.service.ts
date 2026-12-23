@@ -11,11 +11,13 @@ import {
   listApiTables,
   prepareDataApi,
   setApiRules,
+  setLiveTable,
 } from "@/lib/databases/data-api";
-import { apiRoleOf } from "@/lib/databases/postgres-server";
+import { apiRoleOf, liveLoginOf } from "@/lib/databases/postgres-server";
 import { prisma } from "@/lib/prisma";
 import type {
   apiSignInSchema,
+  liveTableSchema,
   tableRulesSchema,
 } from "@/lib/schemas/database-api.schemas";
 import { getAuthApp } from "@/lib/services/auth-app.service";
@@ -152,6 +154,16 @@ export async function setDatabaseApiRules(
   await setApiRules(loginOf(row), input);
 }
 
+/** Let apps watch one table's rows, or stop. */
+export async function setDatabaseLiveTable(
+  userId: string,
+  databaseId: string,
+  input: z.infer<typeof liveTableSchema>,
+) {
+  const row = await editable(userId, databaseId);
+  await setLiveTable(loginOf(row), input);
+}
+
 /** How the API service reaches a database, by one of its keys. Or null. */
 export async function databaseByApiKey(key: string) {
   const secret = key.startsWith(SECRET_KEY);
@@ -173,6 +185,7 @@ export async function databaseByApiKey(key: string) {
       apiRole: apiRoleOf(login),
       issuer: row.apiIssuer,
       audience: row.apiAudience,
+      live: liveLoginOf(login),
     },
   };
 }

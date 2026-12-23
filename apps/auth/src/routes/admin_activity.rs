@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::activity::{self, By};
 use crate::error::{ApiError, ApiResult};
 use crate::routes::admin::{Admin, load};
+use crate::routes::server::{ActAs, make_act_as};
 use crate::users::{self, Sort};
 use crate::{State, passkeys, second_factor, sessions};
 
@@ -33,6 +34,7 @@ pub fn router() -> Router<State> {
             delete(reset_two_factor),
         )
         .route("/admin/apps/{id}/users/{user_id}/sign-out", post(sign_out))
+        .route("/admin/apps/{id}/users/{user_id}/act-as", post(act_as))
 }
 
 #[derive(Deserialize)]
@@ -258,6 +260,21 @@ async fn reset_two_factor(
         .log(&state, &id, Some(&user_id), "two_factor.reset", json!({}))
         .await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Someone from the dashboard, signing in as this user.
+async fn act_as(
+    AxState(state): AxState<State>,
+    admin: Admin,
+    Path((id, user_id)): Path<(String, String)>,
+    Json(mut body): Json<ActAs>,
+) -> ApiResult<Json<Value>> {
+    let app = load(&state, &id).await?;
+    // The dashboard gives a name to show, or only who it's acting for.
+    if body.actor.trim().is_empty() {
+        body.actor = admin.actor.clone().unwrap_or_default();
+    }
+    make_act_as(&state, &app, &user_id, body).await
 }
 
 async fn sign_out(

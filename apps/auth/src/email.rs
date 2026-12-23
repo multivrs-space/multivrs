@@ -88,6 +88,9 @@ pub async fn send(
     to: &str,
     message: &Email,
 ) -> anyhow::Result<()> {
+    if app.is_test_address(to) {
+        return Ok(());
+    }
     let message = template::own(app, message).unwrap_or_else(|| message.said());
     if let Some(sender) = sender::find(&state.db, &app.id).await? {
         match sender::send(state, app, &sender, to, &message).await {

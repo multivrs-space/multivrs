@@ -2,6 +2,14 @@
 
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useState } from "react";
 import { why } from "./create-organization";
+import {
+  Domains,
+  type EmailDomain,
+  GROUPS_CSS,
+  Heading,
+  type Team,
+  Teams,
+} from "./organization-groups";
 import { roleName } from "./organization-switcher";
 import { organizationsChanged } from "./organizations";
 import { useMultivrs, useSessionState } from "./provider";
@@ -30,11 +38,16 @@ interface Whole {
     name: string | null;
     image_url: string | null;
     role: string;
+    teams?: string[];
   }[];
+  /** Only when the app has teams on. */
+  teams?: Team[];
+  /** Only when the app has email domains on, and they may change them. */
+  domains?: EmailDomain[];
   total_members: number;
   invitations: { id: string; email: string; role: string }[];
   roles: { key: string; name: string; permissions: string[] }[];
-  can: { manage: boolean; manage_members: boolean; delete: boolean };
+  can: { manage: boolean; manage_members: boolean; manage_teams?: boolean; delete: boolean };
 }
 
 /**
@@ -86,12 +99,12 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
     };
   }, [load, query]);
 
-  /** One change at a time. `leaves` when they may no longer be in it. */
+  /** One change at a time. `leave` when they may no longer be in it; `stay` keeps the row open. */
   async function change<T>(
     path: string,
     body: Record<string, unknown>,
     done: string | ((answer: T) => string | null),
-    leaves = false,
+    after?: "leave" | "stay",
   ) {
     if (busy) return;
     setBusy(true);
@@ -99,9 +112,9 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
     setNote(null);
     try {
       const answer = await source.account<T>(`${base}${path}`, body);
-      setOpen(null);
-      setNote(typeof done === "string" ? done : done(answer));
-      if (leaves) await source.update();
+      if (after !== "stay") setOpen(null);
+      setNote((typeof done === "string" ? done : done(answer)) || null);
+      if (after === "leave") await source.update();
       else setWhole(await load(query));
       organizationsChanged();
     } catch (problem) {
@@ -121,7 +134,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
       className={`mv-form mv-profile${className ? ` ${className}` : ""}`}
       style={style}
     >
-      <style>{FORM_CSS + PROFILE_CSS + CSS}</style>
+      <style>{FORM_CSS + PROFILE_CSS + CSS + GROUPS_CSS}</style>
       {error && (
         <div className="mv-form-error" ref={seen} role="alert">
           {error}
@@ -159,6 +172,11 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
       {role(one.key)}
     </option>
   ));
+
+  const teamNames = new Map((whole.teams ?? []).map((team) => [team.slug, team.name]));
+  const teamsOf = (one: Whole["members"][number]) =>
+    (one.teams ?? []).flatMap((slug) => teamNames.get(slug) ?? []).join(", ");
+  const shared = { t, busy, open, toggle, change };
 
   return shell(
     <>
@@ -210,19 +228,14 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
       </section>
 
       <section className="mv-profile-part">
-        <div className="mv-org-heading">
-          <h2 className="mv-profile-title">{t("People")}</h2>
-          {can.manage_members && (
-            <button
-              aria-expanded={open === "invite"}
-              className="mv-form-link"
-              onClick={() => toggle("invite")}
-              type="button"
-            >
-              {open === "invite" ? t("Cancel") : t("Invite people")}
-            </button>
-          )}
-        </div>
+        <Heading
+          action={
+            can.manage_members ? (open === "invite" ? t("Cancel") : t("Invite people")) : undefined
+          }
+          onAction={() => toggle("invite")}
+          open={open === "invite"}
+          title={t("People")}
+        />
         {open === "invite" && (
           <div className="mv-profile-body">
             <Fields
@@ -286,6 +299,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
                     {me && <span className="mv-profile-detail"> {t("(you)")}</span>}
                   </div>
                   {one.email !== name && <div className="mv-profile-detail">{one.email}</div>}
+                  {teamsOf(one) && <div className="mv-profile-detail">{teamsOf(one)}</div>}
                 </div>
               </div>
               {editable ? (
@@ -360,6 +374,25 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
         </section>
       )}
 
+      {whole.teams && (
+        <Teams
+          {...shared}
+          manages={can.manage_teams ?? false}
+          members={whole.members.map((one) => ({ ...one, teams: one.teams ?? [] }))}
+          more={whole.total_members > whole.members.length || !!query}
+          teams={whole.teams}
+        />
+      )}
+      {whole.domains && (
+        <Domains
+          {...shared}
+          domains={whole.domains}
+          mayGive={mayGive}
+          options={options}
+          roleName={role}
+        />
+      )}
+
       <section className="mv-profile-part">
         <Row
           action={t("Leave")}
@@ -367,7 +400,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
           detail={t("You need a new invitation to come back.")}
           onAction={() => {
             if (window.confirm(t("Leave {name}?", { name: whole.name })))
-              void change("/leave", {}, t("You left {name}.", { name: whole.name }), true);
+              void change("/leave", {}, t("You left {name}.", { name: whole.name }), "leave");
           }}
           title={t("Leave organization")}
         />
@@ -384,7 +417,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
                 busy={busy}
                 label={t("Delete organization")}
                 onSend={(form) =>
-                  change("/delete", form, t("{name} was deleted.", { name: whole.name }), true)
+                  change("/delete", form, t("{name} was deleted.", { name: whole.name }), "leave")
                 }
               >
                 <Field

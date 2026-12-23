@@ -10,6 +10,7 @@ import type {
 } from "@/features/dashboard/types/database.types";
 import { adminSecretStore } from "@/lib/databases/aws";
 import type { DatabaseServer } from "@/lib/databases/servers";
+import { derivedSecret } from "@/lib/services/environment-crypto.service";
 
 export { databaseServerConfigured } from "@/lib/databases/servers";
 
@@ -193,13 +194,74 @@ export async function createServerDatabase(login: DatabaseLogin) {
 export async function dropServerDatabase(login: DatabaseLogin) {
   assertSafe(login);
   await withAdmin(login.server, async (client) => {
+    await stopLive(client, login);
     await client.query(
       `DROP DATABASE IF EXISTS "${login.databaseName}" WITH (FORCE)`,
     );
     await client.query(
-      `DROP ROLE IF EXISTS "${login.roleName}", "${apiRoleOf(login)}"`,
+      `DROP ROLE IF EXISTS "${login.roleName}", "${apiRoleOf(login)}", "${liveUserOf(login.roleName)}"`,
     );
   });
+}
+
+/**
+ * Follows the database's changes for live updates. It may read the server's
+ * change log, which the customer's own login may not, so its password isn't
+ * one they could know or work out.
+ */
+export function liveLoginOf({ roleName }: Pick<DatabaseLogin, "roleName">) {
+  return {
+    user: liveUserOf(roleName),
+    password: derivedSecret(`database-live:${roleName}`),
+  };
+}
+
+const liveUserOf = (roleName: string) => `${roleName}_live`;
+
+async function roleExists(client: Client, role: string): Promise<boolean> {
+  const { rowCount } = await client.query(
+    "SELECT FROM pg_roles WHERE rolname = $1",
+    [role],
+  );
+  return Boolean(rowCount);
+}
+
+/** Make the login live updates use. Safe to repeat. */
+export async function createLiveLogin(login: DatabaseLogin) {
+  assertSafe(login);
+  const { password, user } = liveLoginOf(login);
+  await withAdmin(login.server, async (client) => {
+    const managed = await roleExists(client, "rds_replication");
+    if (!(await roleExists(client, user))) {
+      await client.query(
+        `CREATE ROLE "${user}" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 5`,
+      );
+    }
+    await client.query(
+      `ALTER ROLE "${user}" WITH LOGIN PASSWORD '${password}'${managed ? "" : " REPLICATION"}`,
+    );
+    // Managed servers hand the right out through a role of their own.
+    if (managed) await client.query(`GRANT rds_replication TO "${user}"`);
+    await client.query(
+      `GRANT CONNECT ON DATABASE "${login.databaseName}" TO "${user}"`,
+    );
+  });
+}
+
+/** Postgres won't drop a database while its changes are being followed. */
+async function stopLive(client: Client, login: DatabaseLogin) {
+  const user = liveUserOf(login.roleName);
+  if (!(await roleExists(client, user))) return;
+  await client.query(`ALTER ROLE "${user}" NOLOGIN`);
+  for (let tries = 0; tries < 50; tries += 1) {
+    const { rowCount } = await client.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        WHERE datname = $1 AND usename = $2`,
+      [login.databaseName, user],
+    );
+    if (!rowCount) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 }
 
 /** What the automatic API's requests run as; nobody signs in as it. */
@@ -215,11 +277,7 @@ export async function createApiRole(login: DatabaseLogin) {
   assertSafe(login);
   const role = apiRoleOf(login);
   await withAdmin(login.server, async (client) => {
-    const { rowCount } = await client.query(
-      "SELECT FROM pg_roles WHERE rolname = $1",
-      [role],
-    );
-    if (!rowCount) {
+    if (!(await roleExists(client, role))) {
       await client.query(
         `CREATE ROLE "${role}" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`,
       );
@@ -377,7 +435,7 @@ export async function listDatabaseTables(
          FROM pg_class c
          JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
-          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema', '_mv')
           AND n.nspname NOT LIKE 'pg_toast%'
           AND n.nspname NOT LIKE 'pg_temp%'
         ORDER BY n.nspname = 'public' DESC, n.nspname, c.relname`,
@@ -401,7 +459,7 @@ export async function databaseStats(login: DatabaseLogin) {
               (SELECT count(*) FROM pg_class c
                  JOIN pg_namespace n ON n.oid = c.relnamespace
                 WHERE c.relkind IN ('r', 'p')
-                  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                  AND n.nspname NOT IN ('pg_catalog', 'information_schema', '_mv')
                   AND n.nspname NOT LIKE 'pg_toast%') AS tables,
               current_setting('server_version') AS version`,
     ),
@@ -522,10 +580,14 @@ export async function setServerDatabaseLogin(
   enabled: boolean,
 ) {
   assertDatabaseName(databaseName);
+  const live = liveUserOf(databaseName);
   await withAdmin(server, async (client) => {
-    await client.query(
-      `ALTER ROLE "${databaseName}" ${enabled ? "LOGIN" : "NOLOGIN"}`,
-    );
+    for (const role of [databaseName, live]) {
+      if (role === live && !(await roleExists(client, live))) continue;
+      await client.query(
+        `ALTER ROLE "${role}" ${enabled ? "LOGIN" : "NOLOGIN"}`,
+      );
+    }
     if (enabled) return;
     await client.query(
       `SELECT pg_terminate_backend(pid) FROM pg_stat_activity

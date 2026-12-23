@@ -25,8 +25,8 @@ use crate::steps::{
 };
 use crate::users::{self, User, normalize_email};
 use crate::{
-    Client, HostApp, State, audit, challenge, crypto, google, guests, invitations, organizations,
-    second_factor, sessions, verify, views, words,
+    Client, HostApp, State, audit, challenge, crypto, google, guests, hooks, invitations,
+    organizations, second_factor, sessions, verify, views, words,
 };
 
 pub const BASE: &str = "/v1/flow/";
@@ -231,18 +231,23 @@ impl Caller {
             method,
             second: None,
             two_factor: false,
+            acting: None,
         };
         self.sign_in(state, signed_in).await
     }
 
     async fn sign_in(&self, state: &State, signed_in: SignedIn<'_>) -> ApiResult<Json<Value>> {
         let app = &self.app;
-        let guest = self.guest(state).await?;
+        // Whatever was here before has nothing to do with the user.
+        let guest = match signed_in.acting {
+            Some(_) => None,
+            None => self.guest(state).await?,
+        };
         let mut user = signed_in.user.clone();
         if let Some(guest) = &guest {
             guests::carry_terms(state, guest, &mut user).await?;
         }
-        if app.needs_terms(&user) {
+        if signed_in.acting.is_none() && app.needs_terms(&user) {
             let held = Held {
                 user_id: user.id.clone(),
                 method: signed_in.method.into(),
@@ -251,6 +256,9 @@ impl Caller {
             };
             let step = steps::hold(state, app, Stage::Terms, &held, 30).await?;
             return Ok(Json(json!({ "status": "accept_terms", "step": step })));
+        }
+        if signed_in.acting.is_none() {
+            hooks::before_sign_in(state, app, &self.client, signed_in.method, &user).await?;
         }
         if let Some(guest) = guest {
             user = guests::join(state, app, &self.client, &guest.id, user).await?;
@@ -432,6 +440,7 @@ async fn second(
                 method: &held.method,
                 second: Some(second),
                 two_factor: true,
+                acting: None,
             };
             let answer = caller.sign_in(&state, signed_in).await?;
             if backup {
@@ -594,6 +603,7 @@ async fn terms(
         method: &held.method,
         second: held.second.as_deref(),
         two_factor: held.second.is_some() || held.method == steps::PASSKEY,
+        acting: None,
     };
     caller.sign_in(&state, signed_in).await
 }
@@ -642,6 +652,7 @@ async fn confirm_second(
                 method: &held.method,
                 second: Some("authenticator"),
                 two_factor: true,
+                acting: None,
             };
             let Json(mut answer) = caller.sign_in(&state, signed_in).await?;
             answer["backup_codes"] = json!(backup_codes);
@@ -892,9 +903,10 @@ async fn token(
         .ok_or_else(gone)?;
     let signed_in = SignedIn {
         user: &user,
-        method: "sign_in_token",
+        method: &held.method,
         second: None,
         two_factor: true,
+        acting: held.acting(),
     };
     caller.sign_in(&state, signed_in).await
 }

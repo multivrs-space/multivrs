@@ -7,6 +7,7 @@ use std::fmt::Write;
 use serde_json::{Map, Value};
 use sqlx::{PgConnection, Row};
 
+use crate::access::Caller;
 use crate::error::{ApiError, ApiResult};
 
 pub const MOST_ROWS: i64 = 1000;
@@ -15,13 +16,15 @@ struct Column {
     name: String,
     kind: String,
     generated: bool,
+    /// Two texts are equal only when they're the same, letter for letter.
+    exact: bool,
 }
 
 pub struct Table {
     name: String,
     columns: Vec<Column>,
     /// Whether its access rules are on.
-    pub guarded: bool,
+    guarded: bool,
 }
 
 /// What to read, or which rows to change.
@@ -37,6 +40,13 @@ pub struct Params {
     pub count: bool,
     /// Columns that tell whether a row is already there.
     pub on_conflict: Vec<String>,
+}
+
+/// A column that has to hold this, as Postgres writes it.
+#[derive(Clone, Debug)]
+pub struct Exact {
+    pub column: String,
+    pub value: String,
 }
 
 pub struct Statement {
@@ -55,10 +65,12 @@ fn bad(message: impl Into<String>) -> ApiError {
 impl Table {
     /// Read fresh for every request, so a rule or column changed a moment
     /// ago already counts.
-    pub async fn load(connection: &mut PgConnection, name: &str) -> ApiResult<Option<Self>> {
+    async fn load(connection: &mut PgConnection, name: &str) -> ApiResult<Option<Self>> {
         let rows = sqlx::query(
             "SELECT c.relrowsecurity AS guarded, a.attname::text AS name, \
-                    format_type(a.atttypid, -1) AS kind, a.attgenerated <> '' AS generated \
+                    format_type(a.atttypid, -1) AS kind, a.attgenerated <> '' AS generated, \
+                    coalesce((SELECT collisdeterministic FROM pg_collation \
+                               WHERE oid = a.attcollation), true) AS exact \
              FROM pg_class c \
              JOIN pg_namespace n ON n.oid = c.relnamespace \
              JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
@@ -81,10 +93,27 @@ impl Table {
                         name: row.try_get("name")?,
                         kind: row.try_get("kind")?,
                         generated: row.try_get("generated")?,
+                        exact: row.try_get("exact")?,
                     })
                 })
                 .collect::<Result<_, sqlx::Error>>()?,
         }))
+    }
+
+    /// The table, if this caller may reach it at all.
+    pub async fn load_open(
+        connection: &mut PgConnection,
+        name: &str,
+        caller: &Caller,
+    ) -> ApiResult<Self> {
+        Self::load(connection, name)
+            .await?
+            .filter(|table| table.guarded || caller.is_owner())
+            .ok_or_else(|| {
+                ApiError::NotFound(format!(
+                    "There's no table called {name} that the API may reach."
+                ))
+            })
     }
 
     fn column(&self, name: &str) -> ApiResult<&Column> {
@@ -92,6 +121,29 @@ impl Table {
             .iter()
             .find(|column| column.name == name)
             .ok_or_else(|| bad(format!("{} has no column called {name}", self.name)))
+    }
+
+    /// The filters that ask for one exact value, of a kind whose text we can
+    /// compare ourselves. A row that fails one can't be in the answer.
+    pub fn exact_filters(&self, params: &Params) -> Vec<Exact> {
+        let exact = |filter: &String| {
+            let mut parts = filter.splitn(3, '.');
+            let column = self.column(parts.next()?).ok()?;
+            let ("eq", value) = (parts.next()?, parts.next()?) else {
+                return None;
+            };
+            let value = match column.kind.as_str() {
+                "text" | "character varying" if column.exact => value.to_string(),
+                "smallint" | "integer" | "bigint" => value.trim().parse::<i64>().ok()?.to_string(),
+                "uuid" if value.len() == 36 => value.to_ascii_lowercase(),
+                _ => return None,
+            };
+            Some(Exact {
+                column: column.name.clone(),
+                value,
+            })
+        };
+        params.filters.iter().filter_map(exact).collect()
     }
 
     fn full_name(&self) -> String {
@@ -161,7 +213,25 @@ impl Table {
         Ok(sql)
     }
 
+    /// Every row that answers, as one JSON list.
     pub fn select(&self, params: &Params) -> ApiResult<Statement> {
+        let Statement { sql, values } = self.rows(params)?;
+        Ok(Statement {
+            sql: format!("SELECT coalesce(json_agg(r), '[]')::text FROM ({sql}) r"),
+            values,
+        })
+    }
+
+    /// The same, each row on its own.
+    pub fn select_each(&self, params: &Params) -> ApiResult<Statement> {
+        let Statement { sql, values } = self.rows(params)?;
+        Ok(Statement {
+            sql: format!("SELECT row_to_json(r)::text FROM ({sql}) r"),
+            values,
+        })
+    }
+
+    fn rows(&self, params: &Params) -> ApiResult<Statement> {
         let mut values = Vec::new();
         let mut sql = format!(
             "SELECT {} FROM {} AS t{}",
@@ -188,10 +258,7 @@ impl Table {
         let limit = params.limit.unwrap_or(MOST_ROWS).clamp(0, MOST_ROWS);
         let offset = params.offset.unwrap_or(0).max(0);
         let _ = write!(sql, " LIMIT {limit} OFFSET {offset}");
-        Ok(Statement {
-            sql: format!("SELECT coalesce(json_agg(r), '[]')::text FROM ({sql}) r"),
-            values,
-        })
+        Ok(Statement { sql, values })
     }
 
     pub fn count(&self, params: &Params) -> ApiResult<Statement> {

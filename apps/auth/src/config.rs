@@ -35,6 +35,8 @@ pub struct Config {
     /// Check new passwords against known breaches (k-anonymity range lookup).
     pub leaked_password_check: bool,
     pub leaked_password_url: String,
+    /// Answers DNS questions over https, as JSON.
+    pub dns_url: String,
     /// Ours, lent to development environments that have none of their own.
     pub dev_google: Option<ProviderCredentials>,
     pub dev_github: Option<ProviderCredentials>,
@@ -148,6 +150,8 @@ impl Config {
             leaked_password_check: flag("AUTH_LEAKED_PASSWORD_CHECK", true),
             leaked_password_url: var("AUTH_LEAKED_PASSWORD_URL")
                 .unwrap_or_else(|| "https://api.pwnedpasswords.com/range".into()),
+            dns_url: var("AUTH_DNS_URL")
+                .unwrap_or_else(|| "https://cloudflare-dns.com/dns-query".into()),
             dev_google: credentials("AUTH_DEV_GOOGLE"),
             dev_github: credentials("AUTH_DEV_GITHUB"),
             test_providers: var("AUTH_TEST_PROVIDER_URL")

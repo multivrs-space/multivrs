@@ -41,6 +41,10 @@ pub struct Settings {
     pub permissions: Vec<String>,
     /// Besides admin and member. One called `member` says what members can do.
     pub roles: Vec<Role>,
+    /// People can join by the domain of their address, once it's proved.
+    pub email_domains: bool,
+    /// Groups inside an organization.
+    pub teams: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -58,6 +62,8 @@ impl Default for Settings {
             people_can_create: true,
             permissions: Vec::new(),
             roles: Vec::new(),
+            email_domains: false,
+            teams: false,
         }
     }
 }
@@ -156,7 +162,7 @@ impl Settings {
         found.map(|role| role.permissions).unwrap_or_default()
     }
 
-    fn role_ok(&self, role: &str) -> ApiResult<()> {
+    pub fn role_ok(&self, role: &str) -> ApiResult<()> {
         if self.all_roles().iter().any(|known| known.key == role) {
             return Ok(());
         }
@@ -164,7 +170,7 @@ impl Settings {
     }
 
     /// Nobody can hand out, or take away, more than they have themselves.
-    fn covers(&self, own: &str, other: &str) -> bool {
+    pub fn covers(&self, own: &str, other: &str) -> bool {
         if own == ADMIN || other == ADMIN {
             return own == ADMIN;
         }
@@ -217,6 +223,8 @@ pub struct Membership {
     pub image_url: Option<String>,
     pub public_metadata: Value,
     pub role: String,
+    /// The short names of the teams they're in.
+    pub teams: Vec<String>,
 }
 
 #[derive(Clone, Debug, FromRow, Serialize)]
@@ -226,6 +234,7 @@ pub struct Member {
     pub name: Option<String>,
     pub image_url: Option<String>,
     pub role: String,
+    pub teams: Vec<String>,
     pub joined_at: DateTime<Utc>,
 }
 
@@ -285,7 +294,13 @@ pub async fn list(
     Ok((rows, total))
 }
 
-const MEMBERSHIP: &str = "SELECT o.id, o.slug, o.name, o.image_url, o.public_metadata, m.role \
+/// The short names of the teams member `m` is in.
+const TEAMS: &str = "ARRAY(SELECT t.slug FROM organization_team_members x JOIN organization_teams t ON t.id = x.team_id \
+    WHERE x.organization_id = m.organization_id AND x.user_id = m.user_id ORDER BY t.slug) AS teams";
+
+const MEMBERSHIP: &str = "SELECT o.id, o.slug, o.name, o.image_url, o.public_metadata, m.role, \
+    ARRAY(SELECT t.slug FROM organization_team_members x JOIN organization_teams t ON t.id = x.team_id \
+        WHERE x.organization_id = m.organization_id AND x.user_id = m.user_id ORDER BY t.slug) AS teams \
     FROM organization_members m JOIN organizations o ON o.id = m.organization_id \
     WHERE m.app_id = $1 AND m.user_id = $2";
 
@@ -323,7 +338,7 @@ pub async fn members(
     let filter = "m.organization_id = $1 AND ($2::text IS NULL OR lower(u.email) LIKE $2 OR lower(u.name) LIKE $2)";
     let from = "FROM organization_members m JOIN users u ON u.id = m.user_id WHERE";
     let rows = sqlx::query_as(&format!(
-        "SELECT m.user_id, u.email, u.name, u.image_url, m.role, m.created_at AS joined_at \
+        "SELECT m.user_id, u.email, u.name, u.image_url, m.role, {TEAMS}, m.created_at AS joined_at \
          {from} {filter} ORDER BY m.created_at, m.user_id LIMIT $3 OFFSET $4"
     ))
     .bind(organization)
@@ -372,12 +387,17 @@ fn proved_email(user: &User) -> Option<String> {
 /// The `org` claim: which organization a token is for and what its holder may
 /// do there.
 pub fn claim(app: &App, membership: &Membership) -> Value {
-    json!({
+    let rules = &app.settings.organizations;
+    let mut claim = json!({
         "id": membership.id,
         "slug": membership.slug,
         "role": membership.role,
-        "permissions": app.settings.organizations.permissions_of(&membership.role),
-    })
+        "permissions": rules.permissions_of(&membership.role),
+    });
+    if rules.teams {
+        claim["teams"] = json!(membership.teams);
+    }
+    claim
 }
 
 /// Where a session is working, if they're still in it.
@@ -408,7 +428,7 @@ pub struct Details {
 }
 
 /// Names go in emails, so nothing that would turn into a link.
-fn tidy_name(name: &str) -> ApiResult<String> {
+pub fn tidy_name(name: &str) -> ApiResult<String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = name.to_ascii_lowercase();
     let linky = lower.contains("://") || lower.contains("www.");
@@ -421,7 +441,7 @@ fn tidy_name(name: &str) -> ApiResult<String> {
     Ok(name)
 }
 
-fn slug_ok(slug: &str) -> bool {
+pub fn slug_ok(slug: &str) -> bool {
     (2..=48).contains(&slug.len())
         && slug
             .chars()
@@ -430,7 +450,7 @@ fn slug_ok(slug: &str) -> bool {
         && !slug.ends_with('-')
 }
 
-fn slug_from(name: &str) -> String {
+pub fn slug_from(name: &str) -> String {
     let mut slug = String::new();
     for c in name.to_ascii_lowercase().chars() {
         if c.is_ascii_alphanumeric() {
@@ -766,8 +786,9 @@ pub async fn switch(
             .ok_or(ApiError::NotFound)?;
     }
     sqlx::query(
-        "WITH here AS (UPDATE sessions SET organization_id = $3 WHERE app_id = $1 AND id = $2) \
-         UPDATE users SET last_organization_id = $3 WHERE app_id = $1 AND id = $4",
+        "WITH here AS (UPDATE sessions SET organization_id = $3 WHERE app_id = $1 AND id = $2 RETURNING actor) \
+         UPDATE users SET last_organization_id = $3 WHERE app_id = $1 AND id = $4 \
+         AND EXISTS (SELECT 1 FROM here WHERE actor IS NULL)",
     )
     .bind(&app.id)
     .bind(session_id)

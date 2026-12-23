@@ -480,3 +480,34 @@ This invitation is for someone else|Cette invitation est pour quelqu'un d'autre|
 It was sent to {email}. You're signed in as {current}.|Elle a été envoyée à {email}. Vous êtes connecté en tant que {current}.|Se envió a {email}. Has iniciado sesión como {current}.|Sie ging an {email}. Sie sind als {current} angemeldet.|Foi enviado para {email}. Você entrou como {current}.
 Use another account|Utiliser un autre compte|Usar otra cuenta|Anderes Konto verwenden|Usar outra conta
 Stay signed in as {email}|Rester connecté en tant que {email}|Seguir como {email}|Als {email} angemeldet bleiben|Continuar como {email}
+{actor}, you're signed in as {name}.|{actor}, vous êtes connecté en tant que {name}.|{actor}, has iniciado sesión como {name}.|{actor}, Sie sind als {name} angemeldet.|{actor}, você entrou como {name}.
+{count} people|{count} personnes|{count} personas|{count} Personen|{count} pessoas
+{name} is verified.|{name} est vérifié.|{name} está verificado.|{name} ist bestätigt.|{name} foi verificado.
+{name} was created.|{name} a été créé.|{name} se ha creado.|{name} wurde erstellt.|{name} foi criado.
+1 person|1 personne|1 persona|1 Person|1 pessoa
+Add a domain|Ajouter un domaine|Añadir un dominio|Domain hinzufügen|Adicionar um domínio
+Add this record where {domain} has its DNS, then check it.|Ajoutez cet enregistrement dans le DNS de {domain}, puis vérifiez-le.|Añade este registro en el DNS de {domain} y compruébalo.|Fügen Sie diesen Eintrag im DNS von {domain} hinzu und prüfen Sie ihn dann.|Adicione este registro no DNS de {domain} e depois verifique.
+Add your company's domain so its people can join without an invitation.|Ajoutez le domaine de votre entreprise pour que ses membres rejoignent sans invitation.|Añade el dominio de tu empresa para que su gente se una sin invitación.|Fügen Sie die Domain Ihrer Firma hinzu, damit deren Leute ohne Einladung beitreten können.|Adicione o domínio da sua empresa para que as pessoas dela participem sem convite.
+Check the record|Vérifier l'enregistrement|Comprobar el registro|Eintrag prüfen|Verificar o registro
+Create team|Créer l'équipe|Crear equipo|Team erstellen|Criar equipe
+Delete {name}?|Supprimer {name} ?|¿Eliminar {name}?|{name} löschen?|Excluir {name}?
+Delete team|Supprimer l'équipe|Eliminar equipo|Team löschen|Excluir equipe
+Domain saved.|Domaine enregistré.|Dominio guardado.|Domain gespeichert.|Domínio salvo.
+Domain|Domaine|Dominio|Domain|Domínio
+Email domains|Domaines e-mail|Dominios de correo|E-Mail-Domains|Domínios de e-mail
+New team|Nouvelle équipe|Nuevo equipo|Neues Team|Nova equipe
+No teams yet.|Aucune équipe pour l'instant.|Aún no hay equipos.|Noch keine Teams.|Nenhuma equipe ainda.
+Now add its DNS record, then check it below.|Ajoutez maintenant son enregistrement DNS, puis vérifiez-le ci-dessous.|Ahora añade su registro DNS y compruébalo abajo.|Fügen Sie nun den DNS-Eintrag hinzu und prüfen Sie ihn unten.|Agora adicione o registro DNS e verifique abaixo.
+Open to your email address|Ouverte à votre adresse e-mail|Abierta a tu dirección de correo|Offen für Ihre E-Mail-Adresse|Aberta para o seu endereço de e-mail
+People with this address are offered to join|Les personnes avec cette adresse sont invitées à rejoindre|A quienes tienen esta dirección se les ofrece unirse|Personen mit dieser Adresse wird der Beitritt angeboten|Pessoas com este endereço recebem a oferta de participar
+People with this address join when they sign in|Les personnes avec cette adresse rejoignent en se connectant|Quienes tienen esta dirección se unen al iniciar sesión|Personen mit dieser Adresse treten bei der Anmeldung bei|Pessoas com este endereço participam ao entrar
+Remove {name}?|Retirer {name} ?|¿Quitar {name}?|{name} entfernen?|Remover {name}?
+Remove domain|Retirer le domaine|Quitar dominio|Domain entfernen|Remover domínio
+Search under People to find anyone else.|Recherchez les autres sous Personnes.|Busca a los demás en Personas.|Suchen Sie weitere unter Personen.|Busque os demais em Pessoas.
+Stop|Arrêter|Detener|Beenden|Parar
+Team saved.|Équipe enregistrée.|Equipo guardado.|Team gespeichert.|Equipe salva.
+Teams|Équipes|Equipos|Teams|Equipes
+Value|Valeur|Valor|Wert|Valor
+Waiting for its DNS record|En attente de son enregistrement DNS|Esperando su registro DNS|Wartet auf den DNS-Eintrag|Aguardando o registro DNS
+What happens|Ce qui se passe|Qué ocurre|Was passiert|O que acontece
+Who is in it|Qui en fait partie|Quién está en él|Wer dabei ist|Quem está nela

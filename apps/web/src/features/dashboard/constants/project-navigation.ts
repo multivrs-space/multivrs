@@ -15,6 +15,12 @@ const PROJECT_GROUPS: readonly {
 }[] = [
   { id: "home", label: "", slugs: ["", "deployments"] },
   {
+    id: "data",
+    label: "Backend",
+    // Databases, Storage and Realtime are pages inside Multivrs Database.
+    slugs: ["database", "auth"],
+  },
+  {
     id: "observe",
     label: "Observe",
     // Grouped by the question each answers; Product, Traces and Uptime are
@@ -35,11 +41,6 @@ const PROJECT_GROUPS: readonly {
     slugs: ["environment-variables", "integrations"],
   },
   { id: "run", label: "Run", slugs: ["sandboxes", "workflows"] },
-  {
-    id: "data",
-    label: "Data",
-    slugs: ["databases", "auth", "storage", "realtime"],
-  },
   { id: "communicate", label: "Communicate", slugs: ["emails"] },
 ];
 

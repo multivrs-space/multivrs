@@ -1,6 +1,7 @@
 pub mod account;
 pub mod admin;
 pub mod admin_activity;
+pub mod admin_hooks;
 pub mod admin_invitations;
 pub mod admin_sender;
 pub mod admin_webhooks;
@@ -8,6 +9,7 @@ pub mod assets;
 pub mod email_links;
 pub mod embedded;
 pub mod entry;
+pub mod groups;
 pub mod hosted;
 pub mod me;
 pub mod my_organizations;

@@ -512,3 +512,214 @@ async fn an_app_that_never_turned_them_on_has_none() {
     let sent = pat.post(&invite, json!({ "emails": [address("x")] })).await;
     assert_eq!(code(&sent), "no_sign_in_page");
 }
+
+fn with_groups() -> Value {
+    let mut settings = settings();
+    settings["organizations"]["email_domains"] = json!(true);
+    settings["organizations"]["teams"] = json!(true);
+    settings
+}
+
+fn unique_domain() -> String {
+    format!(
+        "d{}.example",
+        &uuid::Uuid::new_v4().simple().to_string()[..10]
+    )
+}
+
+#[tokio::test]
+async fn people_join_by_the_domain_of_their_address() {
+    let h = Harness::start().await;
+    let app = h.create_app(with_groups()).await;
+    let boss = join(&h, &app, &address("boss")).await;
+    let acme = boss.post("", json!({ "name": "Acme" })).await.1;
+    let at = |rest: &str| format!("/{}{rest}", acme["id"].as_str().unwrap());
+    let ours = unique_domain();
+
+    assert_eq!(
+        code(
+            &boss
+                .post(&at("/domains"), json!({ "domain": "gmail.com" }))
+                .await
+        ),
+        "open_domain"
+    );
+    let (status, made) = boss
+        .post(
+            &at("/domains"),
+            json!({ "domain": ours, "mode": "join", "role": "finance" }),
+        )
+        .await;
+    assert_eq!(status, 200, "{made}");
+    let verify = at(&format!("/domains/{}/verify", made["id"].as_str().unwrap()));
+
+    // Asked for isn't proved: nobody joins yet.
+    assert_eq!(
+        code(&boss.post(&verify, json!({})).await),
+        "record_not_found"
+    );
+    let early = join(&h, &app, &format!("early@{ours}")).await;
+    assert_eq!(early.get("").await.1["data"], json!([]));
+
+    let record = &made["record"];
+    h.fake.set_next(
+        &format!("dns:{}", record["name"].as_str().unwrap()),
+        record["value"].clone(),
+    );
+    let (status, proved) = boss.post(&verify, json!({})).await;
+    assert_eq!(status, 200, "{proved}");
+    assert!(proved["verified_at"].is_string() && proved["record"].is_null());
+
+    // New people are in at once, with that role, and working there.
+    let mut sam = join(&h, &app, &format!("sam@{ours}")).await;
+    let org = sam.org().await;
+    assert_eq!((&org["id"], &org["role"]), (&acme["id"], &json!("finance")));
+    // Someone from before joins the next time they sign in.
+    let early = sign_in(&h, &app, &format!("early@{ours}")).await;
+    assert_eq!(early.get("").await.1["data"][0]["id"], acme["id"]);
+    // Close isn't the same.
+    let near = join(&h, &app, &format!("pat@sub.{ours}")).await;
+    assert_eq!(near.get("").await.1["data"], json!([]));
+
+    // Taken out means out, however often they sign in.
+    let out = at(&format!("/members/{}/remove", sam.id));
+    assert_eq!(boss.post(&out, json!({})).await.0, 200);
+    let sam = sign_in(&h, &app, &format!("sam@{ours}")).await;
+    assert_eq!(sam.get("").await.1["data"], json!([]));
+
+    // Nobody else can have it too.
+    let rival = join(&h, &app, &address("rival")).await;
+    let theirs = rival.post("", json!({ "name": "Rival" })).await.1;
+    let theirs = theirs["id"].as_str().unwrap();
+    let second = rival
+        .post(&format!("/{theirs}/domains"), json!({ "domain": ours }))
+        .await
+        .1;
+    let record = &second["record"];
+    h.fake.set_next(
+        &format!("dns:{}", record["name"].as_str().unwrap()),
+        record["value"].clone(),
+    );
+    let path = format!(
+        "/{theirs}/domains/{}/verify",
+        second["id"].as_str().unwrap()
+    );
+    assert_eq!(code(&rival.post(&path, json!({})).await), "domain_taken");
+}
+
+#[tokio::test]
+async fn an_address_that_isnt_proved_joins_nothing() {
+    let h = Harness::start().await;
+    let app = h.create_app(with_groups()).await;
+    let boss = join(&h, &app, &address("boss")).await;
+    let acme = boss.post("", json!({ "name": "Acme" })).await.1;
+    let base = format!("/{}/domains", acme["id"].as_str().unwrap());
+    let ours = unique_domain();
+    let made = boss
+        .post(&base, json!({ "domain": ours, "mode": "suggest" }))
+        .await
+        .1;
+    let record = &made["record"];
+    h.fake.set_next(
+        &format!("dns:{}", record["name"].as_str().unwrap()),
+        record["value"].clone(),
+    );
+    let path = format!("{base}/{}/verify", made["id"].as_str().unwrap());
+    assert_eq!(boss.post(&path, json!({})).await.0, 200);
+
+    let liar = join(&h, &app, &format!("ceo@{ours}")).await;
+    let proved = async |yes: bool| {
+        sqlx::query("UPDATE users SET email_verified = $2 WHERE id = $1")
+            .bind(&liar.id)
+            .bind(yes)
+            .execute(&h.db)
+            .await
+            .unwrap();
+    };
+    proved(false).await;
+    let list = liar.get("").await.1;
+    assert_eq!(
+        (&list["data"], &list["suggestions"]),
+        (&json!([]), &json!([]))
+    );
+    let take = format!("/{}/join", acme["id"].as_str().unwrap());
+    assert_eq!(liar.post(&take, json!({})).await.0, 404);
+
+    // Proved, it's an offer they can take up.
+    proved(true).await;
+    let list = liar.get("").await.1;
+    assert_eq!(list["suggestions"][0]["organization_name"], "Acme");
+    assert_eq!(liar.post(&take, json!({})).await.0, 200);
+    let list = liar.get("").await.1;
+    assert_eq!(
+        (&list["active"], &list["suggestions"]),
+        (&acme["id"], &json!([]))
+    );
+}
+
+#[tokio::test]
+async fn teams_are_in_the_token_of_whoever_is_in_them() {
+    let h = Harness::start().await;
+    let app = h.create_app(with_groups()).await;
+    let boss = join(&h, &app, &address("boss")).await;
+    let mut sam = join(&h, &app, &address("sam")).await;
+    let acme = boss.post("", json!({ "name": "Acme" })).await.1;
+    let id = acme["id"].as_str().unwrap();
+    let team = boss
+        .post(&format!("/{id}/teams"), json!({ "name": "Design Crew" }))
+        .await
+        .1;
+    assert_eq!(team["slug"], "design-crew");
+    let path = format!("/{id}/teams/design-crew/members");
+    let sams = json!({ "user_id": sam.id, "inside": true });
+    assert_eq!(code(&boss.post(&path, sams.clone()).await), "not_a_member");
+
+    let add = json!({ "user_id": sam.id });
+    let members = format!("/organizations/{id}/members");
+    assert_eq!(server(&h, &app, Method::POST, &members, add).await.0, 204);
+    assert_eq!(boss.post(&path, sams).await.0, 200);
+    assert_eq!(
+        sam.post("/switch", json!({ "organization_id": id }))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(sam.org().await["teams"], json!(["design-crew"]));
+    // Their page of it has the teams for everyone, the domains for who may change them.
+    let page = sam.get(&format!("/{id}")).await.1;
+    assert_eq!(page["teams"][0]["name"], "Design Crew");
+    assert!(page["domains"].is_null());
+    assert_eq!(boss.get(&format!("/{id}")).await.1["domains"], json!([]));
+    // A plain member can look, not change.
+    assert_eq!(
+        sam.get(&format!("/{id}/teams")).await.1["data"][0]["members"],
+        1
+    );
+    assert_eq!(
+        code(
+            &sam.post(&format!("/{id}/teams"), json!({ "name": "Mine" }))
+                .await
+        ),
+        "not_allowed"
+    );
+    // Another organization's admin can't see it at all.
+    let rival = join(&h, &app, &address("rival")).await;
+    rival.post("", json!({ "name": "Rival" })).await;
+    assert_eq!(rival.get(&format!("/{id}/teams")).await.0, 404);
+
+    // Out of the organization is out of its teams.
+    let gone = format!("{members}/{}", sam.id);
+    assert_eq!(
+        server(&h, &app, Method::DELETE, &gone, Value::Null).await.0,
+        204
+    );
+    let teams = server(
+        &h,
+        &app,
+        Method::GET,
+        &format!("/organizations/{id}/teams"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(teams.1["data"][0]["members"], 0);
+}

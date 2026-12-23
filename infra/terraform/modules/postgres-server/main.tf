@@ -137,6 +137,15 @@ resource "aws_db_parameter_group" "this" {
     value        = "1"
     apply_method = "pending-reboot"
   }
+  # Each database whose changes are being watched right now takes one of each.
+  dynamic "parameter" {
+    for_each = toset(["max_replication_slots", "max_wal_senders"])
+    content {
+      name         = parameter.value
+      value        = "100"
+      apply_method = "pending-reboot"
+    }
+  }
   # A stalled change reader may hold at most 10 GB of log before its slot is dropped.
   parameter {
     name  = "max_slot_wal_keep_size"

@@ -27,6 +27,8 @@ export const tableRulesSchema = z.object({
   }),
 });
 
+export const liveTableSchema = z.object({ table: name, live: z.boolean() });
+
 export const apiSignInSchema = z.union([
   /** One of the account's own Auth apps. */
   z.object({ authAppId: z.string().min(1).max(100) }),
