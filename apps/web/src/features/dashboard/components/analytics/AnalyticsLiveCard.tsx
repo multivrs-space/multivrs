@@ -12,7 +12,8 @@ export function AnalyticsLiveCard({
   data,
   className,
 }: {
-  live: number;
+  /** Null when the count couldn't be read. */
+  live: number | null;
   data: PlatformAnalytics;
   className?: string;
 }) {
@@ -35,7 +36,7 @@ export function AnalyticsLiveCard({
           Live now
         </p>
         <p className="figure mt-3 text-[34px] font-semibold leading-none tracking-[-0.03em]">
-          {formatCompact(live)}
+          {live === null ? "—" : formatCompact(live)}
         </p>
         <p className="mt-1 text-[11.5px] text-muted-foreground">
           {live === 1 ? "visitor" : "visitors"} in the last 5 minutes

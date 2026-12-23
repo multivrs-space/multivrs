@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import {
   analyticsConfigured,
   DATASET,
+  lastDays,
   number,
   queryAnalytics,
   sqlProjectId,
@@ -81,7 +82,7 @@ export const workspaceTrafficHeat = cache(
     );
     if (!ids.length) return { cells, total: 0 };
     const list = ids.map((id) => `'${sqlProjectId(id)}'`).join(",");
-    const filter = `index1 IN (${list}) AND (blob4 = 'request' OR blob4 IN ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS')) AND timestamp >= NOW() - INTERVAL '28' DAY`;
+    const filter = `index1 IN (${list}) AND (blob4 = 'request' OR blob4 IN ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS')) AND ${lastDays(28)}`;
     try {
       const rows = await queryAnalytics(
         `SELECT toDayOfWeek(timestamp) dow, toHour(timestamp) hour, SUM(_sample_interval) requests FROM ${DATASET} WHERE ${filter} GROUP BY dow, hour`,

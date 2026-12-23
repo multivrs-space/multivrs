@@ -7,6 +7,7 @@ import {
   analyticsConfigured,
   breakdown,
   DATASET,
+  lastDays,
   number,
   queryAnalytics,
   RANGE_SQL,
@@ -31,7 +32,7 @@ export async function getAnalyticsAudience(
 ): Promise<AnalyticsAudience> {
   if (!analyticsConfigured()) return EMPTY;
   const id = sqlProjectId(projectId);
-  const period = `timestamp >= NOW() - INTERVAL '${RANGE_SQL[range].interval}'`;
+  const period = lastDays(RANGE_SQL[range].days);
   const views = `index1 = '${id}' AND blob4 = 'pageview' AND ${period}`;
   const events = `index1 = '${id}' AND blob4 = 'custom-event' AND ${period}`;
   const people = (column: string, filter: string, limit: number) =>
@@ -60,7 +61,7 @@ export async function getAnalyticsAudience(
       events: breakdown(eventRows, "label"),
     };
   } catch {
-    return EMPTY;
+    return { ...EMPTY, failed: true };
   }
 }
 

@@ -3,6 +3,7 @@ import type { RequestLogItem } from "@/features/dashboard/types/request-log.type
 import {
   analyticsConfigured,
   DATASET,
+  lastDays,
   number,
   queryAnalytics,
   sqlProjectId,
@@ -28,7 +29,7 @@ export async function listRequestLogs(
   const ids = projectIds.map((id) => `'${sqlProjectId(id)}'`).join(",");
   const kinds = ["request", ...METHODS].map((kind) => `'${kind}'`).join(",");
   const rows = await queryAnalytics(
-    `SELECT timestamp, index1 projectId, blob1 deploymentId, blob2 host, blob3 path, blob4 kind, blob5 country, blob6 colo, blob7 method, double1 status, double2 duration, double3 bytes, _sample_interval weight FROM ${DATASET} WHERE index1 IN (${ids}) AND blob4 IN (${kinds}) AND timestamp >= NOW() - INTERVAL '1' DAY ORDER BY timestamp DESC LIMIT ${LIMIT}`,
+    `SELECT timestamp, index1 projectId, blob1 deploymentId, blob2 host, blob3 path, blob4 kind, blob5 country, blob6 colo, blob7 method, double1 status, double2 duration, double3 bytes, _sample_interval weight FROM ${DATASET} WHERE index1 IN (${ids}) AND blob4 IN (${kinds}) AND ${lastDays(1)} ORDER BY timestamp DESC LIMIT ${LIMIT}`,
   );
   return rows.map((row, index) => {
     const kind = text(row, "kind");

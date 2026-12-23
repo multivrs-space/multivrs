@@ -47,7 +47,7 @@ export function AnalyticsDashboard({
           <AnalyticsLiveCard
             className="lg:col-span-3 lg:row-start-3 lg:self-end"
             data={data}
-            live={audience.live}
+            live={audience.failed ? null : audience.live}
           />
           <AnalyticsCountriesCard
             className="lg:col-span-4 lg:col-start-9 lg:row-start-3 lg:self-end"

@@ -10,10 +10,13 @@ import {
   breakdown,
   DATASET,
   formatBucket,
+  LATENCY_SQL,
+  lastDays,
   number,
   pageviewFilter,
   queryAnalytics,
   RANGE_SQL,
+  rangeBuckets,
   requestFilter,
   sqlProjectId,
 } from "@/lib/services/analytics-engine";
@@ -50,7 +53,7 @@ export async function getProjectAnalytics(
   const id = sqlProjectId(projectId);
   if (!analyticsConfigured()) return EMPTY;
   const selected = RANGE_SQL[range];
-  const period = `timestamp >= NOW() - INTERVAL '${selected.interval}'`;
+  const period = lastDays(selected.days);
   const requests = requestFilter(id, period);
   const pages = pageviewFilter(id, period);
   const top = (column: string, filter: string, limit = 8) =>
@@ -69,10 +72,10 @@ export async function getProjectAnalytics(
       bounceRows,
     ] = await Promise.all([
       queryAnalytics(
-        `SELECT SUM(_sample_interval) requests, AVG(double2) latency, SUM(if(double1 >= 500, _sample_interval, 0)) errors, SUM(double3 * _sample_interval) bytes FROM ${DATASET} WHERE ${requests}`,
+        `SELECT SUM(_sample_interval) requests, ${LATENCY_SQL}, SUM(if(double1 >= 500, _sample_interval, 0)) errors, SUM(double3 * _sample_interval) bytes FROM ${DATASET} WHERE ${requests}`,
       ),
       queryAnalytics(
-        `SELECT ${selected.bucket} bucket, SUM(_sample_interval) requests, AVG(double2) latency, SUM(if(double1 >= 500, _sample_interval, 0)) errors, SUM(double3 * _sample_interval) bytes FROM ${DATASET} WHERE ${requests} GROUP BY bucket ORDER BY bucket`,
+        `SELECT ${selected.bucket} bucket, SUM(_sample_interval) requests, ${LATENCY_SQL}, SUM(if(double1 >= 500, _sample_interval, 0)) errors, SUM(double3 * _sample_interval) bytes FROM ${DATASET} WHERE ${requests} GROUP BY bucket ORDER BY bucket`,
       ),
       queryAnalytics(top("blob3", requests)),
       queryAnalytics(top("blob5", requests, COUNTRY_LIMIT)),
@@ -87,7 +90,7 @@ export async function getProjectAnalytics(
         ? queryAnalytics(top("blob10", `${pages} AND blob10 != ''`))
         : Promise.resolve([]),
       queryAnalytics(top("blob8", pages)),
-      queryAnalytics(bounceSql(pages)).catch(() => []),
+      queryAnalytics(bounceSql(pages)),
     ]);
     const summary = summaryRows[0];
     const audience = audienceRows[0];
@@ -115,39 +118,26 @@ export async function getProjectAnalytics(
   }
 }
 
-/** Request buckets joined with pageview buckets; pageview-only buckets appended. */
-function mergeSeries(
+/** Requests and page views side by side for every bucket in the range. */
+export function mergeSeries(
   seriesRows: Record<string, unknown>[],
   pageSeriesRows: Record<string, unknown>[],
   range: AnalyticsRange,
+  now?: number,
 ): AnalyticsPoint[] {
-  const pageviewsByBucket = new Map(
-    pageSeriesRows.map((row) => [
-      String(row.bucket ?? ""),
-      number(row, "pageviews"),
-    ]),
-  );
-  const requestBuckets = new Set(
-    seriesRows.map((row) => String(row.bucket ?? "")),
-  );
-  const series: AnalyticsPoint[] = seriesRows.map((row) => ({
-    bandwidthBytes: number(row, "bytes"),
-    errors: number(row, "errors"),
-    label: formatBucket(row.bucket, range),
-    latency: Math.round(number(row, "latency")),
-    pageviews: pageviewsByBucket.get(String(row.bucket ?? "")) ?? 0,
-    requests: number(row, "requests"),
-  }));
-  for (const row of pageSeriesRows) {
-    if (requestBuckets.has(String(row.bucket ?? ""))) continue;
-    series.push({
-      bandwidthBytes: 0,
-      errors: 0,
-      label: formatBucket(row.bucket, range),
-      latency: 0,
-      pageviews: number(row, "pageviews"),
-      requests: 0,
-    });
-  }
-  return series;
+  const byBucket = (rows: Record<string, unknown>[]) =>
+    new Map(rows.map((row) => [String(row.bucket ?? ""), row]));
+  const requests = byBucket(seriesRows);
+  const pages = byBucket(pageSeriesRows);
+  return rangeBuckets(range, now).map((bucket) => {
+    const row = requests.get(bucket);
+    return {
+      bandwidthBytes: number(row, "bytes"),
+      errors: number(row, "errors"),
+      label: formatBucket(bucket, range),
+      latency: Math.round(number(row, "latency")),
+      pageviews: number(pages.get(bucket), "pageviews"),
+      requests: number(row, "requests"),
+    };
+  });
 }

@@ -5,9 +5,11 @@ import {
   analyticsConfigured,
   DATASET,
   formatBucket,
+  lastDays,
   number,
   queryAnalytics,
   RANGE_SQL,
+  rangeBuckets,
   sqlProjectId,
 } from "@/lib/services/analytics-engine";
 
@@ -24,8 +26,8 @@ export async function getProductAnalytics(
   if (!analyticsConfigured()) return { ...EMPTY, range, state: "unconfigured" };
   if (!projectIds.length) return { ...EMPTY, range, state: "ready" };
   const ids = projectIds.map((id) => `'${sqlProjectId(id)}'`).join(",");
-  const { bucket, interval } = RANGE_SQL[range];
-  const scope = `index1 IN (${ids}) AND timestamp >= NOW() - INTERVAL '${interval}'`;
+  const { bucket, days } = RANGE_SQL[range];
+  const scope = `index1 IN (${ids}) AND ${lastDays(days)}`;
   const events = `${scope} AND blob4 = 'custom-event' AND blob5 != ''`;
   try {
     const [totals, reach, series, names] = await Promise.all([
@@ -42,7 +44,10 @@ export async function getProductAnalytics(
         `SELECT blob5 name, SUM(_sample_interval) events, COUNT(DISTINCT blob6) users FROM ${DATASET} WHERE ${events} GROUP BY name ORDER BY events DESC LIMIT 20`,
       ),
     ]);
-    const buckets = series.map((row) => String(row.bucket ?? ""));
+    const buckets = rangeBuckets(range);
+    const byBucket = new Map(
+      series.map((row) => [String(row.bucket ?? ""), row]),
+    );
     const top = names
       .slice(0, 10)
       .map((row) => String(row.name ?? "").replaceAll("'", "''"));
@@ -66,10 +71,10 @@ export async function getProductAnalytics(
       events: number(totals[0], "events"),
       users: number(totals[0], "users"),
       visitors: number(reach[0], "visitors"),
-      series: series.map((row) => ({
-        label: formatBucket(row.bucket, range),
-        events: number(row, "events"),
-        users: number(row, "users"),
+      series: buckets.map((key) => ({
+        label: formatBucket(key, range),
+        events: number(byBucket.get(key), "events"),
+        users: number(byBucket.get(key), "users"),
       })),
       rows: names.map((row) => {
         const name = String(row.name ?? "");

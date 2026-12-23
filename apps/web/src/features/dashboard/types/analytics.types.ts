@@ -46,6 +46,8 @@ export type AnalyticsRange = "24h" | "7d" | "30d";
 
 /** Who the visitors are, beyond the page-view totals. */
 export interface AnalyticsAudience {
+  /** The read failed, so the empty lists below mean "unknown", not "none". */
+  failed?: boolean;
   /** Distinct visitors with a page view or event in the last five minutes. */
   live: number;
   /**
