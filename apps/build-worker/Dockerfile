@@ -10,6 +10,13 @@ COPY packages/cli-auth packages/cli-auth
 COPY packages/cli-config packages/cli-config
 COPY packages/firewall-core packages/firewall-core
 COPY packages/routing-matcher-wasm packages/routing-matcher-wasm
+# Cargo reads every workspace member, even those the CLI doesn't use. These two
+# only need their manifest and something to compile, so changes to their code
+# don't rebuild the CLI.
+COPY apps/auth/Cargo.toml apps/auth/Cargo.toml
+COPY apps/data-api/Cargo.toml apps/data-api/Cargo.toml
+RUN mkdir -p apps/auth/src apps/data-api/src \
+  && touch apps/auth/src/main.rs apps/data-api/src/main.rs
 RUN cargo build --locked --release -p cli
 
 FROM docker.io/cloudflare/sandbox:0.10.3
