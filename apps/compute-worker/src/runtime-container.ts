@@ -7,6 +7,13 @@ import {
   visitAwake,
 } from "./awake-usage";
 import type { RuntimeRequest } from "./request";
+import {
+  newestEntries,
+  type RuntimeLogLine,
+  readWholeTraces,
+  toErrorEntries,
+  toLogLines,
+} from "./runtime-log-lines";
 import type { Env } from "./types";
 
 const APP_ROOT = "/runtime/app";
@@ -21,7 +28,6 @@ type RuntimeState = Pick<
   RuntimeRequest,
   "artifactHash" | "deploymentId" | "entrypoint" | "environment" | "runtime"
 >;
-type RuntimeLogLine = { level: "info" | "error"; message: string };
 
 export class SwiftRustContainer extends Container<Env> {
   defaultPort = PORT;
@@ -250,14 +256,14 @@ export class SwiftRustContainer extends Container<Env> {
     if (!state || !this.runtime.running) return;
     const [stdout, stderr] = await Promise.all([
       this.drainLogFile("/tmp/multivrs-runtime.stdout"),
-      this.drainLogFile("/tmp/multivrs-runtime.stderr"),
+      readWholeTraces(() => this.drainLogFile("/tmp/multivrs-runtime.stderr")),
     ]);
     const pending = await this.ctx.storage.get<RuntimeLogLine[]>("pendingRuntimeLogs");
-    const logs = [
+    const logs = newestEntries([
       ...(pending ?? []),
       ...toLogLines(stdout, "info"),
-      ...toLogLines(stderr, "error"),
-    ].slice(-200);
+      ...toErrorEntries(stderr),
+    ]);
     if (!logs.length) return;
     await this.ctx.storage.put("pendingRuntimeLogs", logs);
     const endpoint = new URL("/api/runtime/logs", this.env.CONTROL_PLANE_URL);
@@ -331,14 +337,6 @@ export class SwiftRustContainer extends Container<Env> {
     if (!runtime) throw new Error("Runtime container binding is unavailable");
     return runtime;
   }
-}
-
-function toLogLines(value: string, level: "info" | "error"): RuntimeLogLine[] {
-  return value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((message) => ({ level, message: message.slice(0, 16_000) }));
 }
 
 function runtimeCommand(runtime: RuntimeState["runtime"], entrypoint: string): string[] {
