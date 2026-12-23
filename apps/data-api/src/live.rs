@@ -16,9 +16,10 @@ use crate::access::{Caller, bind_scalar};
 use crate::databases::{Database, Login};
 use crate::documents::{self, Field, Filter, Find};
 use crate::error::{ApiError, ApiResult};
-use crate::query::{Exact, Table};
+use crate::functions::{Asked as Run, Engine, Engines, Source};
+use crate::query::{Exact, Params, Table};
 use crate::replication::{Cell, Commit, Follower, PUBLICATION, Relation, Rows, Values};
-use crate::routes::params;
+use crate::work::{Read, reads_of};
 
 /// People watching one database at once, on this copy of the service.
 const MOST_CONNECTIONS: usize = 2_000;
@@ -39,8 +40,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What somebody is watching.
 #[derive(Debug)]
 pub enum Question {
-    Table { name: String, query: String },
-    Collection { find: Find, query: String },
+    Table {
+        name: String,
+        query: String,
+    },
+    Collection {
+        find: Find,
+        query: String,
+    },
+    /// One of their own queries.
+    Function {
+        name: String,
+        args: Value,
+    },
 }
 
 impl Question {
@@ -48,7 +60,24 @@ impl Question {
         match self {
             Self::Table { name, .. } => ("public", name),
             Self::Collection { .. } => ("_mv", "documents"),
+            // Which code is running; what it reads, we learn from running it.
+            Self::Function { .. } => ("_mv", "active"),
         }
+    }
+
+    /// What it's sure to read, before it was ever asked.
+    fn reads(&self) -> Vec<Read> {
+        vec![match self {
+            Self::Table { name, .. } => Read::Table {
+                name: name.clone(),
+                exact: Vec::new(),
+            },
+            Self::Collection { find, .. } => Read::Collection {
+                find: Box::new(find.clone()),
+                owner: None,
+            },
+            Self::Function { .. } => Read::Anything,
+        }]
     }
 
     /// The same for everyone who asks the same.
@@ -61,25 +90,28 @@ impl Question {
         match self {
             Self::Table { name, query } => format!("t {name}\n{query}\n{who}"),
             Self::Collection { find, query } => format!("d {}\n{query}\n{who}", find.collection),
+            Self::Function { name, args } => format!("f {name}\n{args}\n{who}"),
         }
     }
 }
 
 pub struct Answer {
-    pub rows: Vec<String>,
-    narrow: Narrow,
+    pub found: Found,
+    /// What it was made from, so only changes to that matter.
+    reads: Vec<Read>,
 }
 
-/// What a row has to hold to be in the answer, learnt from asking.
-#[derive(Clone, Default)]
-struct Narrow {
-    columns: Vec<Exact>,
-    owner: Option<Filter>,
+pub enum Found {
+    Rows(Vec<String>),
+    /// Something a function returned that isn't a list.
+    Value(String),
+    /// What a function threw. It may go better after a change.
+    Problem(String),
 }
 
 struct Watcher {
     question: Arc<Question>,
-    narrow: Narrow,
+    reads: Vec<Read>,
     signal: Arc<Signal>,
 }
 
@@ -115,6 +147,8 @@ pub struct Live {
     following: AtomicBool,
     /// The tables whose changes we hear of.
     published: Mutex<HashSet<(String, String)>>,
+    /// Those we tried to hear of ourselves.
+    tried: Mutex<HashSet<String>>,
     answers: AsyncMutex<HashMap<String, Asked>>,
     asking: Semaphore,
 }
@@ -141,6 +175,7 @@ impl Lives {
             changes: AtomicU64::new(0),
             following: AtomicBool::new(false),
             published: Mutex::default(),
+            tried: Mutex::default(),
             answers: AsyncMutex::default(),
             asking: Semaphore::new(MOST_ASKING),
         });
@@ -205,8 +240,8 @@ impl Live {
         watchers.all.insert(
             id,
             Watcher {
+                reads: question.reads(),
                 question: question.clone(),
-                narrow: Narrow::default(),
                 signal: signal.clone(),
             },
         );
@@ -235,12 +270,13 @@ impl Live {
         }
         Err(ApiError::NotFound(match question {
             Question::Table { name, .. } => format!(
-                "Live updates are off for {name}. Turn them on, on the database's API page."
+                "Nobody can watch {name} yet. Open it on the database's API page, or give it access rules in a migration."
             ),
             Question::Collection { .. } => {
                 "Live updates are off for documents. Turn them on, on the database's API page."
                     .into()
             }
+            Question::Function { .. } => "This database has no functions yet.".into(),
         }))
     }
 
@@ -258,9 +294,14 @@ impl Live {
 
     /// The answer as this person may see it now. People who ask the very same
     /// share one.
-    pub async fn ask(&self, caller: &Caller, watch: &Watch) -> ApiResult<Arc<Answer>> {
+    pub async fn ask(
+        &self,
+        caller: &Caller,
+        engines: &Engines,
+        watch: &Watch,
+    ) -> ApiResult<Arc<Answer>> {
         // Until we have the answer, any change could matter to it.
-        self.narrow(watch.id, Narrow::default());
+        self.reads(watch.id, watch.question.reads());
         self.check_published(&watch.question).await?;
         let answer = if self.following.load(Ordering::SeqCst) {
             let now = self.changes.load(Ordering::SeqCst);
@@ -280,24 +321,113 @@ impl Live {
                 }
                 asked.1.clone()
             };
-            cell.get_or_try_init(|| self.ask_database(caller, &watch.question))
+            cell.get_or_try_init(|| self.ask_database(caller, engines, &watch.question))
                 .await?
                 .clone()
         } else {
-            self.ask_database(caller, &watch.question).await?
+            self.ask_database(caller, engines, &watch.question).await?
         };
-        self.narrow(watch.id, answer.narrow.clone());
+        self.reads(watch.id, answer.reads.clone());
         Ok(answer)
     }
 
-    async fn ask_database(&self, caller: &Caller, question: &Question) -> ApiResult<Arc<Answer>> {
+    async fn ask_database(
+        &self,
+        caller: &Caller,
+        engines: &Engines,
+        question: &Question,
+    ) -> ApiResult<Arc<Answer>> {
         let _turn = self.asking.acquire().await.map_err(anyhow::Error::from)?;
-        ask(caller, question).await
+        let Question::Function { name, args } = question else {
+            let mut answer = ask(caller, question).await?;
+            self.mark_unheard(&mut answer.reads);
+            return Ok(Arc::new(answer));
+        };
+        let mut answer = run(caller, &engines.of(&self.database)?, name, args).await?;
+        if self.publish(&answer.reads).await {
+            // It was read before we heard of its changes.
+            answer = run(caller, &engines.of(&self.database)?, name, args).await?;
+        }
+        self.mark_unheard(&mut answer.reads);
+        Ok(Arc::new(answer))
     }
 
-    fn narrow(&self, id: u64, narrow: Narrow) {
+    /// Whatever we don't hear of is looked at now and then.
+    fn mark_unheard(&self, reads: &mut [Read]) {
+        let published = lock(&self.published);
+        for read in reads {
+            if let Read::Table { name, .. } = read
+                && !published.contains(&("public".to_string(), name.clone()))
+            {
+                *read = Read::Anything;
+            }
+        }
+    }
+
+    /// Hear of changes to the tables a function read. One we can't, such as
+    /// a table of an extension, is looked at now and then instead.
+    async fn publish(&self, reads: &[Read]) -> bool {
+        let mut added = false;
+        for read in reads {
+            let Read::Table { name, .. } = read else {
+                continue;
+            };
+            let place = ("public".to_string(), name.clone());
+            if lock(&self.published).contains(&place) || !lock(&self.tried).insert(name.clone()) {
+                continue;
+            }
+            let table = format!("public.\"{}\"", name.replace('"', "\"\""));
+            let done = async {
+                let mut transaction = self.database.pool.begin().await?;
+                for sql in [
+                    // Rather not at all than hold everyone up.
+                    "SET LOCAL lock_timeout = '1s'".to_string(),
+                    format!("ALTER TABLE {table} REPLICA IDENTITY FULL"),
+                    format!("ALTER PUBLICATION {PUBLICATION} ADD TABLE {table}"),
+                ] {
+                    sqlx::query(&sql)
+                        .persistent(false)
+                        .execute(&mut *transaction)
+                        .await?;
+                }
+                transaction.commit().await
+            };
+            match done.await {
+                Ok(()) => {
+                    lock(&self.published).insert(place);
+                    added = true;
+                }
+                Err(error) => {
+                    tracing::info!(table = %name, %error, "not followed");
+                    // Another copy of the service may have been first.
+                    let _ = self.read_published().await;
+                }
+            }
+        }
+        added
+    }
+
+    fn reads(&self, id: u64, reads: Vec<Read>) {
         if let Some(watcher) = lock(&self.watchers).all.get_mut(&id) {
-            watcher.narrow = narrow;
+            watcher.reads = reads;
+        }
+    }
+
+    /// Ask again whatever we can't hear about.
+    fn raise_unheard(&self) {
+        let mut some = false;
+        for watcher in lock(&self.watchers).all.values() {
+            if watcher
+                .reads
+                .iter()
+                .any(|read| matches!(read, Read::Anything))
+            {
+                watcher.signal.raise();
+                some = true;
+            }
+        }
+        if some {
+            self.changes.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -365,6 +495,7 @@ impl Live {
                         if self.read_published().await.is_ok() {
                             self.raise_unpublished();
                         }
+                        self.raise_unheard();
                         if !self.following.load(Ordering::SeqCst) {
                             // Slower, but still right, until we're following.
                             self.raise_all();
@@ -456,6 +587,8 @@ enum Changed<'c> {
     AnyDocument,
     /// Rules or schema of these collections; none means all.
     Collections(Option<Vec<String>>),
+    /// Which functions there are, or their variables.
+    Code,
 }
 
 struct Document {
@@ -498,13 +631,27 @@ impl<'c> Changed<'c> {
                     .collect(),
             ),
             ("_mv", "collections", Rows::Any) => Self::Collections(None),
+            ("_mv", "active", _) => Self::Code,
             _ => Self::Table(relation, rows),
         }
     }
 
     fn matters_to(&self, watcher: &mut Watcher) -> bool {
-        match (self, &*watcher.question) {
-            (Self::Table(relation, rows), Question::Table { name, .. }) => {
+        if let Self::Code = self {
+            return matches!(*watcher.question, Question::Function { .. });
+        }
+        let matters = watcher.reads.iter().any(|read| self.touches(read));
+        if matters && let Self::Collections(_) = self {
+            // Perhaps it's no longer only about their own documents.
+            watcher.reads = watcher.question.reads();
+        }
+        matters
+    }
+
+    fn touches(&self, read: &Read) -> bool {
+        match (self, read) {
+            (_, Read::Anything) => true,
+            (Self::Table(relation, rows), Read::Table { name, exact }) => {
                 relation.schema == "public"
                     && relation.name == *name
                     && match rows {
@@ -513,28 +660,21 @@ impl<'c> Changed<'c> {
                             .iter()
                             .flat_map(|(before, after)| [before, after])
                             .flatten()
-                            .any(|row| fits(relation, row, &watcher.narrow.columns)),
+                            .any(|row| fits(relation, row, exact)),
                     }
             }
-            (Self::AnyDocument, Question::Collection { .. }) => true,
-            (Self::Documents(list), Question::Collection { find, .. }) => list.iter().any(|one| {
+            (Self::AnyDocument, Read::Collection { .. }) => true,
+            (Self::Documents(list), Read::Collection { find, owner }) => list.iter().any(|one| {
                 one.collection == find.collection
                     && find
                         .filters
                         .iter()
-                        .chain(&watcher.narrow.owner)
+                        .chain(owner)
                         .all(|filter| could_fit(filter, one))
             }),
-            (Self::Collections(names), Question::Collection { find, .. }) => {
-                let ours = names
-                    .as_ref()
-                    .is_none_or(|names| names.contains(&find.collection));
-                if ours {
-                    // Perhaps it's no longer only about their own documents.
-                    watcher.narrow = Narrow::default();
-                }
-                ours
-            }
+            (Self::Collections(names), Read::Collection { find, .. }) => names
+                .as_ref()
+                .is_none_or(|names| names.contains(&find.collection)),
             _ => false,
         }
     }
@@ -585,33 +725,63 @@ fn could_equal(a: &Value, b: &Value) -> bool {
     }
 }
 
-async fn ask(caller: &Caller, question: &Question) -> ApiResult<Arc<Answer>> {
-    let (rows, narrow) = match question {
+async fn ask(caller: &Caller, question: &Question) -> ApiResult<Answer> {
+    let mut connection = caller.connect().await?;
+    let (rows, reads) = match question {
         Question::Collection { find, .. } => {
-            let (rows, _, owner) = documents::find_with_rule(caller, find).await?;
-            let narrow = Narrow {
-                owner,
-                ..Narrow::default()
-            };
-            (rows, narrow)
+            let (rows, _, owner) = documents::find_with_rule(caller, &mut connection, find).await?;
+            let find = Box::new(find.clone());
+            (rows, vec![Read::Collection { find, owner }])
         }
         Question::Table { name, query } => {
-            let params = params(Some(query.clone()))?;
-            let mut connection = caller.connect().await?;
+            let params = Params::parse(query)?;
             let mut transaction = caller.begin(&mut connection, true).await?;
-            let table = Table::load_open(&mut transaction, name, caller).await?;
+            let table = Table::load_with(&mut transaction, name, &params, caller).await?;
             let statement = table.select_each(&params)?;
             let rows = bind_scalar(&statement.sql, &statement.values)
                 .fetch_all(&mut *transaction)
                 .await?;
-            let narrow = Narrow {
-                columns: table.exact_filters(&params),
-                ..Narrow::default()
-            };
-            (rows, narrow)
+            (rows, reads_of(&table, name, &params))
+        }
+        Question::Function { .. } => {
+            return Err(ApiError::BadRequest("A function is run, not read.".into()));
         }
     };
-    Ok(Arc::new(Answer { rows, narrow }))
+    Ok(Answer {
+        found: Found::Rows(rows),
+        reads,
+    })
+}
+
+/// A function's answer, for somebody who's watching it.
+async fn run(caller: &Caller, engine: &Arc<Engine>, name: &str, args: &Value) -> ApiResult<Answer> {
+    let done = engine
+        .call(Run {
+            name: name.to_string(),
+            args: args.clone(),
+            auth: caller.claims.clone(),
+            stranger: !caller.is_owner(),
+            source: Source::Live,
+            request: None,
+            depth: 0,
+        })
+        .await?;
+    let found = match done.value {
+        // Rows are only sent when they change. A number stands for a row that
+        // was sent before, so a list of numbers goes as a whole.
+        Ok(Value::Array(rows)) if rows.iter().all(Value::is_object) => {
+            Found::Rows(rows.iter().map(Value::to_string).collect())
+        }
+        Ok(value) => Found::Value(value.to_string()),
+        Err(error @ (ApiError::Unavailable(_) | ApiError::Again | ApiError::Internal(_))) => {
+            return Err(error);
+        }
+        Err(error) => Found::Problem(error.said().to_string()),
+    };
+    Ok(Answer {
+        found,
+        reads: done.reads,
+    })
 }
 
 #[cfg(test)]

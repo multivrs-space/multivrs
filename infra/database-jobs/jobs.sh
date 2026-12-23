@@ -114,6 +114,16 @@ backup_all() {
 	log "dumped $total databases"
 }
 
+# What search and live updates need belongs to the server's admin and is in every database
+# from the start, so it's left out when a dump is loaded as a customer.
+load() {
+	pg_restore --list "$2" |
+		grep -Ev ' (EXTENSION|COMMENT) - (EXTENSION )?(vector|pg_trgm) | (SCHEMA|ACL) - (SCHEMA )?extensions | FUNCTION extensions keep_live| EVENT TRIGGER ' >"$2.list"
+	pg_restore --no-owner --no-acl --exit-on-error --use-list="$2.list" \
+		--role="$1" --dbname="$1" "$2"
+	rm -f "$2.list"
+}
+
 restore() {
 	source_key=${SOURCE_KEY:-}
 	target=${TARGET_DATABASE:-}
@@ -122,7 +132,7 @@ restore() {
 	file="$WORK_DIR/restore.dump"
 	store_get "$source_key" >"$file"
 	# The target's own login owns everything restored, as if it had made it.
-	pg_restore --no-owner --no-acl --exit-on-error --role="$target" --dbname="$target" "$file"
+	load "$target" "$file"
 	rm -f "$file"
 	log "restored $source_key into $target"
 }
@@ -150,7 +160,7 @@ copy_tables() {
 	matches "$target" "$DATABASE_NAME" || fail "not a customer database: $target"
 	file="$WORK_DIR/tables.dump"
 	pg_dump --format=custom --schema-only --no-owner --no-acl --dbname="$source" --file="$file"
-	pg_restore --no-owner --no-acl --exit-on-error --role="$target" --dbname="$target" "$file"
+	load "$target" "$file"
 	# Which document collections there are, and their rules, are part of the
 	# structure too, though they're kept as rows.
 	if [ "$(admin_sql --dbname="$source" -c "SELECT to_regclass('_mv.collections') IS NOT NULL")" = t ]; then

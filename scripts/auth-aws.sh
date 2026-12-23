@@ -13,6 +13,7 @@
 #   scripts/auth-aws.sh sender    send Auth's emails from multivrs.app
 #   scripts/auth-aws.sh providers shared Google and GitHub through multivrs.app
 #   scripts/auth-aws.sh databases give databases their address on multivrs.app
+#   scripts/auth-aws.sh functions run databases' functions, about $25 a month
 #   scripts/auth-aws.sh smtp      build and run the SMTP server, or update it
 #   scripts/auth-aws.sh smtp-check   whether mail programs can reach it
 #   scripts/auth-aws.sh smtp-machine give it a new machine, with the latest system
@@ -395,17 +396,37 @@ if re.search(r"^MULTIVRS_DATA_API_URL=.*$", text, re.M):
     text = re.sub(r"^MULTIVRS_DATA_API_URL=.*$", line, text, flags=re.M)
 else:
     text += ("" if text.endswith("\n") else "\n") + line + "\n"
-text = re.sub(
-    r"^DATABASES_SERVERS=.*$",
-    lambda found: found[0].replace(".db.multivrs.space", ".db.multivrs.app"),
-    text,
-    flags=re.M,
-)
 open(path, "w").write(text)
 PY
+  # The servers are listed in whichever env file the dashboard reads them from.
+  servers_file=
+  for file in "$WEB_PROD" "$ROOT/apps/web/.env.local" "$ROOT/apps/web/.env"; do
+    grep -qE '^DATABASES_SERVERS=' "$file" 2>/dev/null || continue
+    sed -i '' -E '/^DATABASES_SERVERS=/s/\.db\.multivrs\.space/.db.multivrs.app/g' "$file"
+    servers_file=${servers_file:-$file}
+  done
   echo
-  echo "Last: copy MULTIVRS_DATA_API_URL and DATABASES_SERVERS from apps/web/.env.production"
-  echo "to the dashboard's hosting, and deploy it again."
+  echo "Last, copy these two to the dashboard's hosting, and deploy it again:"
+  echo "  MULTIVRS_DATA_API_URL  from apps/web/.env.production"
+  echo "  DATABASES_SERVERS      from ${servers_file#"$ROOT/"}"
+  ;;
+
+functions)
+  # Where databases' functions run, and the database API that sends them there.
+  repo=$(tf output -raw data_api_repository_url)
+  tag=$(date +%Y-%m-%d).$(date +%H%M)
+  aws ecr get-login-password --region "$REGION" |
+    docker login --username AWS --password-stdin "${repo%%/*}"
+  cd "$ROOT"
+  docker build --platform linux/amd64 --target runner -f apps/data-api/Dockerfile -t "$repo:runner-$tag" .
+  docker build --platform linux/amd64 --target api -f apps/data-api/Dockerfile -t "$repo:$tag" .
+  docker push "$repo:runner-$tag"
+  docker push "$repo:$tag"
+  set_var functions_image_tag "runner-$tag"
+  set_var data_api_image_tag "$tag"
+  tf apply -var-file="$VARS"
+  echo
+  echo "In a few minutes, deploy a function with multivrs-db deploy to check it."
   ;;
 
 smtp)
@@ -479,7 +500,7 @@ smtp-machine)
   ;;
 
 *)
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
   ;;
 esac

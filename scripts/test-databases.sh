@@ -7,6 +7,7 @@
 #
 #   bun run test:databases
 #   bun run test:databases ./test/databases/live.test.ts
+#   MEASURE=1 bun run test:databases ./test/databases/speed.test.ts
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,7 +23,13 @@ cleanup() {
 trap cleanup EXIT
 
 docker network create "$NETWORK" >/dev/null
-cargo build -q --manifest-path "$ROOT/Cargo.toml" -p multivrs-data-api
+# MEASURE=1 with speed.test.ts measures the service as it's really built.
+PROFILE=dev BUILT=debug
+[ -z "${MEASURE:-}" ] || PROFILE=release BUILT=release
+cargo build -q --profile "$PROFILE" --manifest-path "$ROOT/Cargo.toml" -p multivrs-data-api
+# What functions run in, at the version the service's image has.
+DENO=$(bunx "deno@$(sed -n 's/^FROM denoland\/deno:bin-\([0-9.]*\).*/\1/p' "$ROOT/apps/data-api/Dockerfile")" \
+  eval 'console.log(Deno.execPath())')
 
 start() {
   # $1 name, $2 image; statement tracking on and changes logged for live
@@ -32,7 +39,8 @@ start() {
     -c shared_preload_libraries=pg_stat_statements -c wal_level=logical >/dev/null
 }
 start pg17 postgres:17-alpine
-start pg18 postgres:18-alpine
+# With vectors, as the real servers have them; the other goes without.
+start pg18 pgvector/pgvector:pg18
 start main postgres:17-alpine
 
 port() { docker port "$RUN-$1" 5432/tcp | head -n 1 | sed 's/.*://'; }
@@ -77,14 +85,17 @@ MAIN_URL="postgresql://postgres:$PASSWORD@127.0.0.1:$(port main)/postgres?sslmod
     bunx prisma migrate deploy >/dev/null
 )
 
-docker build -q -t "$RUN-jobs" "$ROOT/infra/database-jobs" >/dev/null
-# The same job on Postgres 17 tools, to prove a failed dump leaves nothing.
-OLD_TOOLS=$(mktemp -d)
-sed 's/^FROM postgres:18-alpine/FROM postgres:17-alpine/' \
-  "$ROOT/infra/database-jobs/Dockerfile" >"$OLD_TOOLS/Dockerfile"
-cp "$ROOT/infra/database-jobs/jobs.sh" "$OLD_TOOLS/jobs.sh"
-docker build -q -t "$RUN-jobs-pg17-tools" "$OLD_TOOLS" >/dev/null
-rm -rf "$OLD_TOOLS"
+# Only the tests that back up, copy and move databases need these.
+if [ $# -eq 0 ] || (cd "$ROOT" && grep -lq 'JOBS_IMAGE\|from "./jobs"' "$@"); then
+  docker build -q -t "$RUN-jobs" "$ROOT/infra/database-jobs" >/dev/null
+  # The same job on Postgres 17 tools, to prove a failed dump leaves nothing.
+  OLD_TOOLS=$(mktemp -d)
+  sed 's/^FROM postgres:18-alpine/FROM postgres:17-alpine/' \
+    "$ROOT/infra/database-jobs/Dockerfile" >"$OLD_TOOLS/Dockerfile"
+  cp "$ROOT/infra/database-jobs/jobs.sh" "$OLD_TOOLS/jobs.sh"
+  docker build -q -t "$RUN-jobs-pg17-tools" "$OLD_TOOLS" >/dev/null
+  rm -rf "$OLD_TOOLS"
+fi
 
 cleanup_images() {
   cleanup
@@ -98,7 +109,9 @@ DATABASES_TEST=1 \
   DATABASES_TEST_PG17_PORT="$(port pg17)" \
   DATABASES_TEST_PG18_PORT="$(port pg18)" \
   DATABASES_TEST_NETWORK="$NETWORK" \
-  DATABASES_TEST_API_BINARY="$ROOT/target/debug/multivrs-data-api" \
+  DATABASES_TEST_API_BINARY="$ROOT/target/$BUILT/multivrs-data-api" \
+  DATABASES_TEST_DENO="$DENO" \
+  DATABASES_TEST_RUNNER_BINARY="$ROOT/target/$BUILT/multivrs-functions-runner" \
   DATABASES_TEST_CA="$TLS/ca.crt" \
   DATABASES_TEST_JOBS_IMAGE="$RUN-jobs" \
   DATABASES_TEST_OLD_JOBS_IMAGE="$RUN-jobs-pg17-tools" \

@@ -10,7 +10,7 @@ export const base64url = (value: unknown) =>
 
 export type Harness = Awaited<ReturnType<typeof startApi>>;
 
-export async function startApi(name: string) {
+export async function startApi(name: string, functions: Record<string, string> = {}) {
   process.env.ENVIRONMENT_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
   process.env.MULTIVRS_DATA_API_URL = "http://data.test";
   const { prisma } = await import("../../apps/web/src/lib/prisma");
@@ -38,6 +38,12 @@ export async function startApi(name: string) {
       if (request.headers.get("authorization") !== "Bearer control") {
         return new Response(null, { status: 401 });
       }
+      if (request.url.endsWith("/functions")) {
+        if (request.method === "GET") return Response.json(await api.databasesWithFunctions());
+        const { databaseId } = (await request.json()) as { databaseId: string };
+        await api.databaseHasFunctions(databaseId);
+        return Response.json(null);
+      }
       const { key } = (await request.json()) as { key: string };
       const found = await api.databaseByApiKey(key);
       return found ? Response.json(found) : new Response(null, { status: 404 });
@@ -59,22 +65,28 @@ export async function startApi(name: string) {
   const { port } = probe;
   probe.stop(true);
   const base = `http://127.0.0.1:${port}`;
-  const service = Bun.spawn([process.env.DATABASES_TEST_API_BINARY ?? ""], {
-    env: {
-      CONTROL_PLANE_TOKEN: "control",
-      CONTROL_PLANE_URL: `http://localhost:${control.port}`,
-      DATA_API_ALLOW_LOCAL_ISSUERS: "1",
-      DATA_API_DATABASE_CA: process.env.DATABASES_TEST_CA ?? "",
-      DATA_API_LISTEN: `127.0.0.1:${port}`,
-      RUST_LOG: "warn",
-    },
-    stderr: "inherit",
-    stdout: "inherit",
-  });
-  for (let tries = 0; tries < 50; tries += 1) {
-    if (await fetch(`${base}/healthz`).catch(() => null)) break;
-    await Bun.sleep(100);
-  }
+  const start = () =>
+    Bun.spawn([process.env.DATABASES_TEST_API_BINARY ?? ""], {
+      env: {
+        ...functions,
+        CONTROL_PLANE_TOKEN: "control",
+        CONTROL_PLANE_URL: `http://localhost:${control.port}`,
+        DATA_API_ALLOW_LOCAL_ISSUERS: "1",
+        DATA_API_DATABASE_CA: process.env.DATABASES_TEST_CA ?? "",
+        DATA_API_LISTEN: `127.0.0.1:${port}`,
+        RUST_LOG: "warn",
+      },
+      stderr: "inherit",
+      stdout: "inherit",
+    });
+  const answers = async () => {
+    for (let tries = 0; tries < 50; tries += 1) {
+      if (await fetch(`${base}/healthz`).catch(() => null)) return;
+      await Bun.sleep(100);
+    }
+  };
+  let service = start();
+  await answers();
 
   return {
     api,
@@ -106,6 +118,14 @@ export async function startApi(name: string) {
         Buffer.from(body),
       );
       return `${body}.${Buffer.from(signature).toString("base64url")}`;
+    },
+    /** As a deploy of ours does: stop the service, and start it again. */
+    async restart(meanwhile?: () => Promise<unknown>) {
+      service.kill();
+      await service.exited;
+      await meanwhile?.();
+      service = start();
+      await answers();
     },
     async stop() {
       service.kill();

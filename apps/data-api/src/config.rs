@@ -9,6 +9,10 @@ pub struct Config {
     pub control_token: String,
     /// Trusted to sign the database servers' certificates.
     pub database_ca: Option<String>,
+    /// What runs functions: a service that does only that, or a program here.
+    pub runner_address: Option<String>,
+    pub runner_token: Option<String>,
+    pub deno: Option<String>,
     /// Only for testing: sign-ins from an issuer on this machine.
     pub allow_local_issuers: bool,
 }
@@ -35,6 +39,9 @@ impl Config {
             control_token: optional("CONTROL_PLANE_TOKEN")
                 .context("CONTROL_PLANE_TOKEN is required")?,
             database_ca: optional("DATA_API_DATABASE_CA"),
+            runner_address: optional("DATA_API_RUNNER"),
+            runner_token: optional("DATA_API_RUNNER_TOKEN"),
+            deno: optional("DATA_API_DENO"),
             allow_local_issuers,
         })
     }

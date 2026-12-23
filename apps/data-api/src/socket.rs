@@ -20,7 +20,7 @@ use crate::State;
 use crate::access::Caller;
 use crate::documents::Find;
 use crate::error::{ApiError, ApiResult};
-use crate::live::{Live, Question, Seat, Watch};
+use crate::live::{Found, Live, Question, Seat, Watch};
 
 const MOST_BYTES: usize = 64 * 1024;
 const MOST_WATCHED: usize = 100;
@@ -42,8 +42,11 @@ enum Said {
         id: u32,
         table: Option<String>,
         collection: Option<String>,
+        function: Option<String>,
         #[serde(default)]
         query: String,
+        #[serde(default)]
+        args: serde_json::Value,
     },
     Stop {
         id: u32,
@@ -57,8 +60,17 @@ enum Said {
 
 struct Watched {
     watch: Watch,
-    /// A mark for each row they have, in order. None before the first answer.
-    sent: Option<Vec<u64>>,
+    sent: Sent,
+}
+
+/// What they have, by marks of it.
+#[derive(PartialEq)]
+enum Sent {
+    Nothing,
+    /// One for each row, in order.
+    Rows(Vec<u64>),
+    Value(u64),
+    Problem(u64),
 }
 
 struct Connection {
@@ -266,8 +278,13 @@ impl Connection {
                 id,
                 table,
                 collection,
+                function,
                 query,
-            } => match self.watch(id, table, collection, query).await {
+                args,
+            } => match self
+                .watch(id, table, collection, function, query, args)
+                .await
+            {
                 Ok(()) => self.answer().await,
                 Err(error) => send(&mut self.socket, problem(Some(id), &error)).await,
             },
@@ -279,7 +296,9 @@ impl Connection {
         id: u32,
         table: Option<String>,
         collection: Option<String>,
+        function: Option<String>,
         query: String,
+        args: serde_json::Value,
     ) -> ApiResult<()> {
         self.caller.database.check_rate()?;
         if self.watched.len() >= MOST_WATCHED {
@@ -287,16 +306,27 @@ impl Connection {
                 "Watch at most {MOST_WATCHED} things at once."
             )));
         }
-        let question = match (table, collection) {
-            (Some(name), None) => Question::Table { name, query },
-            (None, Some(name)) => Question::Collection {
+        let question = match (table, collection, function) {
+            (None, None, Some(name)) => Question::Function { name, args },
+            (Some(name), None, None) => Question::Table { name, query },
+            (None, Some(name), None) => Question::Collection {
                 find: Find::parse(&name, &query)?,
                 query,
             },
-            _ => return Err(ApiError::BadRequest("Name a table or a collection.".into())),
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "Name a table, a collection or a function.".into(),
+                ));
+            }
         };
         let watch = self.live.watch(question, self.wake.clone()).await?;
-        self.watched.insert(id, Watched { watch, sent: None });
+        self.watched.insert(
+            id,
+            Watched {
+                watch,
+                sent: Sent::Nothing,
+            },
+        );
         Ok(())
     }
 
@@ -313,7 +343,11 @@ impl Connection {
             let Some(one) = self.watched.get_mut(&id) else {
                 continue;
             };
-            let answer = match self.live.ask(&self.caller, &one.watch).await {
+            let answer = match self
+                .live
+                .ask(&self.caller, &self.state.engines, &one.watch)
+                .await
+            {
                 Ok(answer) => answer,
                 Err(ApiError::Unavailable(_) | ApiError::Again | ApiError::Internal(_)) => {
                     let signal = one.watch.signal.clone();
@@ -329,23 +363,31 @@ impl Connection {
                     continue;
                 }
             };
-            let marks: Vec<u64> = answer
-                .rows
-                .iter()
-                .map(|row| self.marks.hash_one(row))
-                .collect();
-            let message = match &one.sent {
-                None => format!(
-                    "{{\"type\":\"rows\",\"id\":{id},\"rows\":[{}]}}",
-                    answer.rows.join(",")
+            let marks = &self.marks;
+            let (now, message) = match &answer.found {
+                Found::Rows(rows) => {
+                    let marks: Vec<u64> = rows.iter().map(|row| marks.hash_one(row)).collect();
+                    let (kind, rows) = match &one.sent {
+                        Sent::Rows(before) => ("change", different(before, &marks, rows).join(",")),
+                        _ => ("rows", rows.join(",")),
+                    };
+                    let message = format!(r#"{{"type":"{kind}","id":{id},"rows":[{rows}]}}"#);
+                    (Sent::Rows(marks), message)
+                }
+                Found::Value(value) => (
+                    Sent::Value(marks.hash_one(value)),
+                    format!(r#"{{"type":"value","id":{id},"value":{value}}}"#),
                 ),
-                Some(before) if *before == marks => continue,
-                Some(before) => format!(
-                    "{{\"type\":\"change\",\"id\":{id},\"rows\":[{}]}}",
-                    different(before, &marks, &answer.rows).join(",")
+                // They go on watching: a change may put it right.
+                Found::Problem(error) => (
+                    Sent::Problem(marks.hash_one(error)),
+                    format!(r#"{{"type":"problem","id":{id},"error":{error}}}"#),
                 ),
             };
-            one.sent = Some(marks);
+            if now == one.sent {
+                continue;
+            }
+            one.sent = now;
             send(&mut self.socket, Message::text(message)).await?;
         }
         Ok(())
