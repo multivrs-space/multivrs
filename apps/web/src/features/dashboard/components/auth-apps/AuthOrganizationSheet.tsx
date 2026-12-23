@@ -38,6 +38,10 @@ import type {
 import { readableError } from "@/lib/api/request.client";
 import { cn } from "@/lib/utils";
 import { AuthField } from "./AuthField";
+import {
+  AuthOrganizationDomains,
+  AuthOrganizationTeams,
+} from "./AuthOrganizationGroups";
 import { authRoles } from "./AuthOrganizationRules";
 import { AUTH_PAGE, AuthPager } from "./AuthPager";
 import { hasPages } from "./AuthPages";
@@ -95,6 +99,13 @@ export function AuthOrganizationSheet({
   }
   const call = <T,>(part: string, method: string, body?: unknown) =>
     authRequest<T>(`${path}${part}`, "Nothing was changed", { body, method });
+  const shared = {
+    busy,
+    canEdit: app.canEdit,
+    change: (part: string, method: string, body: unknown, done: string) =>
+      run(() => call(part, method, body), done),
+    path,
+  };
   const who = (member: AuthOrganizationMember) =>
     member.name || member.email || member.user_id;
 
@@ -296,6 +307,30 @@ export function AuthOrganizationSheet({
               ))}
             </ul>
           </Section>
+        ) : null}
+        {rules.teams ? (
+          <AuthOrganizationTeams
+            {...shared}
+            members={members.data?.data ?? []}
+            onMembersChanged={members.reload}
+          />
+        ) : null}
+        {rules.email_domains ? (
+          <AuthOrganizationDomains
+            {...shared}
+            roleName={(key) =>
+              roles.find((role) => role.key === key)?.name || key
+            }
+            roleSelect={(value, onChange) => (
+              <RoleSelect
+                className="w-full"
+                label="Role they get"
+                onChange={onChange}
+                roles={roles}
+                value={value}
+              />
+            )}
+          />
         ) : null}
         {app.canEdit ? (
           <div className="mt-auto border-t border-hairline p-5">

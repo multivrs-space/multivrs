@@ -11,9 +11,12 @@ use crate::passkeys::{self, Answer, Site};
 use crate::providers::{Profile, Provider};
 use crate::ratelimit::{MINUTE, TEN_MINUTES};
 use crate::sessions::{self, Session};
-use crate::users::{self, User, normalize_email};
+use crate::users::{self, Given, User, normalize_email};
 use crate::verify::{self, Ask, Checked, Purpose, Started};
-use crate::{Client, State, audit, crypto, email, invitations, restrictions, second_factor};
+use crate::{
+    Client, State, audit, crypto, email, email_domains, hooks, invitations, restrictions,
+    second_factor,
+};
 
 /// Who is signing in to what.
 #[derive(Clone, Copy)]
@@ -52,6 +55,9 @@ fn limited(state: &State, key: String, limit: u32, window: std::time::Duration) 
 
 /// Whether this address, or this network, has asked for too many codes.
 fn too_many_codes(cx: Context<'_>, email: &str) -> bool {
+    if cx.app.is_test_address(email) {
+        return false;
+    }
     let network = format!("code:ip:{}", cx.client.key());
     limited(cx.state, network, 20, TEN_MINUTES)
         || limited(
@@ -122,6 +128,8 @@ pub async fn password(cx: Context<'_>, typed: &str, password: String) -> anyhow:
         None => None,
     };
     // Checked even when there's no such person, so the time taken says nothing.
+    let old = stored.clone().filter(|hash| !crypto::is_ours(hash));
+    let kept = password.clone();
     let matched = crypto::verify_password(password, stored)
         .await
         .unwrap_or(false);
@@ -133,6 +141,19 @@ pub async fn password(cx: Context<'_>, typed: &str, password: String) -> anyhow:
             "Email or password is incorrect."
         });
     };
+    // Brought over from another service: from now on it's kept our way.
+    if let Some(old) = old {
+        let ours = crypto::hash_password(kept).await?;
+        sqlx::query(
+            "UPDATE identities SET secret = $4 WHERE app_id = $1 AND user_id = $2 AND kind = 'password' AND secret = $3",
+        )
+        .bind(&app.id)
+        .bind(&user.id)
+        .bind(old)
+        .bind(ours)
+        .execute(&state.db)
+        .await?;
+    }
     if user.banned {
         return refused("This account can't sign in.");
     }
@@ -199,7 +220,7 @@ pub async fn check_sign_in_code(cx: Context<'_>, email: &str, code: &str) -> any
                 user: Box::new(user),
                 method: "email_code",
             },
-            Err(reason) => Step::Refused(reason.into()),
+            Err(reason) => Step::Refused(reason),
         },
     )
 }
@@ -258,6 +279,13 @@ pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
     } else {
         None
     };
+    // Asked whether or not they have an account, so a no doesn't tell.
+    let username = username.as_deref();
+    let asked = hooks::before_sign_up(state, app, client, "password", &email, new.name, username);
+    let given = match asked.await {
+        Err(error) if hooks::stopped(&error).is_some() => return refused(error.to_string()),
+        given => given?,
+    };
     let hash = crypto::hash_password(new.password.to_string()).await?;
     let purpose = Purpose::VerifyEmail;
     match existing {
@@ -278,7 +306,7 @@ pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
             if new.accepts_terms {
                 users::accept_terms(&state.db, &user.id).await?;
             }
-            if let Some(username) = &username {
+            if let Some(username) = username {
                 users::set_username(&state.db, &app.id, &user.id, username).await?;
             }
             send_code(cx, purpose, &email, true).await?;
@@ -289,9 +317,10 @@ pub async fn sign_up(cx: Context<'_>, new: SignUp<'_>) -> anyhow::Result<Step> {
             let made = NewUser {
                 verified: false,
                 name: new.name,
-                username: username.as_deref(),
+                username,
                 password_hash: Some(&hash),
                 accepts_terms: new.accepts_terms,
+                given,
             };
             let user = create_user(state, app, &email, made).await?;
             let data = json!({ "method": "password" });
@@ -352,7 +381,7 @@ pub async fn verify_email(cx: Context<'_>, email: &str, code: &str) -> anyhow::R
             user: Box::new(user),
             method: "email_verification",
         },
-        Err(reason) => Step::Refused(reason.into()),
+        Err(reason) => Step::Refused(reason),
     })
 }
 
@@ -447,7 +476,7 @@ pub enum Entered {
     /// New here, and the provider gave no address we can trust.
     NeedsEmail(Box<Profile>),
     /// For them to read.
-    Refused(&'static str),
+    Refused(String),
 }
 
 /// Let in someone a provider says this is. `email` is an address proved to be
@@ -464,7 +493,7 @@ pub async fn enter(
     let (kind, subject) = (provider.id(), profile.subject.as_str());
     if let Some(user) = users::by_provider(db, &app.id, kind, subject).await? {
         if user.banned {
-            return Ok(Entered::Refused("This account can't sign in."));
+            return Ok(Entered::Refused("This account can't sign in.".into()));
         }
         sqlx::query("UPDATE identities SET last_used_at = now() WHERE app_id = $1 AND kind = $2 AND provider_subject = $3")
             .bind(&app.id)
@@ -484,7 +513,9 @@ pub async fn enter(
         })));
     };
     let (user, action, data) = match users::by_email(db, &app.id, &email).await? {
-        Some(user) if user.banned => return Ok(Entered::Refused("This account can't sign in.")),
+        Some(user) if user.banned => {
+            return Ok(Entered::Refused("This account can't sign in.".into()));
+        }
         Some(user) => {
             // Same proved address: the same person. If the account was never
             // verified, its password may be someone else's, so it goes.
@@ -509,11 +540,18 @@ pub async fn enter(
                     }
                     return Ok(Entered::Waiting);
                 }
-                return Ok(Entered::Refused(reason));
+                return Ok(Entered::Refused(reason.into()));
             }
-            let mut tx = db.begin().await?;
             let (name, image) = (profile.name.as_deref(), profile.image_url.as_deref());
-            let user = users::create(&mut tx, &app.id, &email, true, name, image).await?;
+            let given = hooks::before_sign_up(state, app, client, kind, &email, name, None).await;
+            let given = match given {
+                Err(error) if hooks::stopped(&error).is_some() => {
+                    return Ok(Entered::Refused(error.to_string()));
+                }
+                given => given?,
+            };
+            let mut tx = db.begin().await?;
+            let user = users::create(&mut tx, &app.id, &email, true, name, image, &given).await?;
             users::link_provider(&mut tx, &app.id, &user.id, kind, subject, Some(&email)).await?;
             tx.commit().await?;
             (user, "user.created", json!({ "method": kind }))
@@ -616,8 +654,8 @@ pub async fn hold(
     };
     let token = format!("{start}{}", crypto::random_token(32));
     sqlx::query(
-        "INSERT INTO pending_sign_ins (token_hash, app_id, user_id, method, return_to, second, stage, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(mins => $8))",
+        "INSERT INTO pending_sign_ins (token_hash, app_id, user_id, method, return_to, second, stage, expires_at, actor, actor_minutes) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(mins => $8), $9, $10)",
     )
     .bind(crypto::sha256(token.as_bytes()))
     .bind(&app.id)
@@ -627,6 +665,8 @@ pub async fn hold(
     .bind(&held.second)
     .bind(stage.as_str())
     .bind(minutes)
+    .bind(&held.actor)
+    .bind(held.actor_minutes)
     .execute(&state.db)
     .await?;
     Ok(token)
@@ -640,6 +680,18 @@ pub struct Held {
     pub return_to: String,
     /// The second step they've passed already.
     pub second: Option<String>,
+    /// Set when it's for one of the app's own people to act as this user.
+    pub actor: Option<String>,
+    pub actor_minutes: Option<i32>,
+}
+
+impl Held {
+    pub fn acting(&self) -> Option<Acting<'_>> {
+        Some(Acting {
+            actor: self.actor.as_deref()?,
+            minutes: self.actor_minutes?,
+        })
+    }
 }
 
 pub async fn held(
@@ -649,7 +701,7 @@ pub async fn held(
     token: &str,
 ) -> sqlx::Result<Option<Held>> {
     sqlx::query_as(
-        "SELECT user_id, method, return_to, second FROM pending_sign_ins \
+        "SELECT user_id, method, return_to, second, actor, actor_minutes FROM pending_sign_ins \
          WHERE token_hash = $1 AND app_id = $2 AND stage = $3 AND expires_at > now()",
     )
     .bind(crypto::sha256(token.as_bytes()))
@@ -668,7 +720,7 @@ pub async fn spend(
 ) -> sqlx::Result<Option<Held>> {
     sqlx::query_as(
         "DELETE FROM pending_sign_ins WHERE token_hash = $1 AND app_id = $2 AND stage = $3 AND expires_at > now() \
-         RETURNING user_id, method, return_to, second",
+         RETURNING user_id, method, return_to, second, actor, actor_minutes",
     )
     .bind(crypto::sha256(token.as_bytes()))
     .bind(&app.id)
@@ -826,8 +878,21 @@ pub async fn start_session(
         method,
         second,
         two_factor,
+        acting,
     } = signed_in;
-    let made = sessions::create(&state.db, app, &user.id, client, two_factor).await?;
+    if let Some(Acting { actor, .. }) = acting {
+        let made = sessions::create(&state.db, app, &user.id, client, two_factor, acting).await?;
+        let data = json!({ "actor": actor, "session_id": made.0.id });
+        let who = Some(user.id.as_str());
+        audit::log(&state.db, &app.id, who, "user.acted_as", client, data).await;
+        return Ok(made);
+    }
+    if let Some(id) = email_domains::join_on_sign_in(&state.db, app, &user.id).await? {
+        let data = json!({ "organization_id": id, "by": "email_domain" });
+        let who = Some(user.id.as_str());
+        audit::log(&state.db, &app.id, who, "organization.joined", client, data).await;
+    }
+    let made = sessions::create(&state.db, app, &user.id, client, two_factor, None).await?;
     let mut data = json!({ "method": method, "session_id": made.0.id });
     if let Some(second) = second {
         data["second"] = json!(second);
@@ -872,6 +937,7 @@ async fn send_code(
             target: email,
             link_for: links.then_some(browser),
             data: json!({ "return_to": return_to }),
+            fixed: app.is_test_address(email).then_some(verify::TEST_CODE),
         },
     )
     .await?;
@@ -961,6 +1027,16 @@ pub struct SignedIn<'a> {
     pub second: Option<&'a str>,
     /// True after a second step, or a passkey, which is two factors at once.
     pub two_factor: bool,
+    /// Not them at all, but one of the app's own people.
+    pub acting: Option<Acting<'a>>,
+}
+
+/// One of the app's own people, using the app as someone else.
+#[derive(Clone, Copy)]
+pub struct Acting<'a> {
+    pub actor: &'a str,
+    /// How long for, whatever they do.
+    pub minutes: i32,
 }
 
 impl<'a> SignedIn<'a> {
@@ -970,6 +1046,7 @@ impl<'a> SignedIn<'a> {
             method: PASSKEY,
             second: None,
             two_factor: true,
+            acting: None,
         }
     }
 }
@@ -989,10 +1066,10 @@ pub async fn user_for_email(
     client: &Client,
     email: &str,
     method: &str,
-) -> anyhow::Result<Result<User, &'static str>> {
+) -> anyhow::Result<Result<User, String>> {
     if let Some(user) = users::by_email(&state.db, &app.id, email).await? {
         if user.banned {
-            return Ok(Err("This account can't sign in."));
+            return Ok(Err("This account can't sign in.".into()));
         }
         if !user.email_verified {
             claim_unverified(state, app, &user.id).await?;
@@ -1000,9 +1077,18 @@ pub async fn user_for_email(
         return Ok(Ok(user));
     }
     if let Some(reason) = restrictions::refusal(&state.db, app, email).await? {
-        return Ok(Err(reason));
+        return Ok(Err(reason.into()));
     }
-    let user = create_user(state, app, email, NewUser::default()).await?;
+    let given = hooks::before_sign_up(state, app, client, method, email, None, None).await;
+    let given = match given {
+        Err(error) if hooks::stopped(&error).is_some() => return Ok(Err(error.to_string())),
+        given => given?,
+    };
+    let new = NewUser {
+        given,
+        ..Default::default()
+    };
+    let user = create_user(state, app, email, new).await?;
     audit::log(
         &state.db,
         &app.id,
@@ -1021,12 +1107,12 @@ pub async fn verified_user(
     app: &App,
     client: &Client,
     email: &str,
-) -> anyhow::Result<Result<User, &'static str>> {
+) -> anyhow::Result<Result<User, String>> {
     let Some(user) = users::by_email(&state.db, &app.id, email)
         .await?
         .filter(|user| !user.banned)
     else {
-        return Ok(Err("This account can't sign in."));
+        return Ok(Err("This account can't sign in.".into()));
     };
     mark_verified(state, app, &user.id).await?;
     audit::log(
@@ -1078,6 +1164,8 @@ struct NewUser<'a> {
     username: Option<&'a str>,
     password_hash: Option<&'a str>,
     accepts_terms: bool,
+    /// By the app's own server.
+    given: Given,
 }
 
 impl Default for NewUser<'_> {
@@ -1088,6 +1176,7 @@ impl Default for NewUser<'_> {
             username: None,
             password_hash: None,
             accepts_terms: false,
+            given: Given::default(),
         }
     }
 }
@@ -1099,7 +1188,16 @@ async fn create_user(
     new: NewUser<'_>,
 ) -> anyhow::Result<User> {
     let mut tx = state.db.begin().await?;
-    let mut user = users::create(&mut tx, &app.id, email, new.verified, new.name, None).await?;
+    let mut user = users::create(
+        &mut tx,
+        &app.id,
+        email,
+        new.verified,
+        new.name,
+        None,
+        &new.given,
+    )
+    .await?;
     if let Some(username) = new.username {
         sqlx::query("UPDATE users SET username = $2 WHERE id = $1")
             .bind(&user.id)

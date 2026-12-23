@@ -126,7 +126,7 @@ async fn open(
     let return_to = safe_return(link.data["return_to"].as_str());
     match found {
         Ok(Ok(user)) => finish_sign_in(&state, &app, jar, &client, &user, method, &return_to).await,
-        Ok(Err(reason)) => fail(reason),
+        Ok(Err(reason)) => fail(&reason),
         Err(error) => server_error(error),
     }
 }
@@ -137,7 +137,7 @@ pub(super) async fn whose(
     app: &App,
     client: &Client,
     link: &Link,
-) -> (anyhow::Result<Result<User, &'static str>>, &'static str) {
+) -> (anyhow::Result<Result<User, String>>, &'static str) {
     if link.verifies_email {
         let found = verified_user(state, app, client, &link.email).await;
         return (found, "email_verification");
@@ -207,10 +207,11 @@ async fn use_token(
     };
     let signed_in = SignedIn {
         user: &user,
-        method: "sign_in_token",
+        method: &held.method,
         second: None,
         // The app's server vouches for them.
         two_factor: true,
+        acting: held.acting(),
     };
     match open_session(state, app, jar, client, signed_in).await {
         // Checked when the link was made.

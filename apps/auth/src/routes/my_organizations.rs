@@ -14,7 +14,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::organizations::{
     self, ADMIN, By, Details, MANAGE, MANAGE_MEMBERS, Membership, Organization, Which,
 };
-use crate::{State, audit};
+use crate::{State, audit, email_domains, teams};
 
 pub fn router() -> Router<State> {
     const ONE: &str = "/v1/me/organizations/{org}";
@@ -43,7 +43,7 @@ fn done() -> Answer {
 impl Me {
     /// Their place in an organization, or nothing: one they're not in looks
     /// the same as one that doesn't exist.
-    async fn place(&self, id: &str) -> ApiResult<Membership> {
+    pub(super) async fn place(&self, id: &str) -> ApiResult<Membership> {
         organizations::on(&self.app)?;
         organizations::membership(&self.state.db, &self.app.id, &self.user.id, id)
             .await?
@@ -58,7 +58,7 @@ impl Me {
             .any(|has| has == permission)
     }
 
-    async fn place_with(&self, id: &str, permission: &str) -> ApiResult<Membership> {
+    pub(super) async fn place_with(&self, id: &str, permission: &str) -> ApiResult<Membership> {
         let place = self.place(id).await?;
         if self.may(&place, permission) {
             return Ok(place);
@@ -70,7 +70,7 @@ impl Me {
         organizations::find(&self.state.db, &self.app.id, id).await
     }
 
-    async fn log(&self, action: &str, id: &str, name: &str, mut data: Value) {
+    pub(super) async fn log(&self, action: &str, id: &str, name: &str, mut data: Value) {
         data["organization_id"] = json!(id);
         data["name"] = json!(name);
         let (db, who) = (&self.state.db, Some(self.user.id.as_str()));
@@ -86,6 +86,7 @@ fn shown(me: &Me, place: &Membership) -> Value {
         "image_url": place.image_url,
         "public_metadata": place.public_metadata,
         "role": place.role,
+        "teams": place.teams,
         "permissions": me.app.settings.organizations.permissions_of(&place.role),
     })
 }
@@ -104,6 +105,7 @@ async fn mine(me: Me) -> Answer {
         "active": active,
         "data": list,
         "invitations": organizations::waiting_for(db, &app.id, &me.user).await?,
+        "suggestions": email_domains::suggestions(db, app, &me.user.id).await?,
         "can_create": organizations::can_make(db, app, &me.user.id).await?,
     })))
 }
@@ -213,9 +215,17 @@ async fn one(me: Me, Path(id): Path<String>, Query(page): Query<Page>) -> Answer
     body["roles"] = json!(me.app.settings.organizations.all_roles());
     body["can"] = json!({
         "manage": me.may(&place, MANAGE),
+        "manage_domains": me.app.settings.organizations.email_domains && me.may(&place, MANAGE),
+        "manage_teams": me.app.settings.organizations.teams && manages,
         "manage_members": manages,
         "delete": place.role == ADMIN,
     });
+    if me.app.settings.organizations.teams {
+        body["teams"] = json!(teams::list(db, &id).await?);
+    }
+    if me.app.settings.organizations.email_domains && me.may(&place, MANAGE) {
+        body["domains"] = json!(email_domains::list(db, &id).await?);
+    }
     Ok(Json(body))
 }
 

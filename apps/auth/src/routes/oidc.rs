@@ -324,7 +324,11 @@ async fn authorize(
         return Redirect::to(&format!("{screen}?return_to={}", q(&resume))).into_response();
     };
 
-    if let Some(token) = params.guest_token.as_deref().filter(|_| !user.guest) {
+    if let Some(token) = params
+        .guest_token
+        .as_deref()
+        .filter(|_| !user.guest && session.actor.is_none())
+    {
         let joined = async {
             anyhow::Ok(
                 match steps::spend(&state, &app, Stage::Guest, token).await? {
@@ -344,7 +348,7 @@ async fn authorize(
         }
     }
 
-    if app.needs_terms(&user) {
+    if session.actor.is_none() && app.needs_terms(&user) {
         if silent {
             return fail("interaction_required");
         }
@@ -592,6 +596,13 @@ async fn token(
     Ok(response)
 }
 
+/// Say who it really is, the way RFC 8693 does.
+fn acted(token: &mut Value, session: &Session) {
+    if let Some(actor) = &session.actor {
+        token["act"] = json!({ "sub": actor });
+    }
+}
+
 pub async fn access_token(
     state: &State,
     app: &App,
@@ -609,6 +620,7 @@ pub async fn access_token(
             "exp": now + ACCESS_TOKEN_SECONDS,
             "jti": crypto::random_token(12),
     });
+    acted(&mut token, session);
     if user.guest {
         token["guest"] = json!(true);
     }
@@ -666,6 +678,7 @@ async fn template_token(
         "exp": now + template.seconds,
         "jti": crypto::random_token(12),
     });
+    acted(&mut token, &session);
     let working_in = session.organization_id.as_deref();
     let org = organizations::active(&state.db, &app, &user.id, working_in).await?;
     let own = &template.claims;
@@ -698,6 +711,7 @@ async fn id_token(
         "picture": user.image_url,
         "preferred_username": user.username,
     });
+    acted(&mut claims, session);
     if let Some(nonce) = nonce {
         claims["nonce"] = json!(nonce);
     }

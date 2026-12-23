@@ -52,6 +52,8 @@ export interface SessionState {
   user: Profile | null;
   /** The organization they're working in, and what they can do there. */
   organization: ActiveOrganization | null;
+  /** Which of your people it really is, while they're signed in as this user. */
+  actor: string | null;
   /** Why the last sign-in failed, such as "access_denied". */
   error: string | null;
 }
@@ -181,6 +183,7 @@ const SIGNED_OUT: SessionState = {
   sessionId: null,
   user: null,
   organization: null,
+  actor: null,
   error: null,
 };
 
@@ -210,6 +213,14 @@ function isGuest(token: string): boolean {
 function organizationIn(token: string): ActiveOrganization | null {
   try {
     return (decodeJwt(token).claims.org as ActiveOrganization | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function actorIn(token: string): string | null {
+  try {
+    return (decodeJwt(token).claims.act as { sub?: string } | undefined)?.sub ?? null;
   } catch {
     return null;
   }
@@ -346,6 +357,7 @@ export interface InitialSession {
   sessionId: string;
   isGuest?: boolean;
   organization?: ActiveOrganization | null;
+  actor?: string | null;
   user?: Profile | null;
 }
 
@@ -390,6 +402,7 @@ export class ServerSession extends Store implements SessionSource {
               isSignedIn: true,
               isGuest: initial.isGuest ?? false,
               organization: initial.organization ?? null,
+              actor: initial.actor ?? null,
             }
           : SIGNED_OUT,
     );
@@ -438,6 +451,7 @@ export class ServerSession extends Store implements SessionSource {
         userId: body.userId ?? null,
         sessionId: body.sessionId ?? null,
         organization: organizationIn(body.token),
+        actor: actorIn(body.token),
         ...(withProfile ? { user: body.user ?? null } : changed ? { user: null } : {}),
       });
       return body.token;
@@ -709,6 +723,7 @@ export class BrowserSession extends Store implements SessionSource {
       userId,
       sessionId: typeof claims.sid === "string" ? claims.sid : null,
       organization: organizationIn(accessToken),
+      actor: actorIn(accessToken),
       error: null,
       ...(userId !== this.state().userId ? { user: null } : {}),
     });

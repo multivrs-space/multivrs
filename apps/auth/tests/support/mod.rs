@@ -78,6 +78,7 @@ impl Harness {
             },
             leaked_password_check: true,
             leaked_password_url: format!("http://{}/range", fake.addr),
+            dns_url: format!("http://{}/dns", fake.addr),
             dev_google: Some(dev.clone()),
             dev_github: Some(dev),
             shared_origin: format!("http://auth.localhost:{}", addr.port()),
@@ -568,6 +569,7 @@ impl FakeProvider {
             .route("/github/api/user/emails", get(fake_github_emails))
             .route("/google/certs", get(fake_google_certs))
             .route("/range/{prefix}", get(fake_range))
+            .route("/dns", get(fake_dns))
             .with_state(fake.clone());
         tokio::spawn(async move { axum::serve(listener, router).await });
         fake
@@ -576,6 +578,20 @@ impl FakeProvider {
     pub fn set_next(&self, provider: &str, profile: Value) {
         self.next.lock().unwrap().insert(provider.into(), profile);
     }
+}
+
+/// Answers with whatever TXT record a test set for that name.
+async fn fake_dns(
+    AxState(fake): AxState<FakeProvider>,
+    Query(asked): Query<HashMap<String, String>>,
+) -> Json<Value> {
+    let next = fake.next.lock().unwrap();
+    let answer: Vec<Value> = next
+        .get(&format!("dns:{}", asked["name"]))
+        .map(|value| json!({ "type": 16, "data": format!("\"{}\"", value.as_str().unwrap()) }))
+        .into_iter()
+        .collect();
+    Json(json!({ "Status": 0, "Answer": answer }))
 }
 
 async fn fake_authorize(

@@ -14,12 +14,17 @@ pub mod config;
 pub mod cookies;
 pub mod crypto;
 pub mod email;
+pub mod email_domains;
 pub mod error;
 pub mod google;
 pub mod guests;
+pub mod hooks;
 pub mod html;
+pub mod import;
 pub mod invitations;
 pub mod keys;
+pub mod log_stream;
+pub mod openapi;
 pub mod organizations;
 pub mod outside;
 pub mod passkeys;
@@ -30,6 +35,7 @@ pub mod routes;
 pub mod second_factor;
 pub mod sessions;
 pub mod steps;
+pub mod teams;
 pub mod users;
 pub mod verify;
 pub mod views;
@@ -122,17 +128,22 @@ pub fn router(state: State) -> Router {
             )),
         )
         .merge(
-            routes::my_organizations::router().layer(axum::middleware::from_fn_with_state(
-                state.clone(),
-                routes::oidc::browser_access,
-            )),
+            routes::my_organizations::router()
+                .merge(routes::groups::mine())
+                .layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    routes::oidc::browser_access,
+                )),
         )
         .merge(routes::server::router())
+        .merge(openapi::router())
         .merge(routes::organizations::router())
+        .merge(routes::groups::router())
         .merge(routes::admin::router())
         .merge(routes::admin_activity::router())
         .merge(routes::admin_invitations::router())
         .merge(routes::admin_webhooks::router())
+        .merge(routes::admin_hooks::router())
         .merge(routes::admin_sender::router())
         .merge(routes::assets::router())
         .layer(axum::middleware::from_fn(words::speak))
@@ -227,6 +238,7 @@ pub const KEEP_ACTIVITY_DAYS: i32 = 400;
 
 pub async fn serve(state: State, listener: tokio::net::TcpListener) -> std::io::Result<()> {
     tokio::spawn(webhooks::run(state.clone()));
+    tokio::spawn(log_stream::run(state.clone()));
     axum::serve(
         listener,
         router(state).into_make_service_with_connect_info::<SocketAddr>(),

@@ -12,6 +12,8 @@ pub struct User {
     pub id: String,
     #[serde(skip)]
     pub app_id: String,
+    /// The app's own id for them, from before they came here.
+    pub external_id: Option<String>,
     pub email: Option<String>,
     pub email_verified: bool,
     pub username: Option<String>,
@@ -43,7 +45,7 @@ pub struct Identity {
     pub last_used_at: Option<DateTime<Utc>>,
 }
 
-pub const USER_COLUMNS: &str = "id, app_id, email, email_verified, username, name, image_url, public_metadata, \
+pub const USER_COLUMNS: &str = "id, app_id, external_id, email, email_verified, username, name, image_url, public_metadata, \
     private_metadata, unsafe_metadata, banned, guest, legal_accepted_at, created_at, updated_at, last_active_at, last_sign_in_at";
 
 pub fn normalize_email(email: &str) -> Option<String> {
@@ -54,6 +56,7 @@ pub fn normalize_email(email: &str) -> Option<String> {
         && domain.contains('.')
         && !domain.starts_with('.')
         && !domain.ends_with('.')
+        && !domain.contains('@')
         && email.len() <= 254
         && !email
             .chars()
@@ -158,6 +161,21 @@ pub async fn by_email(db: &PgPool, app_id: &str, email: &str) -> sqlx::Result<Op
     .await
 }
 
+/// What the app's own server gives a new user.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Given {
+    pub name: Option<String>,
+    pub public_metadata: Option<Value>,
+    pub private_metadata: Option<Value>,
+    pub unsafe_metadata: Option<Value>,
+}
+
+pub const METADATA_BYTES: usize = 8 * 1024;
+
+pub fn metadata_ok(value: &Value) -> bool {
+    value.is_object() && value.to_string().len() <= METADATA_BYTES
+}
+
 pub async fn create(
     tx: &mut Transaction<'_, Postgres>,
     app_id: &str,
@@ -165,18 +183,23 @@ pub async fn create(
     email_verified: bool,
     name: Option<&str>,
     image_url: Option<&str>,
+    given: &Given,
 ) -> sqlx::Result<User> {
     invitations::joined(tx, app_id, email).await?;
     sqlx::query_as(&format!(
-        "INSERT INTO users (id, app_id, email, email_verified, name, image_url) VALUES ($1, $2, $3, $4, $5, $6) \
+        "INSERT INTO users (id, app_id, email, email_verified, name, image_url, public_metadata, private_metadata, unsafe_metadata) \
+         VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, '{{}}'::jsonb), coalesce($8, '{{}}'::jsonb), coalesce($9, '{{}}'::jsonb)) \
          RETURNING {USER_COLUMNS}"
     ))
     .bind(crypto::new_id("user"))
     .bind(app_id)
     .bind(email)
     .bind(email_verified)
-    .bind(name)
+    .bind(given.name.as_deref().or(name))
     .bind(image_url)
+    .bind(&given.public_metadata)
+    .bind(&given.private_metadata)
+    .bind(&given.unsafe_metadata)
     .fetch_one(&mut **tx)
     .await
 }

@@ -5,11 +5,13 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DashDialogHeader } from "@/components/dashboard/DashDialogHeader";
 import { DASH_DIALOG, DASH_FIELD } from "@/components/dashboard/menu";
 import {
+  LiveAtSign,
   LiveKeyRound,
   LiveNetwork,
   LivePlus,
   LiveShieldCheck,
   LiveTrash,
+  LiveUsers,
   LiveUsersRound,
 } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
@@ -87,6 +89,48 @@ export function AuthOrganizationRules({
           description="Off, only this dashboard and your server can make one."
           icon={LiveUsersRound}
           title="People can create organizations"
+        />
+      </SettingsCard>
+      <SettingsCard id="organization-teams">
+        <SettingsCardBody
+          aside={
+            <Switch
+              aria-label="Teams"
+              checked={rules.teams === true}
+              disabled={busy}
+              onCheckedChange={(value) =>
+                void onChange(
+                  { teams: value },
+                  value ? "Teams are on" : "Teams are off",
+                )
+              }
+            />
+          }
+          description="Organizations can put their people in teams, such as Design or Support. Your code sees them in the token."
+          icon={LiveUsers}
+          title="Teams"
+        />
+      </SettingsCard>
+      <SettingsCard id="organization-domains">
+        <SettingsCardBody
+          aside={
+            <Switch
+              aria-label="Joining by email domain"
+              checked={rules.email_domains === true}
+              disabled={busy}
+              onCheckedChange={(value) =>
+                void onChange(
+                  { email_domains: value },
+                  value
+                    ? "Organizations can add their email domain"
+                    : "Joining by email domain is off",
+                )
+              }
+            />
+          }
+          description="An organization proves a domain such as acme.com is its own, and people with an address there join without an invitation."
+          icon={LiveAtSign}
+          title="Joining by email domain"
         />
       </SettingsCard>
       <SettingsCard id="organizations-off">

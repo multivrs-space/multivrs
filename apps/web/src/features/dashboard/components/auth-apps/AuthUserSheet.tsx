@@ -17,6 +17,7 @@ import {
 } from "@/features/dashboard/lib/relative-time";
 import type { AuthUserDetail } from "@/features/dashboard/types/auth-app.types";
 import { readableError } from "@/lib/api/request.client";
+import { ActAsUserDialog } from "./ActAsUserDialog";
 import { AuthUserAvatar } from "./AuthUserAvatar";
 import { AuthUserStatus } from "./AuthUsers";
 import { authRequest, useAuthResource } from "./auth-api";
@@ -44,6 +45,7 @@ export function AuthUserSheet({
     "This person didn't load",
   );
   const [confirm, setConfirm] = useState<Action | null>(null);
+  const [acting, setActing] = useState(false);
   const [busy, setBusy] = useState(false);
   const user = data?.user;
   const label = user ? user.name || user.email || user.id : "User";
@@ -140,6 +142,17 @@ export function AuthUserSheet({
                   </code>
                   <CopyButton className="-my-1 shrink-0" text={user.id} />
                 </Fact>
+                {user.external_id ? (
+                  <Fact label="Your ID for them">
+                    <code className="truncate font-geist-mono text-[11.5px]">
+                      {user.external_id}
+                    </code>
+                    <CopyButton
+                      className="-my-1 shrink-0"
+                      text={user.external_id}
+                    />
+                  </Fact>
+                ) : null}
               </dl>
             </Section>
             <Section title="Signs in with">
@@ -247,6 +260,16 @@ export function AuthUserSheet({
             <Metadata title="Unsafe metadata" value={user.unsafe_metadata} />
             {canEdit ? (
               <div className="mt-auto flex flex-wrap gap-2 border-t border-hairline p-5">
+                {user.banned ? null : (
+                  <Button
+                    disabled={busy}
+                    onClick={() => setActing(true)}
+                    size="sm"
+                    variant="raised"
+                  >
+                    Sign in as them
+                  </Button>
+                )}
                 {user.banned ? (
                   <Button
                     disabled={busy}
@@ -288,6 +311,13 @@ export function AuthUserSheet({
             ) : null}
           </>
         )}
+        {acting ? (
+          <ActAsUserDialog
+            name={label}
+            onClose={() => setActing(false)}
+            path={path}
+          />
+        ) : null}
         <ConfirmDialog
           busy={busy}
           confirmLabel="Ban"

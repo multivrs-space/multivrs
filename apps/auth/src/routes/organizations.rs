@@ -19,9 +19,12 @@ use crate::error::{ApiError, ApiResult};
 use crate::organizations::{self, By, Details, MEMBER, Organization};
 use crate::{Client, State, audit};
 
+/// The app's server, then the dashboard.
+pub(super) const BASES: [&str; 2] = ["/v1/organizations", "/admin/apps/{app}/organizations"];
+
 pub fn router() -> Router<State> {
     let mut all = Router::new();
-    for base in ["/v1/organizations", "/admin/apps/{app}/organizations"] {
+    for base in BASES {
         all = all
             .route(base, get(list).post(create))
             .route(
@@ -46,9 +49,9 @@ pub fn router() -> Router<State> {
 }
 
 /// Whoever holds the app's secret key, or the dashboard.
-struct Operator {
-    state: State,
-    app: App,
+pub(super) struct Operator {
+    pub state: State,
+    pub app: App,
     client: Client,
     admin: Option<Admin>,
     path: HashMap<String, String>,
@@ -84,15 +87,15 @@ impl FromRequestParts<State> for Operator {
 }
 
 impl Operator {
-    fn part(&self, name: &str) -> &str {
+    pub fn part(&self, name: &str) -> &str {
         self.path.get(name).map_or("", String::as_str)
     }
 
-    async fn organization(&self) -> ApiResult<Organization> {
+    pub async fn organization(&self) -> ApiResult<Organization> {
         organizations::find(&self.state.db, &self.app.id, self.part("org")).await
     }
 
-    async fn log(&self, user_id: Option<&str>, action: &str, mut data: Value) {
+    pub async fn log(&self, user_id: Option<&str>, action: &str, mut data: Value) {
         if let Some(admin) = &self.admin {
             return admin
                 .log(&self.state, &self.app.id, user_id, action, data)
@@ -262,7 +265,7 @@ async fn of_user(op: Operator) -> ApiResult<Json<Value>> {
     let list: Vec<Value> = list
         .iter()
         .map(|m| {
-            json!({ "id": m.id, "slug": m.slug, "name": m.name, "image_url": m.image_url, "role": m.role })
+            json!({ "id": m.id, "slug": m.slug, "name": m.name, "image_url": m.image_url, "role": m.role, "teams": m.teams })
         })
         .collect();
     Ok(Json(json!({ "data": list })))

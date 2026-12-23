@@ -23,6 +23,11 @@ export const authOrganizationIdSchema = z
 export const authOrganizationInvitationIdSchema = z
   .string()
   .regex(/^oinv_[A-Za-z0-9]{1,60}$/);
+export const authOrganizationDomainIdSchema = z
+  .string()
+  .regex(/^odom_[A-Za-z0-9]{1,60}$/);
+export const authTeamIdSchema = z.string().regex(/^team_[A-Za-z0-9]{1,60}$/);
+export const authHookKindSchema = z.enum(["sign_up", "sign_in"]);
 export const authWebhookIdSchema = z.string().regex(/^wh_[A-Za-z0-9]{1,60}$/);
 export const authDeliveryIdSchema = z.string().regex(/^evt_[A-Za-z0-9]{1,60}$/);
 export const authProviderSchema = z.string().regex(/^[a-z0-9_-]{1,60}$/);
@@ -130,6 +135,8 @@ export const authAppSettingsPatchSchema = z.strictObject({
     .strictObject({
       enabled: z.boolean(),
       people_can_create: z.boolean(),
+      email_domains: z.boolean(),
+      teams: z.boolean(),
       permissions: z.array(z.string().max(60)).max(100),
       roles: z
         .array(
@@ -252,6 +259,48 @@ export const inviteToAuthOrganizationSchema = inviteAuthUsersSchema.extend({
 });
 
 export const authOrganizationRoleSchema = z.object({ role: roleKey });
+
+const domainMode = z.enum(["join", "suggest"]);
+
+export const addAuthOrganizationDomainSchema = z.object({
+  domain: z.string().trim().min(1, "Enter a domain").max(253),
+  mode: domainMode,
+  role: roleKey,
+});
+
+export const updateAuthOrganizationDomainSchema = z
+  .object({ mode: domainMode, role: roleKey })
+  .partial();
+
+export const authTeamSchema = z.object({ name: organizationName });
+
+export const actAsAuthUserSchema = z.object({
+  minutes: z.number().int().min(1).max(480),
+});
+
+/** The Auth service checks each person and says what's wrong with one. */
+export const importAuthUsersSchema = z.object({
+  users: z
+    .array(z.record(z.string().max(60), z.unknown()))
+    .min(1)
+    .max(100),
+});
+
+const outsideUrl = z.string().trim().min(1, "Enter an address").max(2000);
+
+export const saveAuthHookSchema = z.object({
+  url: outsideUrl,
+  enabled: z.boolean(),
+  let_in: z.boolean(),
+});
+
+export const saveAuthLogStreamSchema = z.object({
+  url: outsideUrl,
+  enabled: z.boolean(),
+  /** Left out, the saved one stays; empty, it's taken away. */
+  authorization: z.string().max(2000).optional(),
+  from_start: z.boolean().optional(),
+});
 
 export const authLogQuerySchema = z.object({
   kind: z.enum(["all", "users", "failures", "dashboard"]).catch("all"),

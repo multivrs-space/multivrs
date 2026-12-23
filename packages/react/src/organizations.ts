@@ -13,6 +13,15 @@ export interface MyOrganization {
   publicMetadata: Record<string, unknown>;
   role: string;
   permissions: string[];
+  /** The short names of the teams they're in. */
+  teams: string[];
+}
+
+/** One they can join because of their email address. */
+export interface OrganizationSuggestion {
+  organizationId: string;
+  organizationName: string;
+  organizationImageUrl: string | null;
 }
 
 export interface MyInvitation {
@@ -32,6 +41,8 @@ export interface UseOrganizations {
   organizations: MyOrganization[];
   /** Waiting for their answer. */
   invitations: MyInvitation[];
+  /** They can join these because of their email address. */
+  suggestions: OrganizationSuggestion[];
   canCreate: boolean;
   /** Work in another one, or in none with null. */
   switchTo(id: string | null): Promise<void>;
@@ -40,6 +51,8 @@ export interface UseOrganizations {
   /** Join, and start working in it. */
   accept(invitationId: string): Promise<void>;
   decline(invitationId: string): Promise<void>;
+  /** Join one of the `suggestions`, and start working in it. */
+  join(organizationId: string): Promise<void>;
   reload(): Promise<void>;
 }
 
@@ -51,6 +64,7 @@ interface Told {
   public_metadata: Record<string, unknown>;
   role: string;
   permissions: string[];
+  teams?: string[];
 }
 
 interface Listed {
@@ -62,6 +76,11 @@ interface Listed {
     organization_name: string;
     organization_image_url: string | null;
     role: string;
+  }[];
+  suggestions?: {
+    organization_id: string;
+    organization_name: string;
+    organization_image_url: string | null;
   }[];
   can_create?: boolean;
 }
@@ -104,6 +123,7 @@ export function useOrganizations(): UseOrganizations {
     publicMetadata: one.public_metadata,
     role: one.role,
     permissions: one.permissions,
+    teams: one.teams ?? [],
   }));
   return {
     isLoaded: !!listed,
@@ -117,12 +137,18 @@ export function useOrganizations(): UseOrganizations {
       organizationImageUrl: one.organization_image_url,
       role: one.role,
     })),
+    suggestions: (listed?.suggestions ?? []).map((one) => ({
+      organizationId: one.organization_id,
+      organizationName: one.organization_name,
+      organizationImageUrl: one.organization_image_url,
+    })),
     canCreate: listed?.can_create ?? false,
     switchTo: (id) => change("/organizations/switch", { organization_id: id }),
     create: ({ name, slug, imageUrl }) =>
       change("/organizations", { name, slug, image_url: imageUrl }),
     accept: (id) => change("/organizations/answer", { invitation_id: id, accept: true }),
     decline: (id) => change("/organizations/answer", { invitation_id: id, accept: false }, false),
+    join: (id) => change(`/organizations/${encodeURIComponent(id)}/join`, {}),
     reload: load,
   };
 }

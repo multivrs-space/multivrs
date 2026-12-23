@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { verifyWebhook } from "../src";
+import { verifyHook, verifyLogs, verifyWebhook } from "../src";
 
 const SECRET = `whsec_${btoa("a-secret-only-for-this-test-file")}`;
 
@@ -48,5 +48,24 @@ describe("verifyWebhook", () => {
     );
     expect(await code({ headers: {}, body: BODY })).toBe("invalid_webhook");
     expect(await code({ headers, body: BODY }, "")).toBe("config");
+  });
+});
+
+describe("other signed requests", () => {
+  test("hooks and logs are checked the same way", async () => {
+    const asked = JSON.stringify({
+      type: "before.sign_up",
+      timestamp: "now",
+      data: { email: "a@b.co" },
+    });
+    const hook = await verifyHook(
+      { headers: await signed(asked), body: asked },
+      { secret: SECRET },
+    );
+    expect(hook).toMatchObject({ id: "evt_1", type: "before.sign_up", data: { email: "a@b.co" } });
+    const lines = JSON.stringify([{ id: 7, action: "session.created" }]);
+    const headers = await signed(lines);
+    expect((await verifyLogs({ headers, body: lines }, { secret: SECRET }))[0]?.id).toBe(7);
+    await expect(verifyLogs({ headers, body: asked }, { secret: SECRET })).rejects.toThrow("match");
   });
 });

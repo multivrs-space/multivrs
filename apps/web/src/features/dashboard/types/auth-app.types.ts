@@ -118,6 +118,10 @@ export interface AuthOrganizationSettings {
   enabled: boolean;
   /** People can make their own, not only the app's servers. */
   people_can_create: boolean;
+  /** People with an address at an organization's own domain can join it. */
+  email_domains: boolean;
+  /** Organizations can put their people in teams. */
+  teams: boolean;
   /** The app's own, such as `invoices:write`. */
   permissions: string[];
   /** Besides admin and member. One called `member` changes what members can do. */
@@ -139,7 +143,59 @@ export interface AuthOrganizationMember {
   name: string | null;
   image_url: string | null;
   role: string;
+  /** The short names of the teams they're in. */
+  teams: string[];
   joined_at: string;
+}
+
+export interface AuthOrganizationDomain {
+  id: string;
+  domain: string;
+  /** Join by themselves when they sign in, or be offered to. */
+  mode: "join" | "suggest";
+  role: string;
+  verified_at: string | null;
+  /** The DNS record to add, until it's verified. */
+  record: { type: string; name: string; value: string } | null;
+}
+
+export interface AuthTeam {
+  id: string;
+  slug: string;
+  name: string;
+  members: number;
+}
+
+export type AuthHookKind = "sign_up" | "sign_in";
+
+/** An address of the app's own that is asked before someone gets in. */
+export interface AuthHook {
+  kind: AuthHookKind;
+  url: string;
+  enabled: boolean;
+  /** Let people in when it doesn't answer. */
+  let_in: boolean;
+  last_error: string | null;
+  last_error_at: string | null;
+}
+
+export type AuthHookTest =
+  | { ok: true; allow: boolean; message: string | null }
+  | { ok: false; error: string };
+
+export interface AuthLogStream {
+  url: string;
+  enabled: boolean;
+  has_authorization: boolean;
+  last_sent_at: string | null;
+  last_error: string | null;
+  /** Entries still to send, counted up to 10,000. */
+  waiting: number;
+}
+
+export interface AuthImportResult {
+  created: { index: number; id: string }[];
+  skipped: { index: number; reason: string }[];
 }
 
 export interface AuthOrganizationInvitation {
@@ -307,6 +363,8 @@ export interface AuthSecretKey {
 
 export interface AuthUser {
   id: string;
+  /** The app's own id for them. */
+  external_id?: string | null;
   email: string | null;
   email_verified: boolean;
   username: string | null;

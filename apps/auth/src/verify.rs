@@ -42,7 +42,12 @@ pub struct Ask<'a> {
     pub link_for: Option<&'a str>,
     /// Kept for whoever opens the link.
     pub data: Value,
+    /// A code known beforehand, for test users.
+    pub fixed: Option<&'static str>,
 }
+
+/// What every test user's code is.
+pub const TEST_CODE: &str = "424242";
 
 pub enum Started {
     Sent {
@@ -69,6 +74,7 @@ pub async fn start(
         target,
         link_for,
         data,
+        fixed,
     }: Ask<'_>,
 ) -> sqlx::Result<Started> {
     let browser = link_for.map(|token| crypto::sha256(token.as_bytes()));
@@ -112,7 +118,7 @@ pub async fn start(
     .bind(target)
     .execute(&mut *tx)
     .await?;
-    let code = crypto::six_digit_code();
+    let code = fixed.map_or_else(crypto::six_digit_code, str::to_string);
     let link = link_for.map(|_| crypto::random_token(32));
     sqlx::query(&format!(
         "INSERT INTO verifications (id, app_id, purpose, target, code_hash, data, link_hash, browser_hash, expires_at) \

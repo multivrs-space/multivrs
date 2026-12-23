@@ -16,6 +16,8 @@ export interface Claims {
   nbf?: number;
   /** The organization they're working in, when your app has those. */
   org?: ActiveOrganization;
+  /** Set while one of your own people is signed in as this user. `sub` says who. */
+  act?: { sub: string };
   [claim: string]: unknown;
 }
 
@@ -26,12 +28,16 @@ export interface ActiveOrganization {
   /** `admin`, `member` or one of your own. */
   role: string;
   permissions: string[];
+  /** The short names of the teams they're in, when your app has teams on. */
+  teams?: string[];
 }
 
 /** What to ask of someone, in the organization they're working in. */
 export interface Needs {
   role?: string;
   permission?: string;
+  /** The short name of a team they have to be in. */
+  team?: string;
 }
 
 /**
@@ -46,7 +52,8 @@ export function allows(claims: { org?: unknown } | null | undefined, needs: Need
   if (!org) return false;
   return (
     (needs.role === undefined || org.role === needs.role) &&
-    (needs.permission === undefined || !!org.permissions?.includes(needs.permission))
+    (needs.permission === undefined || !!org.permissions?.includes(needs.permission)) &&
+    (needs.team === undefined || !!org.teams?.includes(needs.team))
   );
 }
 

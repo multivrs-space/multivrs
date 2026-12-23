@@ -19,6 +19,8 @@ export interface WebhookSession {
   user_id: string;
   ip: string | null;
   user_agent: string | null;
+  /** Which of your people it really is, when they're signed in as the user. */
+  actor?: string | null;
   created_at: string;
   ended_at: string | null;
 }
@@ -58,6 +60,44 @@ export type WebhookEvent =
     >
   | Sent<"test", { message: string }>;
 
+interface Asking {
+  /** `password`, `email_code`, `google` and so on. */
+  method: string;
+  email: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  /** From the Test button in your dashboard: nobody is really signing in. */
+  test?: true;
+}
+
+/** What Auth asks your server before it lets someone in. Answer within 5 seconds. */
+export type HookRequest =
+  | Sent<"before.sign_up", Asking & { name: string | null; username?: string | null }>
+  | Sent<"before.sign_in", Asking & { user: User }>;
+
+/** Your answer, as JSON. */
+export interface HookAnswer {
+  allow: boolean;
+  /** When you say no: what to tell them. */
+  message?: string;
+  /** For `before.sign_up`: what the new account starts with. */
+  user?: Partial<Pick<User, "name" | "public_metadata" | "private_metadata" | "unsafe_metadata">>;
+}
+
+/** One line of your app's activity log, as log export sends it. */
+export interface LogEntry {
+  /** Goes up with each one, so you can skip those you already have. */
+  id: number;
+  action: string;
+  user_id: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  data: Record<string, unknown>;
+  at: string;
+}
+
+type Signed = Request | { headers: Headers | Record<string, unknown>; body: string };
+
 /** A signed request older than this could be someone replaying it. */
 const TOLERANCE_SECONDS = 5 * 60;
 
@@ -79,12 +119,47 @@ function decode(value: string): Uint8Array<ArrayBuffer> {
  * raw body for frameworks that have already read it.
  */
 export async function verifyWebhook(
-  request: Request | { headers: Headers | Record<string, unknown>; body: string },
+  request: Signed,
   options: { secret: string },
 ): Promise<WebhookEvent> {
+  const { id, body } = await checked(request, options);
+  return { ...(JSON.parse(body) as Omit<WebhookEvent, "id">), id } as WebhookEvent;
+}
+
+/**
+ * What Auth is asking, checked, before someone signs up or in:
+ *
+ *   export async function POST(request: Request) {
+ *     const asked = await verifyHook(request, { secret: process.env.SIGN_UP_HOOK_SECRET! });
+ *     const allow = asked.data.email?.endsWith("@acme.com") ?? false;
+ *     const answer: HookAnswer = { allow, message: "Use your Acme address." };
+ *     return Response.json(answer);
+ *   }
+ */
+export async function verifyHook(
+  request: Signed,
+  options: { secret: string },
+): Promise<HookRequest> {
+  const { id, body } = await checked(request, options);
+  return { ...(JSON.parse(body) as Omit<HookRequest, "id">), id } as HookRequest;
+}
+
+/** Log entries that log export sent, oldest first, checked. */
+export async function verifyLogs(
+  request: Signed,
+  options: { secret: string },
+): Promise<LogEntry[]> {
+  const { body } = await checked(request, options);
+  return JSON.parse(body) as LogEntry[];
+}
+
+async function checked(
+  request: Signed,
+  options: { secret: string },
+): Promise<{ id: string; body: string }> {
   const secret = options.secret?.trim();
   if (!secret) {
-    throw new AuthError("config", "verifyWebhook needs the webhook's signing secret (whsec_…)");
+    throw new AuthError("config", "A signed request needs its signing secret (whsec_…)");
   }
   const { headers } = request;
   const header = (name: string): string => {
@@ -113,7 +188,7 @@ export async function verifyWebhook(
     if (version !== "v1" || !signature) continue;
     // The platform compares in constant time.
     if (await crypto.subtle.verify("HMAC", key, decode(signature), signed)) {
-      return { ...(JSON.parse(body) as Omit<WebhookEvent, "id">), id } as WebhookEvent;
+      return { id, body };
     }
   }
   return refuse("The webhook's signature doesn't match its secret");

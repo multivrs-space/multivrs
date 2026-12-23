@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ActiveOrganization } from "@multivrs/auth";
 import { renderToString } from "react-dom/server";
-import { MultivrsProvider, Protect, useAuth } from "../src";
+import { ActingBanner, MultivrsProvider, Protect, useAuth } from "../src";
+import { Domains, Teams } from "../src/organization-groups";
 import { roleName } from "../src/organization-switcher";
 import { joinFromLink } from "../src/organizations";
 import type { SessionSource, SessionState } from "../src/session";
@@ -49,6 +50,71 @@ describe("what a role allows", () => {
     expect(roleName("lead", t, [{ key: "lead", name: "Team lead" }])).toBe("Team lead");
     expect(roleName("team-lead", t)).toBe("Team lead");
     expect(roleName("member", t, [{ key: "member", name: "Guest" }])).toBe("Guest");
+  });
+});
+
+describe("teams, domains and signing in as someone", () => {
+  const part = {
+    t: ((words: string) => words) as never,
+    busy: false,
+    open: null,
+    toggle: () => {},
+    change: async () => {},
+  };
+
+  test("Protect asks for a team", () => {
+    const at = { ...org, teams: ["design"] };
+    expect(page(at, <Protect team="design">in</Protect>)).toBe("in");
+    expect(page(at, <Protect team="support">in</Protect>)).toBe("");
+    expect(page(org, <Protect team="design">in</Protect>)).toBe("");
+  });
+
+  test("the banner shows only while someone is acting", () => {
+    const at = (actor?: string) =>
+      renderToString(
+        <MultivrsProvider
+          initialSession={{ userId: "user_1", sessionId: "s", organization: null, actor }}
+        >
+          <ActingBanner />
+        </MultivrsProvider>,
+      );
+    expect(at()).toBe("");
+    expect(at("ada@agency.example")).toContain("ada@agency.example, you");
+  });
+
+  test("only people who manage can change teams", () => {
+    const teams = [{ id: "team_1", slug: "design", name: "Design", members: 2 }];
+    const show = (manages: boolean) =>
+      renderToString(<Teams {...part} manages={manages} members={[]} more={false} teams={teams} />);
+    expect(show(false)).toContain("Design");
+    expect(show(true).match(/<button/g)?.length ?? 0).toBeGreaterThan(
+      show(false).match(/<button/g)?.length ?? 0,
+    );
+  });
+
+  test("a domain shows its record until it's proved", () => {
+    const one = { id: "odom_1", domain: "acme.com", mode: "join", role: "member" } as const;
+    const show = (proved: boolean) =>
+      renderToString(
+        <Domains
+          {...part}
+          domains={[
+            {
+              ...one,
+              verified_at: proved ? "2026-12-01T00:00:00Z" : null,
+              record: proved
+                ? null
+                : { type: "TXT", name: "_multivrs.acme.com", value: "multivrs-verify=x" },
+            },
+          ]}
+          mayGive={() => true}
+          open="odom_1"
+          options={null}
+          roleName={(key) => key}
+        />,
+      );
+    expect(show(false)).toContain("acme.com");
+    expect(show(true)).not.toContain("multivrs-verify");
   });
 });
 

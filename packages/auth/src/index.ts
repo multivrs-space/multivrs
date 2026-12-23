@@ -7,16 +7,22 @@ export {
   switchAccount,
 } from "./accounts";
 export {
+  type ActAsLink,
   Auth,
   type AuthConfig,
   createAuth,
+  type DomainMode,
   type FlowOptions,
   type FlowResult,
   type FlowStep,
+  type ImportedUser,
+  type ImportResult,
   type Organization,
   type OrganizationDetails,
+  type OrganizationDomain,
   type OrganizationInvitation,
   type OrganizationMember,
+  type OrganizationTeam,
   type Profile,
   type Provider,
   type ProviderButton,
@@ -31,6 +37,11 @@ export { AuthError, type AuthErrorCode } from "./errors";
 export { type ActiveOrganization, allows, type Claims, decodeJwt, type Needs } from "./jwt";
 export { type Challenge, solveChallenge } from "./proof";
 export {
+  type HookAnswer,
+  type HookRequest,
+  type LogEntry,
+  verifyHook,
+  verifyLogs,
   verifyWebhook,
   type WebhookEvent,
   type WebhookOrganization,

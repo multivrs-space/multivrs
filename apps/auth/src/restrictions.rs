@@ -43,6 +43,10 @@ fn domain(email: &str) -> &str {
         .unwrap_or("")
 }
 
+pub fn is_disposable(domain: &str) -> bool {
+    DISPOSABLE_DOMAINS.contains(&domain)
+}
+
 /// An entry matches an exact address, or a whole domain written `@domain`.
 fn listed(list: &[String], email: &str) -> bool {
     let domain = domain(email);
@@ -63,7 +67,7 @@ pub fn blocked(settings: &AppSettings, email: &str) -> Option<&'static str> {
     if listed(&rules.blocklist, email) {
         return Some("This email address can't be used to sign up.");
     }
-    if rules.block_disposable_emails && DISPOSABLE_DOMAINS.contains(&domain(email)) {
+    if rules.block_disposable_emails && is_disposable(domain(email)) {
         return Some("Use a permanent email address, not a temporary one.");
     }
     None

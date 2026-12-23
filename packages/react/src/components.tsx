@@ -29,6 +29,7 @@ export function Protect({
   guests = true,
   role,
   permission,
+  team,
   condition,
 }: {
   children?: ReactNode;
@@ -40,6 +41,8 @@ export function Protect({
   role?: string;
   /** What their role there has to allow, such as `invoices:write`. */
   permission?: string;
+  /** The short name of a team they're in there, such as `design`. */
+  team?: string;
   condition?: (session: SessionState) => boolean;
 }) {
   const session = useSessionState();
@@ -47,7 +50,8 @@ export function Protect({
   const allowed =
     session.isSignedIn &&
     (guests || !session.isGuest) &&
-    ((!role && !permission) || allows({ org: session.organization }, { role, permission })) &&
+    ((!role && !permission && !team) ||
+      allows({ org: session.organization }, { role, permission, team })) &&
     (condition?.(session) ?? true);
   return allowed ? children : fallback;
 }

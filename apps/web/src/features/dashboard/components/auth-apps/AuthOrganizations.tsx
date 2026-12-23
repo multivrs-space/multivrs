@@ -36,6 +36,8 @@ import { authRequest, useAuthResource, useAuthSettings } from "./auth-api";
 const OFF: AuthOrganizationSettings = {
   enabled: false,
   people_can_create: true,
+  email_domains: false,
+  teams: false,
   permissions: [],
   roles: [],
 };

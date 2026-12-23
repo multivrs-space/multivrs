@@ -18,7 +18,9 @@ use crate::sessions::{self, Session};
 use crate::steps::{self, Context, SignUp, SignedIn, Step};
 use crate::users::{self, User, normalize_email};
 use crate::views::{self, CodeFor, Ctx};
-use crate::{Client, HostApp, State, audit, challenge, crypto, guests, invitations, second_factor};
+use crate::{
+    Client, HostApp, State, audit, challenge, crypto, guests, hooks, invitations, second_factor,
+};
 
 pub const SESSION_COOKIE: &str = "__mv_session";
 /// Which method this browser last signed in with, to mark it next time.
@@ -161,8 +163,11 @@ pub(super) async fn open_session(
     signed_in: SignedIn<'_>,
 ) -> anyhow::Result<CookieJar> {
     let method = signed_in.method;
+    if signed_in.acting.is_none() {
+        hooks::before_sign_in(state, app, client, method, signed_in.user).await?;
+    }
     let user = match current_session(state, app, &jar).await? {
-        Some((_, guest)) if guest.guest => {
+        Some((_, guest)) if guest.guest && signed_in.acting.is_none() => {
             guests::join(state, app, client, &guest.id, signed_in.user.clone()).await?
         }
         _ => signed_in.user.clone(),
@@ -205,6 +210,7 @@ pub(super) async fn finish_sign_in(
         method,
         second: None,
         two_factor: false,
+        acting: None,
     };
     match open_session(state, app, jar, client, signed_in).await {
         Ok(jar) => (jar, Redirect::to(return_to)).into_response(),
@@ -217,7 +223,7 @@ fn method_tag<'a>(app: &App, method: &'a str) -> &'a str {
     match method {
         "email_code" | "email_link" | "passkey" => method,
         _ if Provider::find(&app.settings, method).is_some() => method,
-        "guest" | "sign_in_token" => "",
+        "guest" | "sign_in_token" | "acting" => "",
         _ => "password",
     }
 }
@@ -228,6 +234,10 @@ fn last_used(app: &App, jar: &CookieJar) -> Option<String> {
 }
 
 pub(super) fn server_error(error: anyhow::Error) -> Response {
+    // Not a fault: the app's own server said no.
+    if let Some(message) = hooks::stopped(&error) {
+        return Redirect::to(&format!("/sign-in?error={}", q(message))).into_response();
+    }
     tracing::error!(?error, "hosted page error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,

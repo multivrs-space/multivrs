@@ -127,4 +127,38 @@ describe("allows", () => {
     expect(allows({ org }, { role: "finance", permission: "invoices:write" })).toBe(true);
     for (const claims of [null, undefined, {}]) expect(allows(claims, {})).toBe(false);
   });
+
+  test("asks for a team when told to", () => {
+    const inside = { org: { ...org, teams: ["design"] } };
+    expect(allows(inside, { team: "design" })).toBe(true);
+    expect(allows(inside, { team: "support" })).toBe(false);
+    expect(allows({ org }, { team: "design" })).toBe(false);
+  });
+});
+
+describe("importing users", () => {
+  test("goes 100 at a time and keeps each one's place in the list", async () => {
+    const sizes: number[] = [];
+    const auth = createAuth({
+      issuer: ISSUER,
+      clientId: CLIENT,
+      secretKey: "sk_test_x",
+      fetch: async (url, init) => {
+        expect(url).toBe(`${ISSUER}/v1/users/import`);
+        const { users } = JSON.parse(String(init?.body));
+        sizes.push(users.length);
+        return Response.json({
+          created: users
+            .slice(1)
+            .map((_: unknown, index: number) => ({ index: index + 1, id: "u" })),
+          skipped: [{ index: 0, reason: "No." }],
+        });
+      },
+    });
+    const people = Array.from({ length: 250 }, (_, n) => ({ email: `p${n}@acme.com` }));
+    const done = await auth.users.import(people);
+    expect(sizes).toEqual([100, 100, 50]);
+    expect(done.skipped.map((one) => one.index)).toEqual([0, 100, 200]);
+    expect(done.created.at(-1)?.index).toBe(249);
+  });
 });
