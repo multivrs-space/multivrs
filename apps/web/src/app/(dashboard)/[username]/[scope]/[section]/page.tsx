@@ -3,6 +3,8 @@ import { connection } from "next/server";
 import { AuthAppsPage } from "@/features/dashboard/components/auth-apps/AuthAppsPage";
 import { DeploymentsPage } from "@/features/dashboard/components/DeploymentsPage";
 import { DomainsPage } from "@/features/dashboard/components/DomainsPage";
+import { DatabaseAreaPage } from "@/features/dashboard/components/database-area/DatabaseAreaPage";
+import { ProjectDatabaseArea } from "@/features/dashboard/components/database-area/ProjectDatabaseArea";
 import { DatabasesPage } from "@/features/dashboard/components/databases/DatabasesPage";
 import { LogsSection } from "@/features/dashboard/components/logs/LogsSection";
 import {
@@ -18,6 +20,7 @@ import { SectionPlaceholder } from "@/features/dashboard/components/SectionPlace
 import { StoragePage } from "@/features/dashboard/components/storage/StoragePage";
 import { TeamSettingsPage } from "@/features/dashboard/components/TeamSettingsPage";
 import { TemplatesDashboard } from "@/features/dashboard/components/TemplatesDashboard";
+import { DATABASE_AREA_SLUG } from "@/features/dashboard/constants/database-area";
 import { ALL_PROJECTS_SCOPE } from "@/features/dashboard/constants/navigation";
 import {
   canonicalSectionSlug,
@@ -39,6 +42,7 @@ import {
   newDeploymentOptions,
 } from "@/lib/services/dashboard-deployments.service";
 import { getScopedProject } from "@/lib/services/dashboard-scope.service";
+import { databaseArea } from "@/lib/services/database-area.service";
 import {
   dashboardDomains,
   domainProjectOptions,
@@ -190,6 +194,22 @@ export default async function SectionPage({
     );
   }
 
+  if (section === DATABASE_AREA_SLUG) {
+    const session = await getServerSession();
+    if (!session) notFound();
+    const inProject = scope !== ALL_PROJECTS_SCOPE;
+    const area = await databaseArea(
+      session.user.id,
+      username,
+      inProject ? scope : undefined,
+    );
+    if (!area) notFound();
+    if (!inProject) return <DatabaseAreaPage area={area} teamSlug={username} />;
+    const [project] = area.projects;
+    if (!project) notFound();
+    return <ProjectDatabaseArea project={project} teamSlug={username} />;
+  }
+
   if (section === "databases") {
     const session = await getServerSession();
     if (!session) notFound();
@@ -220,7 +240,7 @@ export default async function SectionPage({
       username,
       scope === ALL_PROJECTS_SCOPE ? undefined : scope,
     );
-    const page = { projects, scope, teamSlug: username };
+    const page = { projects, scope };
     return section === "storage" ? (
       <StoragePage {...page} configured={Boolean(process.env.R2_ENDPOINT)} />
     ) : (

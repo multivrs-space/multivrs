@@ -17,6 +17,8 @@ export interface ApiTable {
   columns: { name: string; type: string }[];
   /** Whether the API reaches it at all. */
   open: boolean;
+  /** Whether apps may watch its rows. */
+  live: boolean;
   rules: Record<ApiAction, ApiRule>;
   /** Policies made outside this page, which count as well. */
   otherPolicies: number;

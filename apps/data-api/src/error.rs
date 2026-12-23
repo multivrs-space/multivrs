@@ -15,6 +15,9 @@ pub enum ApiError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    /// Lost to somebody else's change at the same moment.
+    #[error("Someone else was changing this at the same time. Try again.")]
+    Again,
     #[error("Too many requests. Slow down.")]
     TooManyRequests,
     #[error("{0}")]
@@ -39,6 +42,8 @@ impl From<sqlx::Error> for ApiError {
             "42501" => Self::Forbidden("This table's access rules don't allow that.".into()),
             "25006" => Self::Forbidden("The database is read-only right now.".into()),
             "57014" => Self::Unavailable("That took too long. Ask for less, or add an index."),
+            "54000" => Self::BadRequest("A value is too long for the index on its field.".into()),
+            "40001" | "40P01" => Self::Again,
             "23505" => Self::Conflict(message),
             "28000" | "28P01" | "3D000" => Self::Unavailable("The database isn't running."),
             _ => match code.get(..2) {
@@ -54,26 +59,35 @@ impl From<sqlx::Error> for ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        let (status, code) = match &self {
+impl ApiError {
+    fn kind(&self) -> (StatusCode, &'static str) {
+        match self {
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
             Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
-            Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
+            Self::Conflict(_) | Self::Again => (StatusCode::CONFLICT, "conflict"),
             Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
-        };
-        let message = match &self {
+        }
+    }
+
+    /// The error as the caller is told it.
+    pub fn said(&self) -> serde_json::Value {
+        let message = match self {
             Self::Internal(error) => {
                 tracing::error!(?error, "internal error");
                 "Something went wrong.".to_string()
             }
             _ => self.to_string(),
         };
-        let body = json!({ "error": { "code": code, "message": message } });
-        (status, Json(body)).into_response()
+        json!({ "code": self.kind().1, "message": message })
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.kind().0, Json(json!({ "error": self.said() }))).into_response()
     }
 }

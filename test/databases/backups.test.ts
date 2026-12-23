@@ -4,9 +4,23 @@
  * a failed dump leaving nothing behind.
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  listApiTables,
+  prepareDataApi,
+  setLiveTable,
+} from "../../apps/web/src/lib/databases/data-api";
+import {
+  addCollectionIndex,
+  createCollection,
+  listCollections,
+  removeCollectionIndex,
+  saveDocument,
+  updateCollection,
+} from "../../apps/web/src/lib/databases/documents";
 import {
   createServerDatabase,
   type DatabaseLogin,
@@ -82,6 +96,57 @@ describe.skipIf(!enabled).each(servers)("Postgres $version backups", (server) =>
       client.query("select datname from pg_database where datname like 'drill_%'"),
     );
     expect(scratch.rows).toEqual([]);
+  }, 120_000);
+
+  test("documents and live tables survive a restore, and their rules a copy", async () => {
+    process.env.ENVIRONMENT_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+    const store = mkdtempSync(join(tmpdir(), "multivrs-backups-"));
+    folders.push(store);
+    const [source, target, copy] = [server, server, server].map(newDatabaseLogin) as [
+      DatabaseLogin,
+      DatabaseLogin,
+      DatabaseLogin,
+    ];
+    for (const login of [source, target, copy]) {
+      await createServerDatabase(login);
+      made.push(login);
+    }
+    await runDatabaseQuery(source, "create table chat (id int primary key)");
+    await setLiveTable(source, { live: true, table: "chat" });
+    await createCollection(source, "notes");
+    const rule = { who: "everyone" } as const;
+    const rules = { delete: rule, insert: rule, select: rule, update: rule };
+    await updateCollection(source, "notes", { rules });
+    await addCollectionIndex(source, "notes", { fields: ["title"] });
+    await saveDocument(source, "notes", { body: { title: "hi" }, id: "one" });
+
+    expect((await job(server.version, store, "backup-all")).code).toBe(0);
+    const [dump] = dumpsOf(store, source.databaseName);
+    const restore = await job(server.version, store, "restore", {
+      SOURCE_KEY: dump?.key ?? "",
+      TARGET_DATABASE: target.databaseName,
+    });
+    expect(restore.log).toContain("restored");
+    const copied = await job(server.version, store, "copy-tables", {
+      SOURCE_DATABASE: source.databaseName,
+      TARGET_DATABASE: copy.databaseName,
+    });
+    expect(copied.log).toContain("copied");
+    for (const [login, documents] of [
+      [target, 1],
+      [copy, 0],
+    ] as const) {
+      // As the app does whenever a database's data was put there.
+      await prepareDataApi(login);
+      expect(await listCollections(login)).toEqual([
+        { documents, indexes: [["title"]], name: "notes", rules, schema: null },
+      ]);
+      expect((await listApiTables(login))[0]?.live).toBe(true);
+      // Still its own to change.
+      await saveDocument(login, "notes", { body: { title: "new" }, id: "two" });
+      await removeCollectionIndex(login, "notes", { fields: ["title"] });
+      await setLiveTable(login, { live: false, table: "chat" });
+    }
   }, 120_000);
 
   test("a restore refuses keys and targets that aren't ours", async () => {

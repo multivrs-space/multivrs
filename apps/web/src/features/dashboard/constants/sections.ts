@@ -27,6 +27,7 @@ const SECTION_DESCRIPTIONS: Record<string, string> = {
   sandboxes: "Ephemeral isolated development environments.",
   workflows: "Durable steps, event runs and UTC schedules.",
   domains: "Custom domains, DNS and certificates.",
+  database: "Databases, Storage and Realtime for your apps.",
   databases: "Postgres databases for your projects, with tables and SQL.",
   auth: "Sign-in pages, users and sessions for the apps you build.",
   storage: "Files your apps and their users upload.",

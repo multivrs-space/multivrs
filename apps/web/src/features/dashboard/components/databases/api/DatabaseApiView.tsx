@@ -26,7 +26,7 @@ import { readableError } from "@/lib/api/request.client";
 import { ApiKeys } from "./ApiKeys";
 import { ApiSignInCard } from "./ApiSignInCard";
 import { ApiTables } from "./ApiTables";
-import { apiGuide } from "./api-guide";
+import { apiGuides } from "./api-guide";
 
 /** The database's automatic API: keys, who to trust, and each table's rules. */
 export function DatabaseApiView({
@@ -120,7 +120,10 @@ export function DatabaseApiView({
           />
           <CodeGuide
             description="No server of your own in between."
-            steps={apiGuide(data)}
+            guides={apiGuides(
+              data,
+              authApps.some(({ issuer }) => issuer === data.signIn?.issuer),
+            )}
             title="Use it in your app"
           >
             Put the public key in your pages. Keep the secret key on your

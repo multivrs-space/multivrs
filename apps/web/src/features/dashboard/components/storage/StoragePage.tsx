@@ -8,22 +8,32 @@ import { StatStrip } from "@/components/dashboard/StatStrip";
 import { LiveCloud } from "@/components/icons/animated";
 import {
   CodeGuide,
-  type GuideStep,
+  type FrameworkGuide,
 } from "@/features/dashboard/components/CodeGuide";
 import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
 import { PageBody } from "@/features/dashboard/components/PageBody";
 import { ProjectPicker } from "@/features/dashboard/components/ProjectPicker";
 import { ProjectKeys } from "@/features/dashboard/components/project-keys/ProjectKeys";
+import { databaseAreaEyebrow } from "@/features/dashboard/constants/database-area";
 import { useApiResource } from "@/features/dashboard/lib/api-resource";
 import type { StorageUsage } from "@/features/dashboard/types/storage.types";
 import type { DomainProjectOption } from "@/lib/services/domain.service";
 import { FileBrowser } from "./FileBrowser";
 
-const STEPS: GuideStep[] = [
-  {
-    label: "1. Your server",
-    file: "app/api/upload/route.ts",
-    code: `import { createStorage } from "@multivrs/storage";
+/** The same steps, imported from the framework's own package. */
+const guide = (
+  name: string,
+  sdk: string,
+  from: string,
+  root: string,
+): FrameworkGuide => ({
+  name,
+  install: `bun add ${sdk}`,
+  steps: [
+    {
+      label: "1. Your server",
+      file: `${root}app/api/upload/route.ts`,
+      code: `import { createStorage } from "${from}";
 
 const storage = createStorage(); // reads MULTIVRS_PROJECT_KEY
 
@@ -34,12 +44,12 @@ export const POST = storage.handleUpload(async ({ contentType, size }) => {
   if (size > 5_000_000) throw new Error("Up to 5 MB");
   return { pathname: \`avatars/\${user.id}\`, overwrite: true };
 });`,
-  },
-  {
-    label: "2. Your page",
-    file: "components/AvatarInput.tsx",
-    code: `"use client";
-import { upload } from "@multivrs/storage/client";
+    },
+    {
+      label: "2. Your page",
+      file: `${root}components/AvatarInput.tsx`,
+      code: `"use client";
+import { upload } from "${from}/client";
 
 export function AvatarInput() {
   return (
@@ -52,16 +62,28 @@ export function AvatarInput() {
     />
   );
 }`,
-  },
-  {
-    label: "3. Use a file",
-    file: "any file on your server",
-    code: `const { url } = await storage.url("avatars/42");
+    },
+    {
+      label: "3. Use a file",
+      file: "any file on your server",
+      code: `const { url } = await storage.url("avatars/42");
 
 const { files } = await storage.list({ prefix: "avatars/" });
 await storage.put("reports/july.csv", csv, { visibility: "private" });
 await storage.delete("avatars/42");`,
-  },
+    },
+  ],
+});
+
+const GUIDES = [
+  guide(
+    "swift-rust",
+    "@multivrs/swift-rust",
+    "@multivrs/swift-rust/storage",
+    "src/",
+  ),
+  guide("Next.js", "@multivrs/nextjs", "@multivrs/nextjs/storage", ""),
+  guide("Other JavaScript", "@multivrs/storage", "@multivrs/storage", "src/"),
 ];
 
 /** Files an app and its users keep, a project at a time. */
@@ -69,13 +91,11 @@ export function StoragePage({
   configured,
   projects,
   scope,
-  teamSlug,
 }: {
   /** False where no file storage is set up, e.g. a fresh environment. */
   configured: boolean;
   projects: DomainProjectOption[];
   scope: string;
-  teamSlug: string;
 }) {
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   return (
@@ -91,7 +111,7 @@ export function StoragePage({
           ) : null
         }
         description="Files your app and its users upload, served from close to whoever opens them."
-        eyebrow={scope === "~" ? `${teamSlug} · All projects` : scope}
+        eyebrow={databaseAreaEyebrow(scope)}
         title="Storage"
       />
       {!configured || !projectId ? (
@@ -153,7 +173,7 @@ function ProjectStorage({ projectId }: { projectId: string }) {
       <FileBrowser onChange={reload} projectId={projectId} />
       <CodeGuide
         description="The file goes straight from their browser to storage."
-        steps={STEPS}
+        guides={GUIDES}
         title="Let your users upload"
       >
         Put a project key in your server's variables as{" "}

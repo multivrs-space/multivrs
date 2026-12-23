@@ -7,6 +7,7 @@ import { ProjectSectionPickerSkeleton } from "./ProjectSectionPicker";
 import { AnalyticsSectionSkeleton } from "./skeletons/AnalyticsSectionSkeleton";
 import { CdnSectionSkeleton } from "./skeletons/CdnSectionSkeleton";
 import {
+  DatabaseAreaSkeleton,
   DeploymentsSectionSkeleton,
   DomainsSectionSkeleton,
   SandboxesSectionSkeleton,
@@ -38,6 +39,8 @@ export function DashboardSectionSkeleton({
   if (section === "emails" || section === "email") return <MailPageSkeleton />;
   if (section === "settings")
     return <SettingsSectionSkeleton account={scope === "~"} />;
+  if (section === "database")
+    return <DatabaseAreaSkeleton inProject={scope !== "~"} />;
   if (section === "deployments") return <DeploymentsSectionSkeleton />;
   if (section === "domains") return <DomainsSectionSkeleton />;
   if (section === "templates") return <TemplatesSectionSkeleton />;

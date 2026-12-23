@@ -49,8 +49,8 @@ export interface DashboardNavItem {
   /** Optional pill, e.g. "Beta". */
   badge?: string;
   /**
-   * A tab of another section (Product under Analytics, Traces under
-   * Performance): left out of the rail, and its parent stays lit on it.
+   * Part of another section (Product under Analytics, Storage under Multivrs
+   * Database): left out of the rail, and its parent stays lit on it.
    */
   parent?: string;
 }
@@ -75,11 +75,11 @@ export const DASHBOARD_NAV_GROUPS: readonly {
 }[] = [
   { id: "home", label: "" },
   { id: "build", label: "Build" },
+  { id: "data", label: "Backend" },
   { id: "observe", label: "Observe" },
   { id: "deliver", label: "Deliver" },
   { id: "configure", label: "Configure" },
   { id: "run", label: "Run" },
-  { id: "data", label: "Data" },
   { id: "communicate", label: "Communicate" },
   { id: "grow", label: "Grow" },
 ];
@@ -209,11 +209,19 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     badge: "Soon",
   },
   {
+    name: "Database",
+    slug: "database",
+    group: "data",
+    icon: LiveDatabase,
+    badge: "Beta",
+  },
+  {
     name: "Databases",
     slug: "databases",
     group: "data",
     icon: LiveDatabase,
     badge: "Beta",
+    parent: "database",
   },
   {
     name: "Auth",
@@ -228,6 +236,7 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     group: "data",
     icon: LiveCloud,
     badge: "Beta",
+    parent: "database",
   },
   {
     name: "Realtime",
@@ -235,6 +244,7 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     group: "data",
     icon: LiveZap,
     badge: "Beta",
+    parent: "database",
   },
   { name: "Domains", slug: "domains", group: "deliver", icon: LiveGlobe },
   { name: "Emails", slug: "emails", group: "communicate", icon: LiveAtSign },

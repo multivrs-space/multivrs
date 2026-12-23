@@ -3,6 +3,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
   randomBytes,
 } from "node:crypto";
 import { MultivrsError } from "@multivrs/error-utils";
@@ -53,4 +54,9 @@ export function decryptEnvironmentValue(value: EncryptedValue): string {
     decipher.update(Buffer.from(value.encryptedValue, "base64")),
     decipher.final(),
   ]).toString("utf8");
+}
+
+/** A secret we can work out again instead of storing, one for each purpose. */
+export function derivedSecret(purpose: string): string {
+  return createHmac("sha256", encryptionKey()).update(purpose).digest("hex");
 }

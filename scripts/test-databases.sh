@@ -6,6 +6,7 @@
 # source. Everything is removed afterwards.
 #
 #   bun run test:databases
+#   bun run test:databases ./test/databases/live.test.ts
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,6 +17,7 @@ PASSWORD=$(openssl rand -hex 16)
 cleanup() {
   docker rm -f "$RUN-pg17" "$RUN-pg18" "$RUN-main" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
+  [ -z "${TLS:-}" ] || rm -rf "$TLS"
 }
 trap cleanup EXIT
 
@@ -23,10 +25,11 @@ docker network create "$NETWORK" >/dev/null
 cargo build -q --manifest-path "$ROOT/Cargo.toml" -p multivrs-data-api
 
 start() {
-  # $1 name, $2 image; statement tracking on, as on the real servers.
+  # $1 name, $2 image; statement tracking on and changes logged for live
+  # updates, as on the real servers.
   docker run -d --name "$RUN-$1" --network "$NETWORK" --network-alias "$1" \
     -e POSTGRES_PASSWORD="$PASSWORD" -p 127.0.0.1::5432 "$2" \
-    -c shared_preload_libraries=pg_stat_statements >/dev/null
+    -c shared_preload_libraries=pg_stat_statements -c wal_level=logical >/dev/null
 }
 start pg17 postgres:17-alpine
 start pg18 postgres:18-alpine
@@ -46,6 +49,23 @@ ready() {
 ready pg17
 ready pg18
 ready main
+
+# The Postgres 18 server also speaks TLS, with a certificate of our own
+# making, as the real servers do; the app and the API service both use it.
+TLS=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=dbtest-ca \
+  -keyout "$TLS/ca.key" -out "$TLS/ca.crt" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=127.0.0.1 \
+  -keyout "$TLS/server.key" -out "$TLS/server.csr" 2>/dev/null
+printf 'subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n' >"$TLS/ext"
+openssl x509 -req -in "$TLS/server.csr" -CA "$TLS/ca.crt" -CAkey "$TLS/ca.key" \
+  -CAcreateserial -days 2 -extfile "$TLS/ext" -out "$TLS/server.crt" 2>/dev/null
+docker cp "$TLS/server.crt" "$RUN-pg18:/tmp/server.crt" >/dev/null 2>&1
+docker cp "$TLS/server.key" "$RUN-pg18:/tmp/server.key" >/dev/null 2>&1
+docker exec "$RUN-pg18" sh -c 'chown postgres /tmp/server.* && chmod 600 /tmp/server.key'
+docker exec "$RUN-pg18" psql -U postgres -qc "ALTER SYSTEM SET ssl_cert_file='/tmp/server.crt'" \
+  -c "ALTER SYSTEM SET ssl_key_file='/tmp/server.key'" -c "ALTER SYSTEM SET ssl=on" \
+  -c "SELECT pg_reload_conf()" >/dev/null
 
 MAIN_URL="postgresql://postgres:$PASSWORD@127.0.0.1:$(port main)/postgres?sslmode=disable"
 
@@ -79,10 +99,11 @@ DATABASES_TEST=1 \
   DATABASES_TEST_PG18_PORT="$(port pg18)" \
   DATABASES_TEST_NETWORK="$NETWORK" \
   DATABASES_TEST_API_BINARY="$ROOT/target/debug/multivrs-data-api" \
+  DATABASES_TEST_CA="$TLS/ca.crt" \
   DATABASES_TEST_JOBS_IMAGE="$RUN-jobs" \
   DATABASES_TEST_OLD_JOBS_IMAGE="$RUN-jobs-pg17-tools" \
-  DATABASES_ADMIN_URL="postgresql://postgres:$PASSWORD@127.0.0.1:$(port pg18)/postgres?sslmode=disable" \
+  DATABASES_ADMIN_URL="postgresql://postgres:$PASSWORD@127.0.0.1:$(port pg18)/postgres?sslmode=require" \
   DATABASES_ADMIN_VERSION=18 \
   DATABASE_URL="$MAIN_URL" \
   DIRECT_URL="$MAIN_URL" \
-  bun test --timeout 60000 ./test/databases "$@"
+  bun test --timeout 60000 "${@:-./test/databases}"
