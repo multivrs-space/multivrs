@@ -45,9 +45,11 @@ export async function DashboardShell({
       <ContextPanel />
       <DashboardCanvas
         topbar={
+          // Keyed: they can stream in late, and React then checks them as a list.
           <DashboardTopbar
             actions={
               <TopbarActions
+                key="actions"
                 notifications={notifications}
                 plan={workspace.plan}
                 user={publicUser}
@@ -55,6 +57,7 @@ export async function DashboardShell({
             }
             mobileNavigation={
               <DashboardMobileNavigation
+                key="navigation"
                 notifications={notifications}
                 user={publicUser}
                 workspace={workspace}
