@@ -60,6 +60,7 @@ const site = (auth: Service, options: NextAuthOptions = {}) =>
   multivrsAuth({
     issuer: ISSUER,
     clientId: CLIENT,
+    signInUrl: "hosted",
     secretKey: "sk_test",
     protect: ["/dashboard"],
     fetch: auth.fetch,

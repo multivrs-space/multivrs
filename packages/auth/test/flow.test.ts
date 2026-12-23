@@ -108,7 +108,7 @@ describe("the app's own sign-in form", () => {
     const to = async (path: string) =>
       (await auth.handle(new Request(`${ORIGIN}/api/auth/${path}`))).headers.get("location") ?? "";
     expect(await to("sign-in?return_to=/a")).toBe(`${ORIGIN}/sign-in?return_to=%2Fa`);
-    expect(await to("sign-up")).toBe(`${ORIGIN}/sign-in`);
+    expect(await to("sign-up")).toBe(`${ORIGIN}/sign-in?sign_up=1`);
     expect(await to("sign-in?hosted=1")).toBe(`${ORIGIN}/sign-in`);
     expect(await to("sign-in?provider=google")).toContain("provider=google");
     // Only a form can finish what's left after a provider.
@@ -119,6 +119,19 @@ describe("the app's own sign-in form", () => {
     expect(() =>
       site(signedIn, { signInUrl: "https://evil.example" }).auth.isProtected("/"),
     ).toThrow();
+  });
+
+  test("that page is /sign-in, unless the app picks another or ours", async () => {
+    const to = async (signInUrl?: string, action = "sign-in") => {
+      const { auth } = site(signedIn, { signInUrl });
+      const answer = await auth.handle(new Request(`${ORIGIN}/api/auth/${action}`));
+      return answer.headers.get("location") ?? "";
+    };
+    expect(await to(undefined)).toBe(`${ORIGIN}/sign-in`);
+    expect(await to("")).toBe(`${ORIGIN}/sign-in`);
+    expect(await to("/join", "sign-up")).toBe(`${ORIGIN}/join?sign_up=1`);
+    expect(await to("hosted")).toContain("/oauth/authorize");
+    expect(await to("hosted", "sign-up")).toContain("/oauth/authorize");
   });
 
   test("what's left after a provider is finished in the form", async () => {

@@ -140,9 +140,9 @@ function Menu({
         {multipleAccounts && !isGuest && <Accounts />}
         {links.map((link) => (
           <a
+            key={`${link.href} ${link.label}`}
             {...part("mv-user-item")}
             href={link.href}
-            key={`${link.href} ${link.label}`}
             onClick={() => menu.current?.hidePopover()}
           >
             {link.label}
@@ -170,8 +170,8 @@ function Accounts() {
         const label = one.name || one.email;
         return (
           <button
-            {...part("mv-user-item mv-user-other")}
             key={one.id}
+            {...part("mv-user-item mv-user-other")}
             onClick={() => void switchTo(one.id)}
             type="button"
           >

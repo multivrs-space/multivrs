@@ -158,6 +158,7 @@ function Form({
     const url = new URL(window.location.href);
     invitation.current ??= invitationHere(url);
     const invite = invitation.current;
+    if (url.searchParams.has("sign_up")) setMode("sign-up");
     if (url.searchParams.has("link")) {
       link.current = url.searchParams.get("link");
       url.searchParams.delete("link");
@@ -847,10 +848,10 @@ function Form({
     <div {...part("mv-form-providers")}>
       {ready.providerButtons.map((provider) => (
         <button
+          key={provider.id}
           {...part("mv-form-provider")}
           disabled={busy !== null}
           aria-label={t("Continue with {provider}", { provider: provider.label })}
-          key={provider.id}
           onClick={() =>
             run(provider.id, () =>
               source.form.provider(provider.id, landing(redirectTo, window.location.search)),

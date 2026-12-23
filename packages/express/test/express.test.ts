@@ -13,6 +13,7 @@ async function site() {
   const auth = multivrsAuth({
     issuer: ISSUER,
     clientId: CLIENT,
+    signInUrl: "hosted",
     secretKey: "sk_test",
     protect: ["/dashboard"],
     fetch: service.fetch,

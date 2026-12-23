@@ -40,6 +40,11 @@ import { type ScreenName, type Screens, type Shown, showScreen } from "./screens
 export { AuthError, type Needs } from "@multivrs/auth";
 export type {
   ActiveOrganization,
+  Appearance,
+  AppearanceColor,
+  AppearancePage,
+  AppearancePart,
+  AppearanceTheme,
   FlowResult,
   InitialSession,
   MyInvitation,
@@ -49,6 +54,7 @@ export type {
   OrganizationsStore,
   OtherAccount,
   Profile,
+  ScreenAppearance,
   SessionState,
   SignInOptions,
   SignOutOptions,
@@ -67,7 +73,7 @@ export interface MultivrsOptions {
   clientId?: string;
   /** Browser-only apps: where Auth sends people back. Default: your site's root. */
   redirectUri?: string;
-  /** Browser-only apps: your page with the sign-in screen on it, such as `/sign-in`. */
+  /** Browser-only apps: your page with the sign-in screen on it. Default: `/sign-in`. `hosted` is the page Multivrs makes for you. */
   signInUrl?: string;
   /** Browser-only apps: your page with the sign-up screen. Default: `signInUrl`. */
   signUpUrl?: string;

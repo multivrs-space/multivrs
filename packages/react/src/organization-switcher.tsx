@@ -123,9 +123,9 @@ function Menu({
     return (
       <button
         aria-current={here || undefined}
+        key={id ?? "personal"}
         {...part("mv-user-item mv-user-other")}
         disabled={busy}
-        key={id ?? "personal"}
         onClick={() => (here ? menu.current?.hidePopover() : void run(() => mine.switchTo(id)))}
         type="button"
       >
@@ -173,7 +173,7 @@ function Menu({
         {invitations.length > 0 && (
           <div {...part("mv-user-others")}>
             {invitations.map((one) => (
-              <div {...part("mv-org-invited")} key={one.id}>
+              <div key={one.id} {...part("mv-org-invited")}>
                 <Avatar label={one.organizationName} url={one.organizationImageUrl} />
                 <span {...part("mv-user-text")}>
                   <span {...part("mv-user-name")}>{one.organizationName}</span>
@@ -204,7 +204,7 @@ function Menu({
         {suggestions.length > 0 && (
           <div {...part("mv-user-others")}>
             {suggestions.map((one) => (
-              <div {...part("mv-org-invited")} key={one.organizationId}>
+              <div key={one.organizationId} {...part("mv-org-invited")}>
                 <Avatar label={one.organizationName} url={one.organizationImageUrl} />
                 <span {...part("mv-user-text")}>
                   <span {...part("mv-user-name")}>{one.organizationName}</span>

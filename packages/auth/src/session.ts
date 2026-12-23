@@ -21,6 +21,7 @@ import {
 } from "./client";
 import { AuthError } from "./errors";
 import { type ActiveOrganization, decodeJwt } from "./jwt";
+import { asSignUp, HOSTED, SIGN_IN_PAGE } from "./pages";
 import { type Challenge, solveChallenge } from "./proof";
 
 export type {
@@ -575,9 +576,9 @@ export interface BrowserSessionOptions {
    * Redirect URLs in the dashboard (Development accepts localhost as is).
    */
   redirectUri?: string;
-  /** Your page with `<SignIn />` on it, such as `/sign-in`. Default: the one Multivrs hosts. */
+  /** Your page with `<SignIn />` on it, such as `/sign-in`, which is the default. `hosted` is the page Multivrs makes for you. */
   signInUrl?: string;
-  /** Your page with `<SignUp />` on it. Default: `signInUrl`. */
+  /** Your page with `<SignUp />` on it. Default: `signInUrl`, opened as sign-up. */
   signUpUrl?: string;
 }
 
@@ -814,12 +815,14 @@ export class BrowserSession extends Store implements SessionSource {
 
   async signIn(options: SignInOptions & { signUp?: boolean } = {}): Promise<void> {
     const returnTo = options.returnTo ?? here(this.platform.location.href);
-    const { signInUrl, signUpUrl = signInUrl } = this.options;
-    const own = options.signUp ? signUpUrl : signInUrl;
+    const signInUrl = this.options.signInUrl || SIGN_IN_PAGE;
+    const own = !options.signUp
+      ? signInUrl
+      : this.options.signUpUrl || (signInUrl === HOSTED ? HOSTED : asSignUp(signInUrl));
     if (options.addAccount) this.platform.pending.setItem(this.addingKey, "1");
     else this.platform.pending.removeItem(this.addingKey);
     const again = options.addAccount || options.fresh;
-    if (!own) return this.leave({ returnTo, signUp: options.signUp, again });
+    if (own === HOSTED) return this.leave({ returnTo, signUp: options.signUp, again });
     const url = new URL(own, this.platform.location.href);
     if (again) url.searchParams.set(options.addAccount ? "add_account" : "fresh", "1");
     url.searchParams.set("return_to", returnTo);

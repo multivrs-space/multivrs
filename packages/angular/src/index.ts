@@ -24,6 +24,11 @@
 
 export type {
   ActiveOrganization,
+  Appearance,
+  AppearanceColor,
+  AppearancePage,
+  AppearancePart,
+  AppearanceTheme,
   FlowResult,
   InitialSession,
   Multivrs,
@@ -35,6 +40,7 @@ export type {
   Organizations,
   OtherAccount,
   Profile,
+  ScreenAppearance,
   SessionState,
   SignInOptions,
   SignOutOptions,

@@ -31,7 +31,7 @@ const DESCRIPTIONS: Record<AuthView, string> = {
   invitations: "Who you've let in by name, and who is asking to join.",
   methods: "How people prove who they are.",
   access: "Who is allowed to create an account.",
-  branding: "How signing in looks, in your app and on your live page.",
+  branding: "How signing in looks, with code to copy into your app.",
   emails: "What your emails say, and where they come from.",
   languages: "Sign-in in your visitors' own language, and in your own words.",
   connect: "What your code needs to use this app.",

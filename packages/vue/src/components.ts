@@ -125,11 +125,22 @@ function screen<Name extends ScreenName>(
 }
 
 /** The sign-in form itself, on a page of yours. */
-export const SignIn = screen("sign-in", "SignIn", ["redirectTo", "signUpUrl", "title"]);
+export const SignIn = screen("sign-in", "SignIn", [
+  "appearance",
+  "redirectTo",
+  "signUpUrl",
+  "title",
+]);
 /** The sign-up form, on a page of yours. */
-export const SignUp = screen("sign-up", "SignUp", ["redirectTo", "signInUrl", "title"]);
+export const SignUp = screen("sign-up", "SignUp", [
+  "appearance",
+  "redirectTo",
+  "signInUrl",
+  "title",
+]);
 /** Their picture, with a menu: manage account, sign out. */
 export const UserButton = screen("user-button", "UserButton", [
+  "appearance",
   "links",
   "multipleAccounts",
   "redirectTo",
@@ -137,21 +148,25 @@ export const UserButton = screen("user-button", "UserButton", [
   "userProfileUrl",
 ]);
 /** Their account: profile, password, passkeys, sessions. */
-export const UserProfile = screen("user-profile", "UserProfile", ["redirectTo"]);
+export const UserProfile = screen("user-profile", "UserProfile", ["appearance", "redirectTo"]);
 /** The organization they're working in, and their others. */
 export const OrganizationSwitcher = screen("organization-switcher", "OrganizationSwitcher", [
+  "appearance",
   "createOrganizationUrl",
   "hidePersonal",
   "organizationProfileUrl",
 ]);
 /** That organization: its people, roles and invitations. */
-export const OrganizationProfile = screen("organization-profile", "OrganizationProfile", []);
+export const OrganizationProfile = screen("organization-profile", "OrganizationProfile", [
+  "appearance",
+]);
 /** A form to make an organization. */
 export const CreateOrganization = screen("create-organization", "CreateOrganization", [
+  "appearance",
   "onCreated",
   "redirectTo",
 ]);
 /** Says so while one of your people is signed in as somebody else. */
-export const ActingBanner = screen("acting-banner", "ActingBanner", ["redirectTo"]);
+export const ActingBanner = screen("acting-banner", "ActingBanner", ["appearance", "redirectTo"]);
 /** Google's own prompt, for people signed in to Google. */
 export const GoogleOneTap = screen("google-one-tap", "GoogleOneTap", ["redirectTo"]);

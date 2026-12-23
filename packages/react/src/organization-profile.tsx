@@ -150,7 +150,7 @@ function Profile({ id, appearance, className, style }: OrganizationProfileProps 
           </div>
         )}
         {note && (
-          <p {...part("mv-form-note")} key={note} ref={seen} role="status">
+          <p key={note} {...part("mv-form-note")} ref={seen} role="status">
             {note}
           </p>
         )}
@@ -299,7 +299,7 @@ function Profile({ id, appearance, className, style }: OrganizationProfileProps 
           const me = one.user_id === userId;
           const editable = can.manage_members && !me && mayGive(one.role);
           return (
-            <div {...part("mv-profile-row mv-profile-line")} key={one.user_id}>
+            <div key={one.user_id} {...part("mv-profile-row mv-profile-line")}>
               <div {...part("mv-user mv-org-person")}>
                 <Avatar key={one.image_url} label={name} url={one.image_url} />
                 <div {...part("mv-profile-text")}>

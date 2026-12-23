@@ -124,7 +124,7 @@ export function Teams({
                 <fieldset {...part("mv-org-picks")}>
                   <legend {...part("mv-form-label")}>{t("Who is in it")}</legend>
                   {members.map((one) => (
-                    <label {...part("mv-org-pick")} key={one.user_id}>
+                    <label key={one.user_id} {...part("mv-org-pick")}>
                       <input
                         checked={one.teams.includes(team.slug)}
                         disabled={busy}

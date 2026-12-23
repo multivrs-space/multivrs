@@ -5,6 +5,7 @@ import { CLIENT, fakeAuth, ISSUER, Jar } from "../../hono/test/fake-auth";
 
 export const settings = {
   clientId: CLIENT,
+  signInUrl: "hosted",
   issuer: ISSUER,
   protect: ["/dashboard"],
   secretKey: "sk_test",

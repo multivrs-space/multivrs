@@ -33,8 +33,9 @@ export interface MultivrsProviderProps {
   /** Browser-only apps: where Auth sends people back. Default: your site's root. */
   redirectUri?: string;
   /**
-   * Browser-only apps: your page with `<SignIn />` on it, such as `/sign-in`.
-   * An app with a server sets it there, as MULTIVRS_AUTH_SIGN_IN_URL.
+   * Browser-only apps: your page with `<SignIn />` on it. Default: `/sign-in`.
+   * `hosted` is the page Multivrs makes for you. An app with a server sets it
+   * there, as MULTIVRS_AUTH_SIGN_IN_URL.
    */
   signInUrl?: string;
   /** Browser-only apps: your page with `<SignUp />` on it. Default: `signInUrl`. */

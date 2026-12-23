@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { AuthProviderMark } from "./AuthProviderMark";
 import { inkFor } from "./auth-ink";
 
-// Drawn like `.folds` in the live page's stylesheet.
+// Drawn like `.folds` in the hosted page's stylesheet.
 const LIT = "color-mix(in oklab, var(--p-brand) 72%, white)";
 const DEEP = "color-mix(in oklab, var(--p-brand) 55%, #050507)";
 const FOLDS = [
@@ -23,7 +23,7 @@ const FOLDS = [
 
 type Variables = Record<`--${string}`, string>;
 
-// The live page's own colours, which don't follow the dashboard's theme.
+// The hosted page's own colours, which don't follow the dashboard's theme.
 const THEMES: Record<"dark" | "light", Variables> = {
   dark: {
     "--p-bg": "#08080a",
@@ -41,7 +41,7 @@ const THEMES: Record<"dark" | "light", Variables> = {
   },
 };
 
-/** What only the live page has, on top of the name, logo and colour. */
+/** What only the hosted page has, on top of the name, logo and colour. */
 export interface LivePageLook {
   layout: AuthLayout;
   imageUrl: string;
@@ -255,7 +255,7 @@ export function AuthLivePreview({
   );
 }
 
-/** The live page's artwork: the app's picture, or folds of its colour. */
+/** The hosted page's artwork: the app's picture, or folds of its colour. */
 function Artwork({ imageUrl, shaded }: { imageUrl: string; shaded?: boolean }) {
   const [broken, setBroken] = useState<string | null>(null);
   const shade =

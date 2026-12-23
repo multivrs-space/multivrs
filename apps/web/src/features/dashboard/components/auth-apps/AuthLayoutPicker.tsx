@@ -7,7 +7,10 @@ import {
 } from "@/features/dashboard/types/auth-app.types";
 import { cn } from "@/lib/utils";
 
-const LAYOUTS: Record<AuthLayout, { label: string; hint: string }> = {
+type Drawn = AuthLayout | "none";
+
+const LAYOUTS: Record<Drawn, { label: string; hint: string }> = {
+  none: { label: "Form only", hint: "On a page you design" },
   centered: { label: "Centered", hint: "The form on a quiet page" },
   split: { label: "Split", hint: "Artwork beside the form" },
   cover: { label: "Cover", hint: "Artwork behind the form" },
@@ -17,24 +20,37 @@ const LAYOUTS: Record<AuthLayout, { label: string; hint: string }> = {
 export function AuthLayoutPicker({
   value,
   onChange,
+  onNone,
   color,
 }: {
-  value: AuthLayout;
+  value: AuthLayout | "none";
   onChange: (layout: AuthLayout) => void;
+  /** Offers only the form too, for a page of their own. */
+  onNone?: () => void;
   color: string;
 }) {
   const name = useId();
+  const layouts: Drawn[] = onNone
+    ? ["none", ...AUTH_LAYOUTS]
+    : [...AUTH_LAYOUTS];
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-2 text-xs font-medium">Layout</legend>
-      <div className="grid grid-cols-3 gap-2.5">
-        {AUTH_LAYOUTS.map((layout) => (
+      <div
+        className={cn(
+          "grid gap-2.5",
+          onNone ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3",
+        )}
+      >
+        {layouts.map((layout) => (
           <label className="group cursor-pointer" key={layout}>
             <input
               checked={value === layout}
               className="peer sr-only"
               name={name}
-              onChange={() => onChange(layout)}
+              onChange={() =>
+                layout === "none" ? onNone?.() : onChange(layout)
+              }
               type="radio"
               value={layout}
             />
@@ -54,7 +70,7 @@ export function AuthLayoutPicker({
   );
 }
 
-function Drawing({ layout, color }: { layout: AuthLayout; color: string }) {
+function Drawing({ layout, color }: { layout: Drawn; color: string }) {
   const form = (
     <span className="grid w-9 gap-1">
       <span className="h-1 w-5 rounded-full bg-foreground/45" />
@@ -68,6 +84,7 @@ function Drawing({ layout, color }: { layout: AuthLayout; color: string }) {
       className={cn(
         "grid aspect-[16/10] place-items-center bg-muted",
         layout === "split" && "grid-cols-2",
+        layout === "none" && "bg-transparent",
       )}
       style={layout === "cover" ? { background: color } : undefined}
     >

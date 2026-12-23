@@ -13,9 +13,11 @@ import {
   SettingsCardFooter,
 } from "@/features/dashboard/components/settings/SettingsCard";
 import type { AuthAppDetail } from "@/features/dashboard/types/auth-app.types";
+import { AuthCodeLook } from "./AuthCodeLook";
 import { AuthLivePageCard, livePageDraft } from "./AuthLivePageCard";
 import { AddressField, addressOk } from "./AuthLookFields";
 import { AuthSignInPreview, type PreviewPlace } from "./AuthSignInPreview";
+import { appearanceOf, type PreviewLook } from "./appearance-code";
 import { useAuthSettings } from "./auth-api";
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -38,6 +40,15 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
 
   const [page, setPage] = useState(livePageDraft(stored));
   const [place, setPlace] = useState<PreviewPlace>("app");
+  // Starts from what they picked for the hosted page, if they did.
+  const [look, setLook] = useState<PreviewLook>({
+    buttons: "rows",
+    headline: stored.headline ?? "",
+    image: stored.image_url ?? "",
+    layout: stored.layout ?? "none",
+    tagline: stored.tagline ?? "",
+    theme: "default",
+  });
 
   const colorOk = HEX.test(color.trim());
   const logoOk = addressOk(logo);
@@ -80,9 +91,9 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
         <SettingsCard id="branding">
           <form onSubmit={submit}>
             <SettingsCardBody
-              description="<SignIn /> in your app, your live page and your emails all start with these. In your app, CSS variables such as --mv-radius change the rest."
+              description="What <SignIn /> and your emails start with. Your code can change any of it for your app."
               icon={LiveSparkles}
-              title="Look"
+              title="Name, logo and colour"
             >
               <div className="grid gap-5">
                 <div className="grid gap-2">
@@ -154,6 +165,14 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
             />
           </form>
         </SettingsCard>
+        <AuthCodeLook
+          color={colorOk ? color.trim() : DEFAULT_BRAND}
+          look={look}
+          onChange={(next) => {
+            setLook(next);
+            setPlace("app");
+          }}
+        />
         <AuthLivePageCard
           address={`${app.issuer}/sign-in`}
           busy={busy}
@@ -164,7 +183,10 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
             setPlace("live");
           }}
           onSave={async (branding) => {
-            const saved = await save({ branding }, "Your live page is updated");
+            const saved = await save(
+              { branding },
+              "Your hosted page is updated",
+            );
             if (saved) setStored(saved.branding);
           }}
           stored={stored}
@@ -190,6 +212,10 @@ export function AuthBranding({ app }: { app: AuthAppDetail }) {
         </SettingsCard>
       </div>
       <AuthSignInPreview
+        appearance={appearanceOf({
+          ...look,
+          image: addressOk(look.image) ? look.image : "",
+        })}
         badge={!stored.hide_badge}
         color={colorOk ? color.trim() : DEFAULT_BRAND}
         development={app.environment === "development"}
