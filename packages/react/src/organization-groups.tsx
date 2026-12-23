@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { usePart } from "./appearance";
 import { Field, Fields } from "./sign-in";
 import { Row } from "./user-profile";
 import type { Say } from "./words";
@@ -49,11 +50,12 @@ export function Heading({
   open?: boolean;
   onAction?(): void;
 }) {
+  const part = usePart();
   return (
-    <div className="mv-org-heading">
-      <h2 className="mv-profile-title">{title}</h2>
+    <div {...part("mv-org-heading")}>
+      <h2 {...part("mv-profile-title")}>{title}</h2>
       {action && (
-        <button aria-expanded={open} className="mv-form-link" onClick={onAction} type="button">
+        <button aria-expanded={open} {...part("mv-form-link")} onClick={onAction} type="button">
           {action}
         </button>
       )}
@@ -79,10 +81,11 @@ export function Teams({
   more: boolean;
   manages: boolean;
 }) {
+  const part = usePart();
   if (!teams.length && !manages) return null;
   const adding = open === "team";
   return (
-    <section className="mv-profile-part">
+    <section {...part("mv-profile-part")}>
       <Heading
         action={manages ? (adding ? t("Cancel") : t("New team")) : undefined}
         onAction={() => toggle("team")}
@@ -90,7 +93,7 @@ export function Teams({
         title={t("Teams")}
       />
       {adding && (
-        <div className="mv-profile-body">
+        <div {...part("mv-profile-body")}>
           <Fields
             busy={busy}
             label={t("Create team")}
@@ -118,10 +121,10 @@ export function Teams({
           >
             {shown && (
               <>
-                <fieldset className="mv-org-picks">
-                  <legend className="mv-form-label">{t("Who is in it")}</legend>
+                <fieldset {...part("mv-org-picks")}>
+                  <legend {...part("mv-form-label")}>{t("Who is in it")}</legend>
                   {members.map((one) => (
-                    <label className="mv-org-pick" key={one.user_id}>
+                    <label {...part("mv-org-pick")} key={one.user_id}>
                       <input
                         checked={one.teams.includes(team.slug)}
                         disabled={busy}
@@ -139,7 +142,7 @@ export function Teams({
                     </label>
                   ))}
                   {more && (
-                    <p className="mv-form-hint">{t("Search under People to find anyone else.")}</p>
+                    <p {...part("mv-form-hint")}>{t("Search under People to find anyone else.")}</p>
                   )}
                 </fieldset>
                 <Fields
@@ -156,7 +159,7 @@ export function Teams({
                   />
                 </Fields>
                 <button
-                  className="mv-form-link mv-org-below"
+                  {...part("mv-form-link mv-org-below")}
                   disabled={busy}
                   onClick={() => {
                     if (window.confirm(t("Delete {name}?", { name: team.name })))
@@ -175,7 +178,9 @@ export function Teams({
           </Row>
         );
       })}
-      {!teams.length && !adding && <p className="mv-form-lede mv-org-none">{t("No teams yet.")}</p>}
+      {!teams.length && !adding && (
+        <p {...part("mv-form-lede mv-org-none")}>{t("No teams yet.")}</p>
+      )}
     </section>
   );
 }
@@ -198,6 +203,7 @@ export function Domains({
   options: ReactNode;
   mayGive(key: string): boolean;
 }) {
+  const part = usePart();
   const adding = open === "domain";
   const how = {
     join: t("People with this address join when they sign in"),
@@ -205,17 +211,17 @@ export function Domains({
   };
   const choices = (one?: EmailDomain) => (
     <>
-      <label className="mv-form-field">
-        <span className="mv-form-label">{t("What happens")}</span>
-        <select className="mv-form-input" defaultValue={one?.mode ?? "suggest"} name="mode">
+      <label {...part("mv-form-field")}>
+        <span {...part("mv-form-label")}>{t("What happens")}</span>
+        <select {...part("mv-form-input")} defaultValue={one?.mode ?? "suggest"} name="mode">
           <option value="suggest">{how.suggest}</option>
           <option value="join">{how.join}</option>
         </select>
       </label>
-      <label className="mv-form-field">
-        <span className="mv-form-label">{t("Role")}</span>
+      <label {...part("mv-form-field")}>
+        <span {...part("mv-form-label")}>{t("Role")}</span>
         <select
-          className="mv-form-input"
+          {...part("mv-form-input")}
           defaultValue={one?.role ?? (mayGive("member") ? "member" : undefined)}
           name="role"
         >
@@ -225,7 +231,7 @@ export function Domains({
     </>
   );
   return (
-    <section className="mv-profile-part">
+    <section {...part("mv-profile-part")}>
       <Heading
         action={adding ? t("Cancel") : t("Add a domain")}
         onAction={() => toggle("domain")}
@@ -233,7 +239,7 @@ export function Domains({
         title={t("Email domains")}
       />
       {adding && (
-        <div className="mv-profile-body">
+        <div {...part("mv-profile-body")}>
           <Fields
             busy={busy}
             label={t("Add")}
@@ -262,8 +268,8 @@ export function Domains({
             {(shown || one.record) && (
               <>
                 {one.record && (
-                  <div className="mv-org-record">
-                    <p className="mv-form-hint">
+                  <div {...part("mv-org-record")}>
+                    <p {...part("mv-form-hint")}>
                       {t("Add this record where {domain} has its DNS, then check it.", {
                         domain: one.domain,
                       })}
@@ -277,7 +283,7 @@ export function Domains({
                       <dd>{one.record.value}</dd>
                     </dl>
                     <button
-                      className="mv-form-link"
+                      {...part("mv-form-link")}
                       disabled={busy}
                       onClick={() =>
                         void change(
@@ -302,7 +308,7 @@ export function Domains({
                       {choices(one)}
                     </Fields>
                     <button
-                      className="mv-form-link mv-org-below"
+                      {...part("mv-form-link mv-org-below")}
                       disabled={busy}
                       onClick={() => {
                         if (window.confirm(t("Remove {name}?", { name: one.domain })))
@@ -324,7 +330,7 @@ export function Domains({
         );
       })}
       {!domains.length && !adding && (
-        <p className="mv-form-lede mv-org-none">
+        <p {...part("mv-form-lede mv-org-none")}>
           {t("Add your company's domain so its people can join without an invitation.")}
         </p>
       )}

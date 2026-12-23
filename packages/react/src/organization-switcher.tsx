@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useRef, useState } from "react";
+import { type ScreenAppearance, useLook, usePart } from "./appearance";
 import { CreateOrganization, why } from "./create-organization";
 import { OrganizationProfile } from "./organization-profile";
 import { useOrganizations } from "./organizations";
@@ -15,6 +16,8 @@ export interface OrganizationSwitcherProps {
   organizationProfileUrl?: string;
   /** Your page with `<CreateOrganization />` on it. Default: it opens over the page. */
   createOrganizationUrl?: string;
+  /** How it looks, on top of what the provider says. */
+  appearance?: ScreenAppearance;
   className?: string;
   style?: CSSProperties;
 }
@@ -29,16 +32,18 @@ export function OrganizationSwitcher({
   hidePersonal = false,
   organizationProfileUrl,
   createOrganizationUrl,
+  appearance,
   className,
   style,
 }: OrganizationSwitcherProps) {
+  const { css, dressed, root } = useLook("organizationSwitcher", appearance);
   const mine = useOrganizations();
   const t = useWords();
   const [open, setOpen] = useState<"manage" | "create" | null>(null);
   if (!mine.isLoaded || !mine.enabled) return null;
-  return (
-    <div className={className ? `mv-user ${className}` : "mv-user"} style={style}>
-      <style>{USER_CSS + CSS}</style>
+  return dressed(
+    <div {...root("mv-user", className, style)}>
+      <style>{css(USER_CSS + CSS)}</style>
       <Menu
         createUrl={createOrganizationUrl}
         hidePersonal={hidePersonal}
@@ -56,7 +61,7 @@ export function OrganizationSwitcher({
           <CreateOrganization onCreated={() => setOpen(null)} />
         </Dialog>
       )}
-    </div>
+    </div>,
   );
 }
 
@@ -73,6 +78,7 @@ function Menu({
   createUrl?: string;
   onOpen(what: "manage" | "create"): void;
 }) {
+  const part = usePart();
   const t = useWords();
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -97,12 +103,12 @@ function Menu({
   }
   const item = (what: "manage" | "create", words: string, url?: string) =>
     url ? (
-      <a className="mv-user-item" href={url}>
+      <a {...part("mv-user-item")} href={url}>
         {words}
       </a>
     ) : (
       <button
-        className="mv-user-item"
+        {...part("mv-user-item")}
         onClick={() => {
           menu.current?.hidePopover();
           onOpen(what);
@@ -117,16 +123,16 @@ function Menu({
     return (
       <button
         aria-current={here || undefined}
-        className="mv-user-item mv-user-other"
+        {...part("mv-user-item mv-user-other")}
         disabled={busy}
         key={id ?? "personal"}
         onClick={() => (here ? menu.current?.hidePopover() : void run(() => mine.switchTo(id)))}
         type="button"
       >
         <Avatar key={url} label={name} url={url} />
-        <span className="mv-user-text">
-          <span className="mv-user-name">{name}</span>
-          {role && <span className="mv-user-detail">{roleName(role, t)}</span>}
+        <span {...part("mv-user-text")}>
+          <span {...part("mv-user-name")}>{name}</span>
+          {role && <span {...part("mv-user-detail")}>{roleName(role, t)}</span>}
         </span>
         {here && <Check />}
       </button>
@@ -137,13 +143,13 @@ function Menu({
     <>
       <button
         aria-label={t("Organization: {name}", { name: label })}
-        className="mv-user-trigger mv-org-trigger"
+        {...part("mv-user-trigger mv-org-trigger")}
         ref={button}
         type="button"
       >
         <Avatar key={active?.imageUrl} label={label} url={active?.imageUrl} />
-        <span className="mv-user-name">{label}</span>
-        {invitations.length > 0 && <span className="mv-org-count">{invitations.length}</span>}
+        <span {...part("mv-user-name")}>{label}</span>
+        {invitations.length > 0 && <span {...part("mv-org-count")}>{invitations.length}</span>}
         <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 16 16" width="16">
           <path
             d="m5 6 3-3 3 3M5 10l3 3 3-3"
@@ -154,28 +160,28 @@ function Menu({
           />
         </svg>
       </button>
-      <div aria-busy={busy} className="mv-user-menu mv-org-menu" popover="auto" ref={menu}>
+      <div aria-busy={busy} {...part("mv-user-menu mv-org-menu")} popover="auto" ref={menu}>
         {error && (
-          <p className="mv-org-error" role="alert">
+          <p {...part("mv-org-error")} role="alert">
             {error}
           </p>
         )}
-        <div className="mv-org-list">
+        <div {...part("mv-org-list")}>
           {!hidePersonal && place(null, t("Personal"), null)}
           {organizations.map((one) => place(one.id, one.name, one.imageUrl, one.role))}
         </div>
         {invitations.length > 0 && (
-          <div className="mv-user-others">
+          <div {...part("mv-user-others")}>
             {invitations.map((one) => (
-              <div className="mv-org-invited" key={one.id}>
+              <div {...part("mv-org-invited")} key={one.id}>
                 <Avatar label={one.organizationName} url={one.organizationImageUrl} />
-                <span className="mv-user-text">
-                  <span className="mv-user-name">{one.organizationName}</span>
-                  <span className="mv-user-detail">{t("Invited you to join")}</span>
+                <span {...part("mv-user-text")}>
+                  <span {...part("mv-user-name")}>{one.organizationName}</span>
+                  <span {...part("mv-user-detail")}>{t("Invited you to join")}</span>
                 </span>
                 <button
                   aria-label={t("Join {name}", { name: one.organizationName })}
-                  className="mv-org-answer"
+                  {...part("mv-org-answer")}
                   disabled={busy}
                   onClick={() => void run(() => mine.accept(one.id))}
                   type="button"
@@ -184,7 +190,7 @@ function Menu({
                 </button>
                 <button
                   aria-label={t("Decline {name}", { name: one.organizationName })}
-                  className="mv-org-answer mv-org-decline"
+                  {...part("mv-org-answer mv-org-decline")}
                   disabled={busy}
                   onClick={() => void run(() => mine.decline(one.id), false)}
                   type="button"
@@ -196,17 +202,17 @@ function Menu({
           </div>
         )}
         {suggestions.length > 0 && (
-          <div className="mv-user-others">
+          <div {...part("mv-user-others")}>
             {suggestions.map((one) => (
-              <div className="mv-org-invited" key={one.organizationId}>
+              <div {...part("mv-org-invited")} key={one.organizationId}>
                 <Avatar label={one.organizationName} url={one.organizationImageUrl} />
-                <span className="mv-user-text">
-                  <span className="mv-user-name">{one.organizationName}</span>
-                  <span className="mv-user-detail">{t("Open to your email address")}</span>
+                <span {...part("mv-user-text")}>
+                  <span {...part("mv-user-name")}>{one.organizationName}</span>
+                  <span {...part("mv-user-detail")}>{t("Open to your email address")}</span>
                 </span>
                 <button
                   aria-label={t("Join {name}", { name: one.organizationName })}
-                  className="mv-org-answer"
+                  {...part("mv-org-answer")}
                   disabled={busy}
                   onClick={() => void run(() => mine.join(one.organizationId))}
                   type="button"
@@ -218,7 +224,7 @@ function Menu({
           </div>
         )}
         {(active || mine.canCreate) && (
-          <div className="mv-org-more">
+          <div {...part("mv-org-more")}>
             {active && item("manage", t("Manage organization"), profileUrl)}
             {mine.canCreate && item("create", t("Create an organization"), createUrl)}
           </div>
@@ -241,10 +247,11 @@ export function roleName(
 }
 
 function Check() {
+  const part = usePart();
   return (
     <svg
       aria-hidden="true"
-      className="mv-org-check"
+      {...part("mv-org-check")}
       fill="none"
       height="16"
       viewBox="0 0 16 16"
@@ -264,7 +271,7 @@ function Check() {
 // On top of the user button's, which it shares its look with.
 const CSS = `
 .mv-user .mv-org-trigger {
-  max-width: 100%; padding: 4px 8px 4px 4px; border-radius: calc(var(--mv-radius, 12px) - 2px);
+  max-width: 100%; padding: 4px 8px 4px 4px; border-radius: var(--mv-user-inner);
 }
 .mv-user .mv-org-trigger:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
 .mv-user .mv-org-trigger .mv-user-name {
@@ -274,7 +281,7 @@ const CSS = `
 .mv-user .mv-org-trigger .mv-user-avatar, .mv-user .mv-org-menu .mv-user-avatar { border-radius: 8px; }
 .mv-user .mv-org-count {
   min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--mv-user-accent);
-  color: var(--mv-accent-text, light-dark(#ffffff, #18181b)); font-size: 12px; font-weight: 600;
+  color: var(--mv-user-accent-text); font-size: 12px; font-weight: 600;
   text-align: center;
 }
 .mv-user .mv-org-menu { min-width: 280px; }
@@ -286,7 +293,7 @@ const CSS = `
 .mv-user .mv-org-invited .mv-user-detail { white-space: normal; }
 .mv-user .mv-org-answer {
   flex: none; margin: 0; padding: 5px 10px; border: 1px solid transparent; border-radius: 7px;
-  background: var(--mv-user-accent); color: var(--mv-accent-text, light-dark(#ffffff, #18181b));
+  background: var(--mv-user-accent); color: var(--mv-user-accent-text);
   font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
 }
 .mv-user .mv-org-answer:focus-visible { outline: 2px solid var(--mv-user-accent); outline-offset: 2px; }
@@ -297,6 +304,6 @@ const CSS = `
 .mv-user .mv-user-others + .mv-org-more { margin-top: 0; padding-top: 0; border-top: 0; }
 .mv-user .mv-user-others:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .mv-user .mv-org-error {
-  margin: 0 0 6px; padding: 9px 10px; color: var(--mv-danger, light-dark(#b42318, #ff9a8f)); font-size: 13px;
+  margin: 0 0 6px; padding: 9px 10px; color: var(--mv-danger, var(--mv-t-danger, light-dark(#b42318, #ff9a8f))); font-size: 13px;
 }
 `;

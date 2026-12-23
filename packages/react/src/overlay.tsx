@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { usePart } from "./appearance";
 import { useWords } from "./words";
 
 /** Something over the page. The browser keeps focus in it and closes it on Escape. */
@@ -13,6 +14,7 @@ export function Dialog({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const part = usePart();
   const dialog = useRef<HTMLDialogElement>(null);
   const t = useWords();
   useEffect(() => {
@@ -23,7 +25,7 @@ export function Dialog({
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a dialog
     <dialog
       aria-label={label}
-      className="mv-user-dialog"
+      {...part("mv-user-dialog")}
       onClick={(event) => {
         // The dialog itself is only hit outside what's in it.
         if (event.target === event.currentTarget) event.currentTarget.close();
@@ -31,10 +33,10 @@ export function Dialog({
       onClose={onClose}
       ref={dialog}
     >
-      <div className="mv-user-panel">
+      <div {...part("mv-user-panel")}>
         <button
           aria-label={t("Close")}
-          className="mv-user-close"
+          {...part("mv-user-close")}
           onClick={() => dialog.current?.close()}
           type="button"
         >

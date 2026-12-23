@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ScreenAppearance, useLook } from "./appearance";
 import { why } from "./create-organization";
 import {
   Domains,
@@ -21,6 +22,8 @@ import { PROFILE_CSS } from "./user-profile-styles";
 import { useWords } from "./words";
 
 export interface OrganizationProfileProps {
+  /** How it looks, on top of what the provider says. */
+  appearance?: ScreenAppearance;
   className?: string;
   style?: CSSProperties;
 }
@@ -55,14 +58,23 @@ interface Whole {
  * picture, its people and their roles, and invitations. It offers what their
  * role allows, and takes the same CSS variables as `<SignIn />`.
  */
-export function OrganizationProfile({ className, style }: OrganizationProfileProps) {
+export function OrganizationProfile({ appearance, className, style }: OrganizationProfileProps) {
   const { organization } = useSessionState();
   if (!organization) return null;
   // Another organization starts afresh.
-  return <Profile className={className} id={organization.id} key={organization.id} style={style} />;
+  return (
+    <Profile
+      appearance={appearance}
+      className={className}
+      id={organization.id}
+      key={organization.id}
+      style={style}
+    />
+  );
 }
 
-function Profile({ id, className, style }: OrganizationProfileProps & { id: string }) {
+function Profile({ id, appearance, className, style }: OrganizationProfileProps & { id: string }) {
+  const { css, dressed, part, root } = useLook("organizationProfile", appearance);
   const { source } = useMultivrs();
   const { userId } = useSessionState();
   const t = useWords();
@@ -128,30 +140,27 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
     setError(null);
     setNote(null);
   };
-  const shell = (body: ReactNode) => (
-    <div
-      aria-busy={busy || !whole}
-      className={`mv-form mv-profile${className ? ` ${className}` : ""}`}
-      style={style}
-    >
-      <style>{FORM_CSS + PROFILE_CSS + CSS + GROUPS_CSS}</style>
-      {error && (
-        <div className="mv-form-error" ref={seen} role="alert">
-          {error}
-        </div>
-      )}
-      {note && (
-        <p className="mv-form-note" key={note} ref={seen} role="status">
-          {note}
-        </p>
-      )}
-      {body}
-    </div>
-  );
+  const shell = (body: ReactNode) =>
+    dressed(
+      <div aria-busy={busy || !whole} {...root("mv-form mv-profile", className, style)}>
+        <style>{css(FORM_CSS + PROFILE_CSS + CSS + GROUPS_CSS)}</style>
+        {error && (
+          <div {...part("mv-form-error")} ref={seen} role="alert">
+            {error}
+          </div>
+        )}
+        {note && (
+          <p {...part("mv-form-note")} key={note} ref={seen} role="status">
+            {note}
+          </p>
+        )}
+        {body}
+      </div>,
+    );
   if (!whole)
     return shell(
       !error && (
-        <div aria-hidden="true" className="mv-form-wait">
+        <div aria-hidden="true" {...part("mv-form-wait")}>
           <span />
           <span />
           <span />
@@ -180,8 +189,8 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
 
   return shell(
     <>
-      <section className="mv-profile-part">
-        <h2 className="mv-profile-title">{t("Organization")}</h2>
+      <section {...part("mv-profile-part")}>
+        <h2 {...part("mv-profile-title")}>{t("Organization")}</h2>
         <Row
           action={can.manage ? (open === "edit" ? t("Cancel") : t("Edit")) : undefined}
           detail={whole.slug}
@@ -195,7 +204,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
               label={t("Save")}
               onSend={(form) => change("", form, t("Organization saved."))}
             >
-              <div className="mv-user mv-profile-picture">
+              <div {...part("mv-user mv-profile-picture")}>
                 <Avatar key={whole.image_url} label={whole.name} url={whole.image_url} />
               </div>
               <Field
@@ -227,7 +236,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
         </Row>
       </section>
 
-      <section className="mv-profile-part">
+      <section {...part("mv-profile-part")}>
         <Heading
           action={
             can.manage_members ? (open === "invite" ? t("Cancel") : t("Invite people")) : undefined
@@ -237,7 +246,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
           title={t("People")}
         />
         {open === "invite" && (
-          <div className="mv-profile-body">
+          <div {...part("mv-profile-body")}>
             <Fields
               busy={busy}
               label={t("Send invitations")}
@@ -262,10 +271,10 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
                 name="emails"
                 required
               />
-              <label className="mv-form-field">
-                <span className="mv-form-label">{t("Role")}</span>
+              <label {...part("mv-form-field")}>
+                <span {...part("mv-form-label")}>{t("Role")}</span>
                 <select
-                  className="mv-form-input"
+                  {...part("mv-form-input")}
                   defaultValue={mayGive("member") ? "member" : undefined}
                   name="role"
                 >
@@ -278,7 +287,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
         {(whole.total_members > 10 || query) && (
           <input
             aria-label={t("Search people")}
-            className="mv-form-input mv-org-search"
+            {...part("mv-form-input mv-org-search")}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("Search people")}
             type="search"
@@ -290,23 +299,23 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
           const me = one.user_id === userId;
           const editable = can.manage_members && !me && mayGive(one.role);
           return (
-            <div className="mv-profile-row mv-profile-line" key={one.user_id}>
-              <div className="mv-user mv-org-person">
+            <div {...part("mv-profile-row mv-profile-line")} key={one.user_id}>
+              <div {...part("mv-user mv-org-person")}>
                 <Avatar key={one.image_url} label={name} url={one.image_url} />
-                <div className="mv-profile-text">
-                  <div className="mv-profile-name">
+                <div {...part("mv-profile-text")}>
+                  <div {...part("mv-profile-name")}>
                     {name}
-                    {me && <span className="mv-profile-detail"> {t("(you)")}</span>}
+                    {me && <span {...part("mv-profile-detail")}> {t("(you)")}</span>}
                   </div>
-                  {one.email !== name && <div className="mv-profile-detail">{one.email}</div>}
-                  {teamsOf(one) && <div className="mv-profile-detail">{teamsOf(one)}</div>}
+                  {one.email !== name && <div {...part("mv-profile-detail")}>{one.email}</div>}
+                  {teamsOf(one) && <div {...part("mv-profile-detail")}>{teamsOf(one)}</div>}
                 </div>
               </div>
               {editable ? (
-                <div className="mv-org-actions">
+                <div {...part("mv-org-actions")}>
                   <select
                     aria-label={t("Role of {name}", { name })}
-                    className="mv-form-input mv-org-role"
+                    {...part("mv-form-input mv-org-role")}
                     disabled={busy}
                     onChange={(event) =>
                       void change(
@@ -321,7 +330,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
                   </select>
                   <button
                     aria-label={t("Remove {name}", { name })}
-                    className="mv-form-link"
+                    {...part("mv-form-link")}
                     disabled={busy}
                     onClick={() => {
                       const sure = t("Remove {name} from this organization?", { name });
@@ -338,16 +347,16 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
                   </button>
                 </div>
               ) : (
-                <span className="mv-profile-detail">{role(one.role)}</span>
+                <span {...part("mv-profile-detail")}>{role(one.role)}</span>
               )}
             </div>
           );
         })}
         {whole.members.length === 0 && (
-          <p className="mv-form-lede mv-org-none">{t("Nobody by that name.")}</p>
+          <p {...part("mv-form-lede mv-org-none")}>{t("Nobody by that name.")}</p>
         )}
         {!query && whole.total_members > whole.members.length && (
-          <p className="mv-form-lede mv-org-none">
+          <p {...part("mv-form-lede mv-org-none")}>
             {t("The first {count} of {total}. Search for anyone else.", {
               count: whole.members.length,
               total: whole.total_members,
@@ -357,8 +366,8 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
       </section>
 
       {whole.invitations.length > 0 && (
-        <section className="mv-profile-part">
-          <h2 className="mv-profile-title">{t("Invited")}</h2>
+        <section {...part("mv-profile-part")}>
+          <h2 {...part("mv-profile-title")}>{t("Invited")}</h2>
           {whole.invitations.map((one) => (
             <Row
               action={t("Take back")}
@@ -393,7 +402,7 @@ function Profile({ id, className, style }: OrganizationProfileProps & { id: stri
         />
       )}
 
-      <section className="mv-profile-part">
+      <section {...part("mv-profile-part")}>
         <Row
           action={t("Leave")}
           busy={busy}

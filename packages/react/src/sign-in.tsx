@@ -11,11 +11,18 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  type AppearancePage,
+  type Look,
+  type ScreenAppearance,
+  useLook,
+  usePart,
+} from "./appearance";
 import { forgetInvitation, joinNow } from "./organizations";
 import { askForPasskey, passkeysSuggested, passkeysWork } from "./passkeys";
 import { useMultivrs, useSessionState } from "./provider";
 import type { FlowResult, FlowStep, FormOptions, ProviderButton } from "./session";
-import { FORM_CSS } from "./sign-in-styles";
+import { FORM_CSS, PAGE_CSS } from "./sign-in-styles";
 import { useWords, withParts } from "./words";
 
 interface FormProps {
@@ -26,6 +33,10 @@ interface FormProps {
   redirectTo?: string;
   /** Your own heading, in place of "Sign in to Acme". */
   title?: ReactNode;
+  /** With the `split` layout: what to show over the picture, in place of the headline. */
+  aside?: ReactNode;
+  /** How it looks, on top of what the provider says. */
+  appearance?: ScreenAppearance;
   className?: string;
   style?: CSSProperties;
 }
@@ -106,9 +117,13 @@ function Form({
   otherUrl,
   redirectTo,
   title,
+  aside,
+  appearance,
   className,
   style,
 }: FormProps & { start: Mode; otherUrl?: string }) {
+  const dress = useLook(start === "sign-up" ? "signUp" : "signIn", appearance);
+  const { css, dressed, look, part, root } = dress;
   const { source } = useMultivrs();
   const { isLoaded, isSignedIn, isGuest, user } = useSessionState();
   const [options, setOptions] = useState<FormOptions | null>(null);
@@ -349,41 +364,62 @@ function Form({
     });
 
   const ready = options;
-  const look = {
-    ...style,
-    ...(ready ? { "--mv-brand": ready.color, "--mv-brand-text": ready.ink } : {}),
-  } as CSSProperties;
-  const shell = (heading: ReactNode, lede: ReactNode, body: ReactNode) => (
-    <div
-      aria-busy={busy !== null || (!ready && !unavailable)}
-      className={className ? `mv-form ${className}` : "mv-form"}
-      style={look}
-    >
-      <style>{FORM_CSS}</style>
-      <div className="mv-form-head">
-        {ready?.logoUrl && <img alt="" className="mv-form-logo" src={ready.logoUrl} />}
-        <h1 className="mv-form-title">{heading}</h1>
-        {lede && <p className="mv-form-lede">{lede}</p>}
-      </div>
-      {error && (
-        <p className="mv-form-error" role="alert">
-          {error}
-        </p>
-      )}
-      {note && (
-        <p className="mv-form-note" role="status">
-          {note}
-        </p>
-      )}
-      {body}
-      {ready && (ready.badge || ready.development) && (
-        <div className="mv-form-foot">
-          {ready.development && <span className="mv-form-dev">{t("Development")}</span>}
-          {ready.badge && <span>{t("Secured by Multivrs")}</span>}
+  const brand = (
+    ready ? { "--mv-brand": ready.color, "--mv-brand-text": ready.ink } : {}
+  ) as CSSProperties;
+  const { page } = look;
+  const logo = look.logo === undefined ? ready?.logoUrl : look.logo;
+  const shape = [
+    "mv-form",
+    look.card === "raised" && "mv-raised",
+    look.card === "none" && "mv-bare",
+    look.align === "center" && "mv-middle",
+    look.providers?.style === "columns" && "mv-columns",
+    look.providers?.style === "icons" && "mv-icons",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const shell = (heading: ReactNode, lede: ReactNode, body: ReactNode) => {
+    const form = (
+      <div
+        aria-busy={busy !== null || (!ready && !unavailable)}
+        {...root(shape, className, { ...brand, ...style })}
+      >
+        <style>{css(FORM_CSS)}</style>
+        <div {...part("mv-form-head")}>
+          {logo && <img alt="" {...part("mv-form-logo")} src={logo} />}
+          <h1 {...part("mv-form-title")}>{heading}</h1>
+          {lede && <p {...part("mv-form-lede")}>{lede}</p>}
         </div>
-      )}
-    </div>
-  );
+        {error && (
+          <p {...part("mv-form-error")} role="alert">
+            {error}
+          </p>
+        )}
+        {note && (
+          <p {...part("mv-form-note")} role="status">
+            {note}
+          </p>
+        )}
+        {body}
+        {ready && (ready.badge || ready.development) && (
+          <div {...part("mv-form-foot")}>
+            {ready.development && <span className="mv-form-dev">{t("Development")}</span>}
+            {ready.badge && <span>{t("Secured by Multivrs")}</span>}
+          </div>
+        )}
+      </div>
+    );
+    return dressed(
+      page ? (
+        <Page aside={aside} brand={brand} dress={dress} name={ready?.name} page={page}>
+          {form}
+        </Page>
+      ) : (
+        form
+      ),
+    );
+  };
 
   const signingUp = mode === "sign-up";
   const heading =
@@ -399,10 +435,10 @@ function Form({
       title ?? t("Sign in"),
       null,
       <>
-        <p className="mv-form-error" role="alert">
+        <p {...part("mv-form-error")} role="alert">
           {t("Sign-in isn't working right now. Try again in a moment.")}
         </p>
-        <button className="mv-form-main" onClick={load} type="button">
+        <button {...part("mv-form-main")} onClick={load} type="button">
           {t("Try again")}
         </button>
       </>,
@@ -412,7 +448,7 @@ function Form({
     return shell(
       heading,
       null,
-      <div aria-hidden="true" className="mv-form-wait">
+      <div aria-hidden="true" {...part("mv-form-wait")}>
         <span />
         <span />
         <span />
@@ -428,9 +464,9 @@ function Form({
         email: <strong>{stranger}</strong>,
         current: <strong>{theirs}</strong>,
       }),
-      <div className="mv-form-fields">
+      <div {...part("mv-form-fields")}>
         <button
-          className="mv-form-main"
+          {...part("mv-form-main")}
           onClick={() => {
             try {
               if (invitation.current) window.sessionStorage.setItem(INVITED, invitation.current);
@@ -444,9 +480,9 @@ function Form({
         >
           {t("Use another account")}
         </button>
-        <div className="mv-form-links">
+        <div {...part("mv-form-links")}>
           <button
-            className="mv-form-link"
+            {...part("mv-form-link")}
             onClick={() => {
               forgetInvitation();
               leave();
@@ -477,7 +513,7 @@ function Form({
     });
 
   const back = (
-    <button className="mv-form-link" onClick={() => go({ at: "start" })} type="button">
+    <button {...part("mv-form-link")} onClick={() => go({ at: "start" })} type="button">
       {signingUp ? t("Back to sign up") : t("Back to sign in")}
     </button>
   );
@@ -493,7 +529,7 @@ function Form({
         label={t("Continue")}
         links={
           <button
-            className="mv-form-link"
+            {...part("mv-form-link")}
             onClick={() => {
               link.current = null;
               go({ at: "start" });
@@ -559,7 +595,7 @@ function Form({
         links={
           <>
             <button
-              className="mv-form-link"
+              {...part("mv-form-link")}
               disabled={busy !== null}
               onClick={() =>
                 run(again, async () => {
@@ -619,7 +655,7 @@ function Form({
         links={
           <>
             <button
-              className="mv-form-link"
+              {...part("mv-form-link")}
               onClick={() => go({ at: "second", step, backup: !backup })}
               type="button"
             >
@@ -668,7 +704,7 @@ function Form({
       <>
         <BackupCodes codes={codes} />
         <button
-          className="mv-form-main"
+          {...part("mv-form-main")}
           onClick={() => {
             staying.current = false;
             if (onward) go(onward);
@@ -752,15 +788,15 @@ function Form({
       ? t("Join the waitlist")
       : t("Create an account");
   const swap = (
-    <p className="mv-form-swap">
+    <p {...part("mv-form-swap")}>
       {signingUp ? t("Already have an account?") : t("New to {app}?", { app: ready.name })}{" "}
       {otherUrl ? (
-        <a className="mv-form-link" href={otherHref}>
+        <a {...part("mv-form-link")} href={otherHref}>
           {other}
         </a>
       ) : (
         <button
-          className="mv-form-link"
+          {...part("mv-form-link")}
           onClick={() => {
             setMode(signingUp ? "sign-in" : "sign-up");
             go({ at: "start" });
@@ -803,6 +839,57 @@ function Form({
   const typed = ready.password || ready.emailCode;
   const passkeys = !signingUp && !!ready.passkey && passkeysWork();
   const buttons = ready.providerButtons.length > 0 || passkeys;
+  const icons = look.providers?.style === "icons";
+  const columns = look.providers?.style === "columns";
+  const below = look.providers?.position === "bottom";
+  const or = buttons && typed && <div {...part("mv-form-or")}>{t("or")}</div>;
+  const offered = buttons && (
+    <div {...part("mv-form-providers")}>
+      {ready.providerButtons.map((provider) => (
+        <button
+          {...part("mv-form-provider")}
+          disabled={busy !== null}
+          aria-label={t("Continue with {provider}", { provider: provider.label })}
+          key={provider.id}
+          onClick={() =>
+            run(provider.id, () =>
+              source.form.provider(provider.id, landing(redirectTo, window.location.search)),
+            )
+          }
+          type="button"
+        >
+          <span {...part("mv-form-provider-icon")}>
+            <Mark provider={provider} />
+          </span>
+          {!icons && (
+            <span {...part("mv-form-provider-label")}>
+              {columns
+                ? provider.label
+                : t("Continue with {provider}", { provider: provider.label })}
+            </span>
+          )}
+        </button>
+      ))}
+      {passkeys && (
+        <button
+          {...part("mv-form-provider")}
+          disabled={busy !== null}
+          aria-label={t("Use a passkey")}
+          onClick={() => void passkey()}
+          type="button"
+        >
+          <span {...part("mv-form-provider-icon")}>
+            <Key />
+          </span>
+          {!icons && (
+            <span {...part("mv-form-provider-label")}>
+              {columns ? t("Passkey") : t("Use a passkey")}
+            </span>
+          )}
+        </button>
+      )}
+    </div>
+  );
   return shell(
     heading,
     ready.invitedTo
@@ -816,42 +903,12 @@ function Form({
         : null,
     <>
       {inviteOver && (
-        <p className="mv-form-note" role="status">
+        <p {...part("mv-form-note")} role="status">
           {t("That invitation has expired or was already used. Ask for a new one.")}
         </p>
       )}
-      {buttons && (
-        <div className="mv-form-providers">
-          {ready.providerButtons.map((provider) => (
-            <button
-              className="mv-form-provider"
-              disabled={busy !== null}
-              key={provider.id}
-              onClick={() =>
-                run(provider.id, () =>
-                  source.form.provider(provider.id, landing(redirectTo, window.location.search)),
-                )
-              }
-              type="button"
-            >
-              <Mark provider={provider} />
-              {t("Continue with {provider}", { provider: provider.label })}
-            </button>
-          ))}
-          {passkeys && (
-            <button
-              className="mv-form-provider"
-              disabled={busy !== null}
-              onClick={() => void passkey()}
-              type="button"
-            >
-              <Key />
-              {t("Use a passkey")}
-            </button>
-          )}
-        </div>
-      )}
-      {buttons && typed && <div className="mv-form-or">{t("or")}</div>}
+      {!below && offered}
+      {!below && or}
       {typed && (
         <Fields
           busy={busy === "password" || busy === "code" || busy === "sign-up"}
@@ -895,7 +952,7 @@ function Form({
               aside={
                 !signingUp && (
                   <button
-                    className="mv-form-link"
+                    {...part("mv-form-link")}
                     onClick={(event) => {
                       const typedEmail = event.currentTarget.form?.elements.namedItem("email");
                       if (typedEmail instanceof HTMLInputElement) setEmail(typedEmail.value);
@@ -913,16 +970,18 @@ function Form({
             />
           )}
           {signingUp && !byCode && ready.termsRequired && (
-            <label className="mv-form-check">
+            <label {...part("mv-form-check")}>
               <input name="accepts_terms" required type="checkbox" value="1" />
               <span>{legal("I agree to the {documents}")}</span>
             </label>
           )}
         </Fields>
       )}
+      {below && or}
+      {below && offered}
       {ready.password && ready.emailCode && (
         <button
-          className="mv-form-link mv-form-center"
+          {...part("mv-form-link mv-form-center")}
           onClick={() => go({ at: "start", byCode: !byCode })}
           type="button"
         >
@@ -931,7 +990,7 @@ function Form({
       )}
       {ready.guest && !isGuest && (
         <button
-          className="mv-form-link mv-form-center"
+          {...part("mv-form-link mv-form-center")}
           disabled={busy !== null}
           onClick={() => void send("guest", {}, () => screen)}
           type="button"
@@ -941,13 +1000,65 @@ function Form({
       )}
       {swap}
       {documents.length > 0 && !(signingUp && !byCode && ready.termsRequired) && (
-        <p className="mv-form-legal">{legal("By continuing, you agree to the {documents}.")}</p>
+        <p {...part("mv-form-legal")}>{legal("By continuing, you agree to the {documents}.")}</p>
       )}
     </>,
   );
 }
 
 // ---------------------------------------------------------------- parts
+
+/** The whole page around the form, in the layout the app chose. */
+function Page({
+  page,
+  dress: { css, part, root },
+  name,
+  aside,
+  brand,
+  children,
+}: {
+  page: AppearancePage;
+  dress: Look;
+  name?: string;
+  aside?: ReactNode;
+  brand: CSSProperties;
+  children: ReactNode;
+}) {
+  const t = useWords();
+  const { layout, image, imageSide, headline, tagline, homeUrl, homeLabel } = page;
+  const { className, style } = part("mv-page");
+  const names = `mv-form ${className} mv-${layout}${imageSide === "right" ? " mv-right" : ""}`;
+  return (
+    <div className={names} style={{ ...root("").style, ...brand, ...style }}>
+      <style>{css(FORM_CSS + PAGE_CSS)}</style>
+      {homeUrl && (
+        <a {...part("mv-page-home")} href={homeUrl}>
+          <span aria-hidden="true">←</span> {homeLabel ?? t("Back to website")}
+        </a>
+      )}
+      {layout !== "centered" && (
+        <aside {...part("mv-page-art")}>
+          {image ? (
+            <img alt="" {...part("mv-page-image")} src={image} />
+          ) : (
+            <div aria-hidden="true" {...part("mv-page-image mv-page-drawn")} />
+          )}
+          {layout === "split" &&
+            (aside ?? (
+              <>
+                <div {...part("mv-page-brand")}>{name}</div>
+                <div>
+                  {headline && <p {...part("mv-page-headline")}>{headline}</p>}
+                  {tagline && <p {...part("mv-page-tagline")}>{tagline}</p>}
+                </div>
+              </>
+            ))}
+        </aside>
+      )}
+      <div {...part("mv-page-main")}>{children}</div>
+    </div>
+  );
+}
 
 export function Fields({
   children,
@@ -963,10 +1074,11 @@ export function Fields({
   busy: boolean;
   onSend(values: Record<string, unknown>): Promise<void>;
 }) {
+  const part = usePart();
   const t = useWords();
   return (
     <form
-      className="mv-form-fields"
+      {...part("mv-form-fields")}
       // Never in the address bar, even if the page's script didn't load.
       method="post"
       onSubmit={(event: FormEvent<HTMLFormElement>) => {
@@ -975,10 +1087,10 @@ export function Fields({
       }}
     >
       {children}
-      <button className="mv-form-main" disabled={busy} type="submit">
+      <button {...part("mv-form-main")} disabled={busy} type="submit">
         {busy ? t("One moment…") : label}
       </button>
-      {links && <div className="mv-form-links">{links}</div>}
+      {links && <div {...part("mv-form-links")}>{links}</div>}
     </form>
   );
 }
@@ -1005,6 +1117,7 @@ type FieldProps = {
 >;
 
 export function Field({ label, aside, hint, optional, autoFocus, ...input }: FieldProps) {
+  const part = usePart();
   const id = useId();
   const t = useWords();
   const box = useRef<HTMLInputElement>(null);
@@ -1013,16 +1126,16 @@ export function Field({ label, aside, hint, optional, autoFocus, ...input }: Fie
     if (autoFocus) box.current?.focus();
   }, [autoFocus]);
   return (
-    <div className="mv-form-field">
-      <div className="mv-form-label">
+    <div {...part("mv-form-field")}>
+      <div {...part("mv-form-label")}>
         <label htmlFor={id}>{label}</label>
-        {optional && <span className="mv-form-hint">{t("Optional")}</span>}
+        {optional && <span {...part("mv-form-hint")}>{t("Optional")}</span>}
         {aside}
       </div>
       <input
         aria-describedby={hint ? `${id}-hint` : undefined}
         autoCapitalize="none"
-        className="mv-form-input"
+        {...part("mv-form-input")}
         id={id}
         ref={box}
         spellCheck={false}
@@ -1030,7 +1143,7 @@ export function Field({ label, aside, hint, optional, autoFocus, ...input }: Fie
         {...input}
       />
       {hint && (
-        <p className="mv-form-hint" id={`${id}-hint`}>
+        <p {...part("mv-form-hint")} id={`${id}-hint`}>
           {hint}
         </p>
       )}
@@ -1068,15 +1181,16 @@ export function Password({
 
 /** The key for an authenticator app, to scan or to type. */
 export function Scan({ qrSvg, secret }: { qrSvg: string; secret: string }) {
+  const part = usePart();
   const t = useWords();
   return (
     <>
       <img
         alt={t("QR code for your authenticator app")}
-        className="mv-form-qr"
+        {...part("mv-form-qr")}
         src={`data:image/svg+xml,${encodeURIComponent(qrSvg)}`}
       />
-      <p className="mv-form-hint">
+      <p {...part("mv-form-hint")}>
         {t("Can't scan it? Enter this key instead:")} <code>{secret}</code>
       </p>
     </>
@@ -1084,8 +1198,9 @@ export function Scan({ qrSvg, secret }: { qrSvg: string; secret: string }) {
 }
 
 export function BackupCodes({ codes }: { codes: string[] }) {
+  const part = usePart();
   return (
-    <ul className="mv-form-codes">
+    <ul {...part("mv-form-codes")}>
       {codes.map((code) => (
         <li key={code}>{code}</li>
       ))}

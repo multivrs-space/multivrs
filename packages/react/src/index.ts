@@ -21,6 +21,15 @@
 //   <UserButton /> // their picture, with a menu: manage account, sign out
 
 export { ActingBanner, type ActingBannerProps } from "./acting-banner";
+export type {
+  Appearance,
+  AppearanceColor,
+  AppearancePage,
+  AppearancePart,
+  AppearanceScreen,
+  AppearanceTheme,
+  ScreenAppearance,
+} from "./appearance";
 export {
   Protect,
   SignedIn,

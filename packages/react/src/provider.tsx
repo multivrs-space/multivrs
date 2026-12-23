@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { type Appearance, AppearanceProvider } from "./appearance";
 import { joinFromLink } from "./organizations";
 import {
   ServerSession,
@@ -45,6 +46,8 @@ export interface MultivrsProviderProps {
    * first paint already knows. `null` means nobody.
    */
   initialSession?: ServerSessionOptions["initial"];
+  /** How every screen looks: a theme, colours, your logo, the page around sign-in. */
+  appearance?: Appearance;
   /** The language for sign-in, such as `fr`. Default: your page's `lang`. */
   language?: string;
   /** Your own words, by the English ones: `{ "Sign in": "Log in" }`. */
@@ -78,6 +81,7 @@ export function MultivrsProvider(props: MultivrsProviderProps) {
   useEffect(() => joinFromLink(source), [source]);
   return (
     <SourceProvider
+      appearance={props.appearance}
       data={props.data}
       language={props.language}
       localization={props.localization}
@@ -90,12 +94,14 @@ export function MultivrsProvider(props: MultivrsProviderProps) {
 
 /** The same for a session that's made and loaded already, as other frameworks' SDKs do. */
 export function SourceProvider({
+  appearance,
   children,
   data,
   language,
   localization,
   source,
 }: {
+  appearance?: Appearance;
   children?: ReactNode;
   data?: Omit<DataOptions, "token">;
   language?: string;
@@ -117,7 +123,11 @@ export function SourceProvider({
     };
   }, [source, language]);
   const words = { ...translated, ...localization };
-  return <Context.Provider value={{ source, data, words }}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={{ source, data, words }}>
+      <AppearanceProvider appearance={appearance}>{children}</AppearanceProvider>
+    </Context.Provider>
+  );
 }
 
 export function useMultivrs(): Multivrs {

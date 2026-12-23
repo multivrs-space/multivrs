@@ -19,6 +19,7 @@
 
 import { allows, type Needs } from "@multivrs/auth";
 import {
+  type Appearance,
   type FlowResult,
   type InitialSession,
   joinFromLink,
@@ -77,6 +78,8 @@ export interface MultivrsOptions {
    * from the start. `null` means nobody.
    */
   initialSession?: InitialSession | null;
+  /** How every screen looks: a theme, colours, your logo, the page around sign-in. */
+  appearance?: Appearance;
   /** The language for sign-in, such as `fr`. Default: your page's `lang`. */
   language?: string;
   /** Your own words, by the English ones: `{ "Sign in": "Log in" }`. */
@@ -177,6 +180,7 @@ export function createMultivrs(options: MultivrsOptions = {}): Multivrs {
     database,
     show: (name, into, given = {}) =>
       showScreen(name, into, given, {
+        appearance: options.appearance,
         language: options.language,
         localization: options.localization,
         source,

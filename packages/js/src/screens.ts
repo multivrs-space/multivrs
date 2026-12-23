@@ -1,6 +1,8 @@
-import type { SessionSource } from "@multivrs/auth/browser";
+import type { Appearance, ScreenAppearance, SessionSource } from "@multivrs/auth/browser";
 
 interface Styled {
+  /** How it looks, on top of what `createMultivrs` was told. */
+  appearance?: ScreenAppearance;
   /** Your own class on the outermost element. */
   className?: string;
   /** CSS on it, such as `{ "--mv-accent": "#0a7" }`. */
@@ -68,6 +70,7 @@ export type ScreenName = keyof Screens;
 
 export interface ScreenSetup {
   source: SessionSource;
+  appearance?: Appearance;
   language?: string;
   localization?: Record<string, string>;
 }

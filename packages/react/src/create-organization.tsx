@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useState } from "react";
+import { type ScreenAppearance, useLook } from "./appearance";
 import { useOrganizations } from "./organizations";
 import { useSessionState } from "./provider";
 import { Field, Fields } from "./sign-in";
@@ -11,6 +12,8 @@ export interface CreateOrganizationProps {
   /** Where to go once it's made. Default: they stay where they are. */
   redirectTo?: string;
   onCreated?: () => void;
+  /** How it looks, on top of what the provider says. */
+  appearance?: ScreenAppearance;
   className?: string;
   style?: CSSProperties;
 }
@@ -22,28 +25,30 @@ export interface CreateOrganizationProps {
 export function CreateOrganization({
   redirectTo,
   onCreated,
+  appearance,
   className,
   style,
 }: CreateOrganizationProps) {
+  const { css, dressed, part, root } = useLook("createOrganization", appearance);
   const { isLoaded, isSignedIn, isGuest } = useSessionState();
   const { create, enabled, canCreate, isLoaded: listed } = useOrganizations();
   const t = useWords();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!isLoaded || !isSignedIn || isGuest || !listed) return null;
-  return (
-    <div className={className ? `mv-form ${className}` : "mv-form"} style={style}>
-      <style>{FORM_CSS}</style>
-      <div className="mv-form-head">
-        <h2 className="mv-form-title">{t("Create an organization")}</h2>
-        <p className="mv-form-lede">
+  return dressed(
+    <div {...root("mv-form", className, style)}>
+      <style>{css(FORM_CSS)}</style>
+      <div {...part("mv-form-head")}>
+        <h2 {...part("mv-form-title")}>{t("Create an organization")}</h2>
+        <p {...part("mv-form-lede")}>
           {enabled && canCreate
             ? t("Work with other people in one place.")
             : t("You can't create an organization here.")}
         </p>
       </div>
       {error && (
-        <div className="mv-form-error" role="alert">
+        <div {...part("mv-form-error")} role="alert">
           {error}
         </div>
       )}
@@ -70,7 +75,7 @@ export function CreateOrganization({
           <Field label={t("Picture address")} name="image_url" optional type="url" />
         </Fields>
       )}
-    </div>
+    </div>,
   );
 }
 
