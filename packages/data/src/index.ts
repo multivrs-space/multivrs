@@ -1,33 +1,27 @@
 /** Your database's automatic API, from a browser or a server. */
+import { type Batch, type Collection, collection, sendBatch } from "./documents";
+import { LiveConnection, type Watchable } from "./live";
+import { caller, type DataOptions, type Steps } from "./shared";
 
-export interface DataOptions {
-  /** The API's address, on your database's API page. */
-  url: string;
-  /** The public key in browsers; the secret key only on your server. */
-  key: string;
-  /** The signed-in person's access token, asked for with every request. */
-  token?: () => Promise<string | null> | string | null;
-}
+export type {
+  Batch,
+  Changes,
+  Collection,
+  Document,
+  DocumentOperator,
+  DocumentPage,
+  DocumentQuery,
+} from "./documents";
+export type { Live, Watchable } from "./live";
+export { DataError, type DataOptions } from "./shared";
 
 export type Operator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "like" | "ilike";
-
-export class DataError extends Error {
-  override name = "DataError";
-  constructor(
-    message: string,
-    readonly status: number,
-    /** Such as "forbidden" or "conflict". */
-    readonly code: string,
-  ) {
-    super(message);
-  }
-}
 
 type Column<Row> = Extract<keyof Row, string>;
 type Value = string | number | boolean | Date;
 
 /** Some rows of a table. Each step gives a new one, so any can be kept. */
-export interface Query<Row> {
+export interface Query<Row> extends Watchable<Row> {
   where(column: Column<Row>, operator: Operator, value: Value): Query<Row>;
   whereIn(column: Column<Row>, values: Value[]): Query<Row>;
   whereNull(column: Column<Row>): Query<Row>;
@@ -57,53 +51,26 @@ export interface Table<Row> extends Query<Row> {
 
 export interface Data {
   table<Row extends object = Record<string, unknown>>(name: string): Table<Row>;
+  /** A collection of JSON documents. */
+  documents<Body extends object = Record<string, unknown>>(name: string): Collection<Body>;
+  /** Several changes to documents that all happen, or none do. At most 100. */
+  batch(changes: Batch[]): Promise<void>;
+  /** Call this when someone signs in or out, so live rows become theirs. */
+  signInChanged(): void;
 }
 
-interface Answer {
-  data?: unknown[];
-  count?: number;
-  error?: { code?: string; message?: string };
-}
-
-type Steps = [name: string, value: string][];
-
-export function createData({ key, token, url }: DataOptions): Data {
-  const base = url.replace(/\/+$/, "");
-
-  async function call(
-    method: string,
-    table: string,
-    steps: Steps,
-    body?: unknown,
-  ): Promise<Answer> {
-    const person = await token?.();
-    const response = await fetch(
-      `${base}/v1/${encodeURIComponent(table)}${steps.length ? `?${new URLSearchParams(steps)}` : ""}`,
-      {
-        body: body === undefined ? undefined : JSON.stringify(body),
-        headers: {
-          "x-api-key": key,
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-          ...(person ? { authorization: `Bearer ${person}` } : {}),
-        },
-        method,
-      },
-    );
-    const answer = (await response.json().catch(() => null)) as Answer | null;
-    if (response.ok && answer) return answer;
-    throw new DataError(
-      answer?.error?.message ?? `The database API answered ${response.status}`,
-      response.status,
-      answer?.error?.code ?? "unknown",
-    );
-  }
+export function createData(options: DataOptions): Data {
+  const call = caller(options);
+  const live = new LiveConnection(options);
 
   function query<Row>(table: string, filters: Steps, shape: Steps): Query<Row> {
     const filter = (text: string) => query<Row>(table, [...filters, ["filter", text]], shape);
     const set = (name: string, value: string) =>
       query<Row>(table, filters, [...shape.filter(([one]) => one !== name), [name, value]]);
-    const read = async (extra: Steps) => call("GET", table, [...filters, ...shape, ...extra]);
+    const path = encodeURIComponent(table);
+    const read = async (extra: Steps) => call("GET", path, [...filters, ...shape, ...extra]);
     return {
+      ...live.watchable<Row>({ table, query: `${new URLSearchParams([...filters, ...shape])}` }),
       where: (column, operator, value) => filter(`${column}.${operator}.${text(value)}`),
       whereIn: (column, values) => filter(`${column}.in.${JSON.stringify(values.map(text))}`),
       whereNull: (column) => filter(`${column}.is.null`),
@@ -117,28 +84,37 @@ export function createData({ key, token, url }: DataOptions): Data {
       rows: async <Name extends Column<Row>>(columns?: Name[]) =>
         (await read(columns ? [["select", columns.join(",")]] : [])).data as Pick<Row, Name>[],
       first: async () =>
-        ((
-          await call("GET", table, [
-            ...filters,
-            ...shape.filter(([name]) => name !== "limit"),
-            ["limit", "1"],
-          ])
-        ).data?.[0] as Row) ?? null,
+        (
+          (
+            await call("GET", path, [
+              ...filters,
+              ...shape.filter(([name]) => name !== "limit"),
+              ["limit", "1"],
+            ])
+          ).data as Row[]
+        )[0] ?? null,
       count: async () =>
-        (await call("GET", table, [...filters, ["limit", "0"], ["count", "true"]])).count ?? 0,
-      update: async (changes) => (await call("PATCH", table, filters, changes)).count ?? 0,
-      delete: async () => (await call("DELETE", table, filters)).count ?? 0,
+        (await call("GET", path, [...filters, ["limit", "0"], ["count", "true"]])).count ?? 0,
+      update: async (changes) => (await call("PATCH", path, filters, changes)).count ?? 0,
+      delete: async () => (await call("DELETE", path, filters)).count ?? 0,
     };
   }
 
   return {
     table: <Row extends object>(name: string): Table<Row> => ({
       ...query<Row>(name, [], []),
-      insert: async (rows) => (await call("POST", name, [], rows)).count ?? 0,
-      create: async (row) => (await call("POST", name, [["select", "*"]], row)).data?.[0] as Row,
+      insert: async (rows) => (await call("POST", encodeURIComponent(name), [], rows)).count ?? 0,
+      create: async (row) =>
+        (
+          (await call("POST", encodeURIComponent(name), [["select", "*"]], row)).data as Row[]
+        )[0] as Row,
       upsert: async (rows, by) =>
-        (await call("POST", name, [["on_conflict", by.join(",")]], rows)).count ?? 0,
+        (await call("POST", encodeURIComponent(name), [["on_conflict", by.join(",")]], rows))
+          .count ?? 0,
     }),
+    documents: (name) => collection(call, live, name),
+    batch: (changes) => sendBatch(call, changes),
+    signInChanged: () => live.signInChanged(),
   };
 }
 

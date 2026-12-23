@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/nextjs",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Multivrs for Next.js apps: sign-in, users, your database, files, realtime and email in one install.",
   "type": "module",
   "license": "MIT",
@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./data": "./src/data.ts",
+    "./data/client": "./src/data-client.ts",
     "./storage": "./src/storage.ts",
     "./storage/client": "./src/storage-client.ts",
     "./realtime": "./src/realtime.ts",

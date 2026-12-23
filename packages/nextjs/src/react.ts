@@ -11,7 +11,7 @@
 //   const { user } = useUser();
 //   <SignedOut><SignInButton /></SignedOut>
 //
-// Hooks for the database, uploads and realtime are at @multivrs/react/data,
-// /storage and /realtime, which this package installs.
+// The database's hooks are at @multivrs/nextjs/data/client. Those for uploads and
+// realtime are at @multivrs/react/storage and /realtime, which this installs.
 
 export * from "@multivrs/react";
