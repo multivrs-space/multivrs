@@ -1,6 +1,6 @@
 "use client";
 
-import { MultivrsProvider, SignIn, SignUp } from "@multivrs/swift-rust/react";
+import { MultivrsProvider, SignIn, SignUp } from "@multivrs/swift-rust";
 
 export function SignInForm() {
   return (

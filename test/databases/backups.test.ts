@@ -11,7 +11,7 @@ import { join } from "node:path";
 import {
   listApiTables,
   prepareDataApi,
-  setLiveTable,
+  setApiRules,
 } from "../../apps/web/src/lib/databases/data-api";
 import {
   addCollectionIndex,
@@ -112,10 +112,10 @@ describe.skipIf(!enabled).each(servers)("Postgres $version backups", (server) =>
       made.push(login);
     }
     await runDatabaseQuery(source, "create table chat (id int primary key)");
-    await setLiveTable(source, { live: true, table: "chat" });
     await createCollection(source, "notes");
     const rule = { who: "everyone" } as const;
     const rules = { delete: rule, insert: rule, select: rule, update: rule };
+    await setApiRules(source, { open: true, rules, table: "chat" });
     await updateCollection(source, "notes", { rules });
     await addCollectionIndex(source, "notes", { fields: ["title"] });
     await saveDocument(source, "notes", { body: { title: "hi" }, id: "one" });
@@ -145,7 +145,7 @@ describe.skipIf(!enabled).each(servers)("Postgres $version backups", (server) =>
       // Still its own to change.
       await saveDocument(login, "notes", { body: { title: "new" }, id: "two" });
       await removeCollectionIndex(login, "notes", { fields: ["title"] });
-      await setLiveTable(login, { live: false, table: "chat" });
+      await setApiRules(login, { open: false, rules, table: "chat" });
     }
   }, 120_000);
 

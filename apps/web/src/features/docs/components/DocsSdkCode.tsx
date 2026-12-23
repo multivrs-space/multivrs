@@ -14,7 +14,11 @@ interface SdkCodeVariant {
   code?: string;
 }
 
-/** Code that follows the SDK picked in the sidebar; the first version is the fallback. */
+/**
+ * Code that follows the SDK picked in the sidebar. A page with nothing for it
+ * shows nothing: another framework's code is worse than none. What's for every
+ * SDK is a plain code block.
+ */
 export function DocsSdkCode({
   value,
 }: {
@@ -26,11 +30,9 @@ export function DocsSdkCode({
     ...variant,
     sdks: variant.sdks?.map((id) => stegaClean(id)),
   }));
-  const match = variants.find((variant) => variant.sdks?.includes(sdkId));
-  const shown = match ?? variants[0];
+  const shown = variants.find((variant) => variant.sdks?.includes(sdkId));
   if (!shown) return null;
-  // Name the reader's SDK when the code is for it, otherwise the one it's for.
-  const sdk = docsSdk(match ? sdkId : shown.sdks?.[0]);
+  const sdk = docsSdk(sdkId);
 
   return (
     <CodeBlockRenderer

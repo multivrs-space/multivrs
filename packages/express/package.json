@@ -10,6 +10,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./data": "./src/data.ts",
+    "./data/server": "./src/data-server.ts",
+    "./data/runtime": "./src/data-runtime.ts",
     "./storage": "./src/storage.ts",
     "./realtime": "./src/realtime.ts",
     "./mail": "./src/mail.ts"

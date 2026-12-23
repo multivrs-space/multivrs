@@ -22,6 +22,20 @@ pub enum ApiError {
     TooManyRequests,
     #[error("{0}")]
     Unavailable(&'static str),
+    /// An error a function threw for whoever called it.
+    #[error("{message}")]
+    Function {
+        code: String,
+        message: String,
+        data: Option<serde_json::Value>,
+    },
+    /// A function's mistake. Only its owner is shown what it was.
+    #[error("{}", if *shown { message.clone() } else { format!("Something went wrong in {name}.") })]
+    Crashed {
+        name: String,
+        message: String,
+        shown: bool,
+    },
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -60,7 +74,19 @@ impl From<sqlx::Error> for ApiError {
 }
 
 impl ApiError {
-    fn kind(&self) -> (StatusCode, &'static str) {
+    pub fn status(&self) -> StatusCode {
+        self.kind().0
+    }
+
+    /// For the owner's own eyes.
+    pub fn in_full(&self) -> String {
+        match self {
+            Self::Crashed { message, .. } => message.clone(),
+            _ => self.to_string(),
+        }
+    }
+
+    fn kind(&self) -> (StatusCode, &str) {
         match self {
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
             Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "unauthorized"),
@@ -69,6 +95,17 @@ impl ApiError {
             Self::Conflict(_) | Self::Again => (StatusCode::CONFLICT, "conflict"),
             Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+            Self::Function { code, .. } => (
+                match code.as_str() {
+                    "unauthorized" => StatusCode::UNAUTHORIZED,
+                    "forbidden" => StatusCode::FORBIDDEN,
+                    "not_found" => StatusCode::NOT_FOUND,
+                    "conflict" => StatusCode::CONFLICT,
+                    _ => StatusCode::BAD_REQUEST,
+                },
+                code,
+            ),
+            Self::Crashed { .. } => (StatusCode::INTERNAL_SERVER_ERROR, "function_failed"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
@@ -82,7 +119,14 @@ impl ApiError {
             }
             _ => self.to_string(),
         };
-        json!({ "code": self.kind().1, "message": message })
+        let mut said = json!({ "code": self.kind().1, "message": message });
+        if let Self::Function {
+            data: Some(data), ..
+        } = self
+        {
+            said["data"] = data.clone();
+        }
+        said
     }
 }
 

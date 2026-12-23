@@ -11,12 +11,11 @@ import {
 } from "react";
 import { joinFromLink } from "./organizations";
 import {
-  BrowserSession,
-  type BrowserSessionOptions,
   ServerSession,
   type ServerSessionOptions,
   type SessionSource,
   type SessionState,
+  sessionFrom,
 } from "./session";
 import type { Words } from "./words";
 
@@ -62,35 +61,50 @@ interface Multivrs {
 
 const Context = createContext<Multivrs | null>(null);
 
-function sourceFor(props: MultivrsProviderProps): SessionSource {
-  if (props.issuer || props.clientId) {
-    if (!props.issuer || !props.clientId)
-      throw new Error("Multivrs: give MultivrsProvider both issuer and clientId, or neither.");
-    const options: BrowserSessionOptions = {
-      issuer: props.issuer,
-      clientId: props.clientId,
-      redirectUri: props.redirectUri,
-      signInUrl: props.signInUrl,
-      signUpUrl: props.signUpUrl,
-    };
-    return new BrowserSession(options);
-  }
-  return new ServerSession({ basePath: props.basePath, initial: props.initialSession });
-}
-
 /** Wrap your app once, near the top. */
 export function MultivrsProvider(props: MultivrsProviderProps) {
   // Created once; the options are read when the app starts.
   const [source] = useState(() => {
     if (typeof window === "undefined")
       return new ServerSession({ basePath: props.basePath, initial: props.initialSession });
-    const made = sourceFor(props);
+    const made = sessionFrom(props);
     made.language = props.language || document.documentElement.lang || "en";
     return made;
   });
+  useEffect(() => {
+    // A failed check leaves the state loading; getToken() asks again.
+    void source.load().catch(() => undefined);
+  }, [source]);
+  useEffect(() => joinFromLink(source), [source]);
+  return (
+    <SourceProvider
+      data={props.data}
+      language={props.language}
+      localization={props.localization}
+      source={source}
+    >
+      {props.children}
+    </SourceProvider>
+  );
+}
+
+/** The same for a session that's made and loaded already, as other frameworks' SDKs do. */
+export function SourceProvider({
+  children,
+  data,
+  language,
+  localization,
+  source,
+}: {
+  children?: ReactNode;
+  data?: Omit<DataOptions, "token">;
+  language?: string;
+  localization?: Words;
+  source: SessionSource;
+}) {
   const [translated, setTranslated] = useState<Words>({});
   useEffect(() => {
-    source.language = props.language || document.documentElement.lang || "en";
+    source.language = language || document.documentElement.lang || "en";
     // The words are written in English, so only another language needs any.
     if (!source.language || /^en\b/i.test(source.language)) return setTranslated({});
     let gone = false;
@@ -101,23 +115,18 @@ export function MultivrsProvider(props: MultivrsProviderProps) {
     return () => {
       gone = true;
     };
-  }, [source, props.language]);
-  useEffect(() => {
-    // A failed check leaves the state loading; getToken() asks again.
-    void source.load().catch(() => undefined);
-  }, [source]);
-  useEffect(() => joinFromLink(source), [source]);
-  const words = { ...translated, ...props.localization };
-  return (
-    <Context.Provider value={{ source, data: props.data, words }}>
-      {props.children}
-    </Context.Provider>
-  );
+  }, [source, language]);
+  const words = { ...translated, ...localization };
+  return <Context.Provider value={{ source, data, words }}>{children}</Context.Provider>;
 }
 
 export function useMultivrs(): Multivrs {
   const value = useContext(Context);
-  if (!value) throw new Error("Multivrs: wrap your app in <MultivrsProvider>.");
+  if (!value) {
+    throw new Error(
+      'Multivrs: wrap your app in <MultivrsProvider>. If it already is, put the provider in a file that starts with "use client".',
+    );
+  }
   return value;
 }
 

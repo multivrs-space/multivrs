@@ -4,5 +4,6 @@
 !Cargo.lock
 !apps/data-api/Cargo.toml
 !apps/data-api/src
+!apps/data-api/sandbox
 **/target
 **/.env*

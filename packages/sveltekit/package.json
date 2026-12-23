@@ -1,0 +1,52 @@
+{
+  "name": "@multivrs/sveltekit",
+  "version": "0.1.0",
+  "description": "Multivrs for SvelteKit apps: sign-in and users, your database, files, realtime and email in one install.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "browser": "./src/client.ts",
+      "default": "./src/index.ts"
+    },
+    "./data": "./src/data.ts",
+    "./data/runtime": "./src/data-runtime.ts",
+    "./data/server": "./src/data-server.ts",
+    "./mail": "./src/mail.ts",
+    "./realtime": "./src/realtime.ts",
+    "./storage": "./src/storage.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --fix .",
+    "check-types": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@multivrs/auth": "*",
+    "@multivrs/data": "*",
+    "@multivrs/mail": "*",
+    "@multivrs/realtime": "*",
+    "@multivrs/storage": "*",
+    "@multivrs/svelte": "*"
+  },
+  "devDependencies": {
+    "@repo/biome-config": "*",
+    "@repo/typescript-config": "*",
+    "@sveltejs/kit": "^2.50.0",
+    "@types/bun": "^1.3.5",
+    "svelte": "^5.50.0",
+    "typescript": "5.9.2"
+  },
+  "peerDependencies": {
+    "@sveltejs/kit": ">=2.12",
+    "svelte": ">=5.7"
+  }
+}

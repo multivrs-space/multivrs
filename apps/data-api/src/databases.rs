@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use serde::Deserialize;
+use sqlx::Connection;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions, PgSslMode};
 use tokio::sync::Mutex;
 
@@ -18,8 +19,8 @@ const KEEP: Duration = Duration::from_secs(30);
 /// Answers kept at once, so made-up keys can't fill the memory.
 const MOST_KEYS: usize = 10_000;
 /// Connections to one database. Its app shares the same allowance.
-const CONNECTIONS: u32 = 3;
-const PER_SECOND: u32 = 100;
+const CONNECTIONS: u32 = 5;
+const PER_SECOND: u32 = 1_000;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -157,6 +158,41 @@ impl Databases {
         Ok(Some(response.error_for_status()?.json().await?))
     }
 
+    /// Every database that has functions, so their schedules are kept from the
+    /// moment we start.
+    pub async fn with_functions(&self) -> anyhow::Result<Vec<Arc<Database>>> {
+        let logins: Vec<Login> = self
+            .http
+            .get(self.functions_url())
+            .bearer_auth(&self.token)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let mut databases = Vec::new();
+        for login in logins {
+            databases.push(self.open(login).await?);
+        }
+        Ok(databases)
+    }
+
+    /// Tell the dashboard this one has functions from now on.
+    pub async fn has_functions(&self, id: &str) -> anyhow::Result<()> {
+        self.http
+            .post(self.functions_url())
+            .bearer_auth(&self.token)
+            .json(&serde_json::json!({ "databaseId": id }))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
+    fn functions_url(&self) -> String {
+        format!("{}functions", self.url.trim_end_matches("api"))
+    }
+
     /// Connections to a database, made again when its login has changed.
     async fn open(&self, login: Login) -> ApiResult<Arc<Database>> {
         let mut open = self.open.lock().await;
@@ -172,6 +208,15 @@ impl Databases {
                 .acquire_timeout(Duration::from_secs(5))
                 // Nothing stays connected to a database nobody is using.
                 .idle_timeout(Duration::from_secs(30))
+                // Asking whether it's still there costs a trip, so only when
+                // it has been a while.
+                .test_before_acquire(false)
+                .before_acquire(|connection, found| {
+                    Box::pin(async move {
+                        Ok(found.idle_for < Duration::from_secs(2)
+                            || connection.ping().await.is_ok())
+                    })
+                })
                 .connect_lazy_with(options),
             recent: std::sync::Mutex::new((Instant::now(), 0)),
             login,
@@ -196,7 +241,15 @@ impl Databases {
                 (true, Some(_)) => PgSslMode::VerifyFull,
                 (true, None) => PgSslMode::Require,
             })
-            .options([("statement_timeout", "10000")]);
+            .options([
+                ("statement_timeout", "10000"),
+                // Statements are remembered, but each is planned for its values.
+                ("plan_cache_mode", "force_custom_plan"),
+                // With filters too, a search by vector finds as many as asked for.
+                ("hnsw.iterative_scan", "strict_order"),
+                // How alike a misspelled word has to be, out of 1.
+                ("pg_trgm.word_similarity_threshold", "0.3"),
+            ]);
         if let Some(path) = &self.database_ca {
             options = options.ssl_root_cert(path);
         }

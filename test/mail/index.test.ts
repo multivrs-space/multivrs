@@ -15,6 +15,7 @@ import {
   normalizeMailDnsValue,
   relativeMailDnsName,
 } from "../../apps/web/src/lib/mail/mail-domain-dns";
+import { mailWebhookData } from "../../apps/web/src/lib/mail/mail-webhook-data";
 import { sanitizeMailHtml } from "../../apps/web/src/lib/mail/sanitize-html";
 import {
   dnsRecordStatus,
@@ -31,7 +32,8 @@ import {
   createMailDomainSchema,
   createMailWebhookSchema,
 } from "../../apps/web/src/lib/schemas/mail-resource.schemas";
-import { MultivrsMail } from "../../packages/mail/src/index";
+import { verifyWebhook as verifyFromAuth } from "../../packages/auth/src";
+import { MultivrsMail, verifyWebhook } from "../../packages/mail/src/index";
 
 describe("Multivrs Mail boundaries", () => {
   test("apiSendMailSchema accepts both Resend-style from address and mailboxId", () => {
@@ -54,6 +56,100 @@ describe("Multivrs Mail boundaries", () => {
       text: "Body",
     });
     expect(mailboxStyle.mailboxId).toBe("cbd91bb6-0fb5-48eb-a047-9ec1e0b40483");
+  });
+
+  test("the API takes what the packages send", async () => {
+    let sent: unknown;
+    const mail = new MultivrsMail({
+      apiKey: "mlv_test",
+      fetch: (async (_: string, init: RequestInit) => {
+        sent = JSON.parse(String(init.body));
+        return Response.json({ data: { id: "1", status: "queued" } });
+      }) as unknown as typeof fetch,
+    });
+    const picture = new Uint8Array(100_000).fill(7);
+    const { error } = await mail.emails.send({
+      attachments: [
+        { content: "a,b\nö,2", contentType: "text/csv", filename: "a.csv" },
+        { content: picture, contentId: "logo", contentType: "image/png", filename: "logo.png" },
+        { content: "aGk=", encoding: "base64", filename: "hi" },
+      ],
+      from: "Acme <hello@acme.com>",
+      replyTo: "help@acme.com",
+      scheduledAt: "2027-01-01T10:00:00+01:00",
+      subject: "Hi",
+      text: "Hi",
+      to: "Ada <Ada@Example.com>",
+    });
+    expect(error).toBeNull();
+    const taken = apiSendMailSchema.parse(sent);
+    expect(taken).toMatchObject({
+      bcc: [],
+      replyTo: "help@acme.com",
+      scheduledAt: "2027-01-01T09:00:00.000Z",
+      to: ["ada@example.com"],
+    });
+    expect(taken.attachments.map(({ contentType, size }) => [contentType, size])).toEqual([
+      ["text/csv", 8],
+      ["image/png", 100_000],
+      ["application/octet-stream", 2],
+    ]);
+    expect(Buffer.from(taken.attachments[0]?.contentBase64 ?? "", "base64").toString()).toBe(
+      "a,b\nö,2",
+    );
+    const empty = { content: "", filename: "a" };
+    const plain = { from: "a@acme.com", subject: "Hi", text: "Hi", to: "b@acme.com" };
+    expect(apiSendMailSchema.safeParse({ ...plain, attachments: [empty] }).success).toBe(false);
+    expect(apiSendMailSchema.safeParse({ ...plain, to: [] }).success).toBe(false);
+    expect(apiSendMailSchema.safeParse({ ...plain, replyTo: ["a@a.co", "b@b.co"] }).success).toBe(
+      false,
+    );
+  });
+
+  test("a webhook says which email, and nothing about who carries it", () => {
+    const email = { fromAddress: "a@acme.com", id: "1", subject: "Hi", toAddresses: ["b@b.co"] };
+    const mail = { sendingAccountId: "123456789012", sourceArn: "arn:aws:ses:x" };
+    const about = { emailId: "1", from: "a@acme.com", subject: "Hi", to: ["b@b.co"] };
+    expect(
+      mailWebhookData(email, {
+        bounce: {
+          bouncedRecipients: [{ diagnosticCode: "550 no such user", emailAddress: "b@b.co" }],
+          bounceType: "Permanent",
+        },
+        mail,
+      }),
+    ).toEqual({ ...about, kind: "Permanent", reason: "550 no such user", recipient: "b@b.co" });
+    expect(mailWebhookData(email, { click: { link: "https://acme.com" }, mail })).toEqual({
+      ...about,
+      link: "https://acme.com",
+    });
+    expect(mailWebhookData(email, { provider: "ses" })).toEqual(about);
+    expect(mailWebhookData(null, null)).toEqual({});
+  });
+
+  test("a webhook is checked by any Multivrs package, and by the older way", async () => {
+    process.env.MAIL_WEBHOOK_MASTER_KEY = "test";
+    const { mailWebhookHeaders, mailWebhookSecret } = await import(
+      "../../apps/web/src/lib/mail/mail-webhook-secret"
+    );
+    const secret = mailWebhookSecret("endpoint");
+    const body = JSON.stringify({ data: { emailId: "1" }, id: "e1", type: "email.bounced" });
+    const now = String(Math.floor(Date.now() / 1000));
+    const headers = mailWebhookHeaders("endpoint", "e1", now, body);
+    const request = new Request("https://acme.com", { body, headers, method: "POST" });
+    expect(await verifyWebhook(request, { secret })).toMatchObject({
+      id: "e1",
+      type: "email.bounced",
+    });
+    expect((await verifyFromAuth({ body, headers }, { secret })).id).toBe("e1");
+    const older = `whsec_${secret.slice(6).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
+    expect(headers["x-multivrs-signature"]).toBe(
+      new Bun.CryptoHasher("sha256", older).update(`${now}.${body}`).digest("hex"),
+    );
+    expect(await verifyWebhook({ body, headers }, { secret: older })).toMatchObject({ id: "e1" });
+    const old = mailWebhookHeaders("endpoint", "e1", String(Number(now) - 600), body);
+    expect(verifyWebhook({ body, headers: old }, { secret })).rejects.toThrow("old");
+    expect(verifyWebhook({ body: `${body} `, headers }, { secret })).rejects.toThrow();
   });
 
   test("normalizes compose recipients and requires a body", () => {

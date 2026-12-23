@@ -2,7 +2,9 @@
 //! their tables. Nobody but us writes the SQL here, so a collection's rules
 //! are applied by us too, on every read and every change.
 
-use serde::Deserialize;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::{PgConnection, Row};
 
@@ -21,7 +23,7 @@ fn bad(message: impl Into<String>) -> ApiError {
 }
 
 /// Letters, digits, - and _, so a name can sit in SQL as it is.
-fn check_collection(name: &str) -> ApiResult<()> {
+pub fn check_collection(name: &str) -> ApiResult<()> {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
     if name.is_empty()
         || name.len() > 63
@@ -71,6 +73,11 @@ impl Field {
                 path.join(",")
             ),
         }
+    }
+
+    /// The same for making an index.
+    pub fn index_sql(&self) -> String {
+        format!("({})", self.sql().replace("d.", ""))
     }
 
     /// The SQL type a value has to be to compare with it.
@@ -131,8 +138,120 @@ pub struct Find {
     order: Field,
     descending: bool,
     limit: i64,
-    /// Where the page before ended: its last value of `order`, and its id.
+    /// Where the page before ended: its last value of `order`, and its id. For
+    /// a search, how many came before.
     after: Option<(Value, String)>,
+    /// Words to look for, best match first.
+    words: Option<String>,
+    /// A field with a vector, and what its value has to be close to.
+    near: Option<(Field, String)>,
+}
+
+/// What a collection can be searched by.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Search {
+    /// The fields whose words count, the most important first.
+    pub text: Vec<String>,
+    /// Fields that hold a vector, and how many numbers it has.
+    pub vectors: BTreeMap<String, u32>,
+}
+
+/// More numbers than this only fit an index at half the precision.
+const FULL_PRECISION: u32 = 2_000;
+const MOST_NUMBERS: u32 = 4_000;
+
+impl Search {
+    pub fn check(&self) -> ApiResult<()> {
+        if self.text.len() > 4 {
+            return Err(bad("Search at most 4 fields of a collection"));
+        }
+        for name in self.text.iter().chain(self.vectors.keys()) {
+            if !matches!(Field::parse(name)?, Field::Body(_)) {
+                return Err(bad(format!("{name} can't be searched")));
+            }
+        }
+        match self
+            .vectors
+            .values()
+            .find(|n| !(1..=MOST_NUMBERS).contains(n))
+        {
+            Some(n) => Err(bad(format!(
+                "A vector has 1 to {MOST_NUMBERS} numbers, not {n}"
+            ))),
+            None if self.vectors.len() > 4 => Err(bad("At most 4 vectors in a collection")),
+            None => Ok(()),
+        }
+    }
+
+    fn plain(name: &str) -> ApiResult<String> {
+        Ok(format!(
+            "coalesce(d.body #>> '{{{}}}', '')",
+            path(name)?.join(",")
+        ))
+    }
+
+    /// The words of the fields, those of the first worth the most.
+    pub fn words_sql(&self) -> ApiResult<String> {
+        let mut parts = Vec::new();
+        for (name, weight) in self.text.iter().zip(["A", "B", "C", "D"]) {
+            let text = Self::plain(name)?;
+            parts.push(format!(
+                "setweight(to_tsvector('simple'::regconfig, {text}), '{weight}')"
+            ));
+        }
+        Ok(format!("({})", parts.join(" || ")))
+    }
+
+    /// The fields as one text, for words that are spelled wrong.
+    pub fn letters_sql(&self) -> ApiResult<String> {
+        let parts: Vec<String> = self
+            .text
+            .iter()
+            .map(|name| Self::plain(name))
+            .collect::<ApiResult<_>>()?;
+        Ok(format!("lower({})", parts.join(" || ' ' || ")))
+    }
+
+    /// A vector's field as Postgres compares it, and its type.
+    pub fn vector_sql(&self, name: &str, schema: &str) -> ApiResult<(String, String)> {
+        let numbers = self.vectors.get(name).ok_or_else(|| {
+            bad(format!(
+                "{name} isn't a vector here. Add .vector(\"{name}\", 1536) to its collection."
+            ))
+        })?;
+        let kind = if *numbers > FULL_PRECISION {
+            "halfvec"
+        } else {
+            "vector"
+        };
+        let kind = format!("{schema}.{kind}({numbers})");
+        let field = path(name)?.join(",");
+        Ok((format!("((d.body #>> '{{{field}}}')::{kind})"), kind))
+    }
+}
+
+/// Where an extension's own things are, if it's there.
+pub async fn extension(connection: &mut PgConnection, name: &str) -> ApiResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT quote_ident(n.nspname) FROM pg_extension e \
+         JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = $1",
+    )
+    .bind(name)
+    .fetch_optional(connection)
+    .await?)
+}
+
+/// What somebody typed, as a question: every word, and the last perhaps not
+/// finished yet.
+pub fn typed(words: &str) -> Option<String> {
+    let words: Vec<String> = words
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(16)
+        .map(|word| format!("'{word}'"))
+        .collect();
+    (!words.is_empty()).then(|| format!("{}:*", words.join(" & ")))
 }
 
 impl Find {
@@ -145,6 +264,8 @@ impl Find {
             descending: false,
             limit: USUAL_DOCUMENTS,
             after: None,
+            words: None,
+            near: None,
         };
         for (name, value) in url::form_urlencoded::parse(query.as_bytes()) {
             match &*name {
@@ -179,6 +300,18 @@ impl Find {
                         serde_json::from_str(&value)
                             .map_err(|_| bad("after takes the next of the page before"))?,
                     );
+                }
+                "search" => {
+                    if value.len() > 1_000 {
+                        return Err(bad("Search for at most 1,000 letters"));
+                    }
+                    find.words = Some(value.into_owned());
+                }
+                "near" => {
+                    let (field, numbers): (String, Vec<f64>) = serde_json::from_str(&value)
+                        .map_err(|_| bad("near takes a field and a list of numbers"))?;
+                    let numbers = serde_json::to_string(&numbers).map_err(anyhow::Error::from)?;
+                    find.near = Some((Field::parse(&field)?, numbers));
                 }
                 _ => return Err(bad(format!("There's no option called {name}"))),
             }
@@ -222,6 +355,7 @@ struct Collection {
     /// The fields of each index, in order.
     indexes: Vec<Vec<String>>,
     schema: Option<Value>,
+    search: Search,
 }
 
 const REFUSED: &str = "This collection's rules don't allow that.";
@@ -254,28 +388,52 @@ fn check(rule: &Rule, caller: &Caller, body: &Value) -> ApiResult<()> {
     }
 }
 
+/// A collection's schema, ready to hold documents against.
+pub fn check_schema(name: &str, schema: &Value) -> ApiResult<jsonschema::Validator> {
+    jsonschema::validator_for(schema)
+        .map_err(|error| bad(format!("{name}'s schema doesn't work: {error}")))
+}
+
+/// What a document has wrong, and where.
+pub fn said(error: &jsonschema::ValidationError) -> String {
+    let at = error.instance_path.to_string();
+    let at = at.trim_start_matches('/').replace('/', ".");
+    if at.is_empty() {
+        error.to_string()
+    } else {
+        format!("{at}: {error}")
+    }
+}
+
 impl Collection {
     async fn load(connection: &mut PgConnection, name: &str) -> ApiResult<Self> {
         check_collection(name)?;
         let missing = || ApiError::NotFound(format!("There's no collection called {name}."));
-        let row = sqlx::query("SELECT rules, indexes, schema FROM _mv.collections WHERE name = $1")
-            .bind(name)
-            .persistent(false)
-            .fetch_optional(connection)
-            .await
-            .map_err(
-                |error| match error.as_database_error().and_then(|e| e.code()) {
-                    // No schema or table yet: nobody made a collection here.
-                    Some(code) if code == "42P01" || code == "3F000" => missing(),
-                    _ => error.into(),
-                },
-            )?
-            .ok_or_else(missing)?;
+        // Those made before there was search don't have the column.
+        let row = sqlx::query(
+            "SELECT rules, indexes, schema, to_jsonb(c) -> 'search' AS search \
+             FROM _mv.collections c WHERE name = $1",
+        )
+        .bind(name)
+        .fetch_optional(connection)
+        .await
+        .map_err(
+            |error| match error.as_database_error().and_then(|e| e.code()) {
+                // No schema or table yet: nobody made a collection here.
+                Some(code) if code == "42P01" || code == "3F000" => missing(),
+                _ => error.into(),
+            },
+        )?
+        .ok_or_else(missing)?;
         Ok(Self {
             name: name.to_string(),
             rules: serde_json::from_value(row.try_get("rules")?).unwrap_or_default(),
             indexes: serde_json::from_value(row.try_get("indexes")?).unwrap_or_default(),
             schema: row.try_get("schema")?,
+            search: row
+                .try_get::<Option<Value>, _>("search")?
+                .and_then(|one| serde_json::from_value(one).ok())
+                .unwrap_or_default(),
         })
     }
 
@@ -291,17 +449,9 @@ impl Collection {
         let Some(schema) = &self.schema else {
             return Ok(());
         };
-        let validator = jsonschema::validator_for(schema)
-            .map_err(|error| bad(format!("{}'s schema doesn't work: {error}", self.name)))?;
-        validator.validate(body).map_err(|error| {
-            let at = error.instance_path.to_string();
-            let at = at.trim_start_matches('/').replace('/', ".");
-            bad(if at.is_empty() {
-                error.to_string()
-            } else {
-                format!("{at}: {error}")
-            })
-        })
+        check_schema(&self.name, schema)?
+            .validate(body)
+            .map_err(|error| bad(said(&error)))
     }
 
     /// Whether an index narrows the search down or gives the order.
@@ -401,19 +551,22 @@ const DOCUMENT: &str = "(d.body || jsonb_build_object('_id', d.id, '_version', d
 /// filters: the person's id in this field, when the rule asks for one.
 pub async fn find_with_rule(
     caller: &Caller,
+    connection: &mut PgConnection,
     find: &Find,
 ) -> ApiResult<(Vec<String>, Option<String>, Option<Filter>)> {
-    let mut connection = caller.connect().await?;
-    let collection = Collection::load(&mut connection, &find.collection).await?;
+    let collection = Collection::load(connection, &find.collection).await?;
     let owner = allowed(&collection.rules.select, caller)?;
     let filters: Vec<Filter> = find.filters.iter().cloned().chain(owner.clone()).collect();
+    if find.words.is_some() || find.near.is_some() {
+        let (documents, next) = search(connection, &collection, find, &filters).await?;
+        return Ok((documents, next, owner));
+    }
     if !collection.covers(&filters, &find.order) {
         let many: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM (SELECT 1 FROM _mv.documents WHERE collection = $1 LIMIT $2) d",
         )
         .bind(&find.collection)
         .bind(MOST_UNINDEXED + 1)
-        .persistent(false)
         .fetch_one(&mut *connection)
         .await?;
         if many > MOST_UNINDEXED {
@@ -473,23 +626,148 @@ pub async fn find_with_rule(
     Ok((documents, next, owner))
 }
 
-pub async fn find(caller: &Caller, find: &Find) -> ApiResult<(Vec<String>, Option<String>)> {
-    let (documents, next, _) = find_with_rule(caller, find).await?;
+/// Of each way of searching, how many are held against the other's.
+const MIXED: i64 = 200;
+
+/// The best matches first, each with its `_score`.
+async fn search(
+    connection: &mut PgConnection,
+    collection: &Collection,
+    find: &Find,
+    filters: &[Filter],
+) -> ApiResult<(Vec<String>, Option<String>)> {
+    let before = match &find.after {
+        Some((at, _)) => at
+            .as_u64()
+            .ok_or_else(|| bad("after isn't from this search"))?,
+        None => 0,
+    };
+    let mut values = Vec::new();
+    let mut tests = vec![format!("d.collection = '{}'", collection.name)];
+    for filter in filters {
+        tests.push(test(filter, &mut values)?);
+    }
+    let tests = tests.join(" AND ");
+    let most = if find.words.is_some() && find.near.is_some() {
+        MIXED
+    } else {
+        find.limit + before as i64 + 1
+    };
+
+    let mut ways = Vec::new();
+    if let Some(words) = &find.words {
+        if collection.search.text.is_empty() {
+            return Err(bad(format!(
+                "{0} can't be searched yet. Add .search(\"title\") to {0} with the fields to look in.",
+                collection.name
+            )));
+        }
+        let Some(typed) = typed(words) else {
+            return Ok((Vec::new(), None));
+        };
+        values.push(typed);
+        let place = values.len();
+        let found = collection.search.words_sql()?;
+        let exact = format!(
+            "SELECT d.id, ts_rank({found}, ${place}::text::tsquery)::float8 AS score \
+             FROM _mv.documents d WHERE {tests} AND {found} @@ ${place}::text::tsquery"
+        );
+        let any: bool = bind_scalar(&format!("SELECT EXISTS ({exact})"), &values)
+            .fetch_one(&mut *connection)
+            .await?;
+        let letters = if any {
+            None
+        } else {
+            extension(connection, "pg_trgm").await?
+        };
+        let way = match letters {
+            // Nothing has those words, so something close to them.
+            Some(schema) => {
+                values[place - 1] = words.to_lowercase();
+                let text = collection.search.letters_sql()?;
+                format!(
+                    "SELECT d.id, {schema}.word_similarity(${place}::text, {text})::float8 AS score \
+                     FROM _mv.documents d \
+                     WHERE {tests} AND ${place}::text OPERATOR({schema}.<%) {text}"
+                )
+            }
+            None => exact,
+        };
+        ways.push(format!("{way} ORDER BY score DESC, d.id LIMIT {most}"));
+    }
+    if let Some((field, numbers)) = &find.near {
+        let Field::Body(path) = field else {
+            return Err(bad("near takes a field that holds a vector"));
+        };
+        let schema = extension(connection, "vector").await?.ok_or_else(|| {
+            bad("This database can't compare vectors yet. Deploy a collection with .vector(…) first.")
+        })?;
+        let (column, kind) = collection.search.vector_sql(&path.join("."), &schema)?;
+        values.push(numbers.clone());
+        let far = format!(
+            "{column} OPERATOR({schema}.<=>) ${}::text::{kind}",
+            values.len()
+        );
+        // In the very words of the index, which is what makes it fast.
+        ways.push(format!(
+            "SELECT d.id, 1 - ({far}) AS score FROM _mv.documents d \
+             WHERE {tests} AND {column} IS NOT NULL ORDER BY {far} LIMIT {most}"
+        ));
+    }
+    let ranked = match &*ways {
+        [words, near] => format!(
+            "SELECT id, sum(1.0 / (60 + place))::float8 AS score FROM ( \
+               SELECT id, row_number() OVER (ORDER BY score DESC, id) AS place FROM ({words}) a \
+               UNION ALL \
+               SELECT id, row_number() OVER (ORDER BY score DESC, id) FROM ({near}) b \
+             ) both_ways GROUP BY id"
+        ),
+        ways => ways.concat(),
+    };
+    let sql = format!(
+        "SELECT ({} || jsonb_build_object('_score', r.score))::text AS document \
+         FROM ({ranked}) r JOIN _mv.documents d ON d.collection = '{}' AND d.id = r.id \
+         ORDER BY r.score DESC, r.id OFFSET {before} LIMIT {}",
+        DOCUMENT.trim_end_matches("::text"),
+        collection.name,
+        find.limit + 1
+    );
+    let rows = bind(&sql, &values).fetch_all(&mut *connection).await?;
+    let mut documents = rows
+        .iter()
+        .map(|row| row.try_get("document"))
+        .collect::<Result<Vec<String>, _>>()?;
+    let more = documents.len() as i64 > find.limit;
+    documents.truncate(find.limit as usize);
+    let next = more.then(|| json!([before + find.limit as u64, ""]).to_string());
     Ok((documents, next))
 }
 
-fn no_document(collection: &str, id: &str) -> ApiError {
+pub async fn find(caller: &Caller, find: &Find) -> ApiResult<(Vec<String>, Option<String>)> {
+    let mut connection = caller.connect().await?;
+    let (documents, next, _) = find_with_rule(caller, &mut connection, find).await?;
+    Ok((documents, next))
+}
+
+pub fn no_document(collection: &str, id: &str) -> ApiError {
     ApiError::NotFound(format!("There's no document {id} in {collection}."))
 }
 
+impl Find {
+    /// The one document with this id.
+    pub fn one(collection: &str, id: &str) -> ApiResult<Self> {
+        let mut one = Self::parse(collection, "")?;
+        one.filters.push(Filter {
+            field: Field::Id,
+            operator: "eq".into(),
+            value: json!(id),
+        });
+        Ok(one)
+    }
+}
+
 pub async fn get(caller: &Caller, collection: &str, id: &str) -> ApiResult<String> {
-    let mut one = Find::parse(collection, "")?;
-    one.filters.push(Filter {
-        field: Field::Id,
-        operator: "eq".into(),
-        value: json!(id),
-    });
-    find(caller, &one)
+    find(caller, &Find::one(collection, id)?)
         .await?
         .0
         .pop()
@@ -699,7 +977,7 @@ impl Write {
             .collect()
     }
 
-    async fn run(&self, caller: &Caller, connection: &mut PgConnection) -> ApiResult<String> {
+    pub async fn run(&self, caller: &Caller, connection: &mut PgConnection) -> ApiResult<String> {
         let collection = Collection::load(connection, &self.collection).await?;
         let rules = &collection.rules;
         if let Change::Create(body) = &self.change {
@@ -714,7 +992,6 @@ impl Write {
         )
         .bind(&self.collection)
         .bind(id)
-        .persistent(false)
         .fetch_optional(&mut *connection)
         .await?;
         let Some(found) = found else {
@@ -765,7 +1042,6 @@ impl Write {
                 sqlx::query("DELETE FROM _mv.documents WHERE collection = $1 AND id = $2")
                     .bind(&self.collection)
                     .bind(id)
-                    .persistent(false)
                     .execute(connection)
                     .await?;
                 return Ok("null".into());

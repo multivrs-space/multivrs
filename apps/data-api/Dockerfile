@@ -13,9 +13,12 @@ RUN sed -i -E '/^  "(apps|packages)\//{/"apps\/data-api"/!d;}' Cargo.toml
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release -p multivrs-data-api \
-    && cp target/release/multivrs-data-api /usr/local/bin/multivrs-data-api
+    && cp target/release/multivrs-data-api target/release/multivrs-functions-runner /usr/local/bin/
 
-FROM debian:bookworm-slim
+# What functions run in.
+FROM denoland/deno:bin-2.9.10 AS deno
+
+FROM debian:bookworm-slim AS base
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
@@ -23,8 +26,18 @@ RUN apt-get update \
 
 # So the service can check it's really talking to our Postgres servers.
 ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem /etc/ssl/postgres-ca.pem
-COPY --from=build /usr/local/bin/multivrs-data-api /usr/local/bin/multivrs-data-api
 
+# Runs people's functions, on machines of its own: --target runner.
+FROM base AS runner
+COPY --from=deno /deno /usr/local/bin/deno
+COPY --from=build /usr/local/bin/multivrs-functions-runner /usr/local/bin/multivrs-functions-runner
+USER api
+ENV RUNNER_LISTEN=0.0.0.0:4600 RUNNER_DENO=/usr/local/bin/deno
+EXPOSE 4600
+CMD ["multivrs-functions-runner"]
+
+FROM base AS api
+COPY --from=build /usr/local/bin/multivrs-data-api /usr/local/bin/multivrs-data-api
 USER api
 EXPOSE 4500
 CMD ["multivrs-data-api"]

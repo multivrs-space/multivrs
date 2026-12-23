@@ -16,6 +16,7 @@ import { DatabaseOverview } from "./DatabaseOverview";
 import { DatabaseSettings } from "./DatabaseSettings";
 import { DATABASE_STATUS } from "./database-status";
 import { DocumentsView } from "./documents/DocumentsView";
+import { FunctionsView } from "./functions/FunctionsView";
 import { SqlEditor } from "./sql-editor/SqlEditor";
 import { TableEditor } from "./table-editor/TableEditor";
 
@@ -86,6 +87,8 @@ export function DatabaseDetailPage({
         />
       ) : view === "documents" ? (
         <DocumentsView apiHref={`${href}?view=api`} databaseId={database.id} />
+      ) : view === "functions" ? (
+        <FunctionsView apiHref={`${href}?view=api`} databaseId={database.id} />
       ) : view === "sql" ? (
         <SqlEditor databaseId={database.id} />
       ) : view === "api" ? (

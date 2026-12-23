@@ -91,14 +91,35 @@ afterAll(async () => {
 });
 
 describe.if(enabled)("live updates", () => {
-  test("a table has to be made live first", async () => {
-    const early = watch(trusted.table("messages"));
+  test("a table can be watched once it's open", async () => {
+    await started.sql("CREATE TABLE closed (id int PRIMARY KEY)");
+    const early = watch(trusted.table("closed"));
     while (!early.errors.length) await Bun.sleep(10);
     expect(early.errors).toEqual(["not_found"]);
     const { api, database, owner } = started;
-    await api.setDatabaseLiveTable(owner.id, database, { live: true, table: "messages" });
     const { tables } = await api.getDatabaseApi(owner.id, database);
     expect(tables.find(({ name }) => name === "messages")?.live).toBe(true);
+    expect(tables.find(({ name }) => name === "closed")?.live).toBe(false);
+  });
+
+  test("a table is followed however it was opened, and can still be changed", async () => {
+    // Postgres refuses changes to a followed table it can't log in full.
+    const pg18 = server.version >= 18;
+    await started.sql(`
+      CREATE TABLE sums (id int PRIMARY KEY, a int, twice int GENERATED ALWAYS AS (a * 2) STORED);
+      ALTER TABLE sums ENABLE ROW LEVEL SECURITY;
+      INSERT INTO sums VALUES (1, 1);`);
+    const sums = watch(trusted.table<{ id: number; a: number }>("sums"));
+    await sums.until((rows) => rows.length === 1);
+    await following();
+    await started.sql("UPDATE sums SET a = 2");
+    await sums.until((rows) => rows[0]?.a === 2);
+    if (!pg18) return;
+    await started.sql("ALTER TABLE sums ADD more int GENERATED ALWAYS AS (a + 1) VIRTUAL");
+    await started.sql("UPDATE sums SET a = 3");
+    await sums.until((rows) => rows[0]?.a === 3);
+    await started.sql("ALTER TABLE sums DROP CONSTRAINT sums_pkey");
+    await started.sql("UPDATE sums SET a = 4");
   });
 
   test("each person gets their own rows, whoever changes them", async () => {
@@ -296,12 +317,16 @@ describe.if(enabled)("live updates", () => {
     expect(started.sql(`SET ROLE "${login.roleName}_live"`)).rejects.toThrow("permission denied");
   });
 
-  test("turning it off, pausing and deleting work while people watch", async () => {
+  test("closing it, pausing and deleting work while people watch", async () => {
     const rows = watch(trusted.table<Message>("messages"));
     await rows.until(() => true);
     await following();
     const { api, database, owner, services } = started;
-    await api.setDatabaseLiveTable(owner.id, database, { live: false, table: "messages" });
+    await api.setDatabaseApiRules(owner.id, database, {
+      open: false,
+      rules: { select: mine, insert: mine, update: mine, delete: mine },
+      table: "messages",
+    });
     for (let n = 0; n < 300 && !rows.errors.length; n += 1) await Bun.sleep(50);
     expect(rows.errors).toEqual(["not_found"]);
 

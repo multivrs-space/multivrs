@@ -78,6 +78,12 @@ variable "data_api_image_tag" {
   default     = null
 }
 
+variable "functions_image_tag" {
+  description = "Tag of the image that runs databases' functions. Null until `scripts/auth-aws.sh functions`."
+  type        = string
+  default     = null
+}
+
 variable "smtp_domain" {
   description = "The SMTP server's name for customers."
   type        = string

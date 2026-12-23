@@ -31,7 +31,7 @@ const GUIDES: Record<Framework, Guide> = {
         file: "src/app/sign-in/page.tsx",
         code: `"use client";
 
-import { MultivrsProvider, SignIn } from "@multivrs/swift-rust/react";
+import { MultivrsProvider, SignIn } from "@multivrs/swift-rust";
 
 export default function SignInPage() {
   return (
@@ -75,7 +75,7 @@ export const { GET, POST } = multivrsAuth().handlers;`,
         file: "app/sign-in/page.tsx",
         code: `"use client";
 
-import { MultivrsProvider, SignIn } from "@multivrs/nextjs/react";
+import { MultivrsProvider, SignIn } from "@multivrs/nextjs";
 
 export default function SignInPage() {
   return (

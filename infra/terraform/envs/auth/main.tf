@@ -220,6 +220,9 @@ module "data_api" {
   image_tag       = var.data_api_image_tag
   tasks           = var.tasks
   dashboard_url   = var.dashboard_url
+
+  # About $25 a month once it's set.
+  runner_image_tag = var.functions_image_tag
 }
 
 # Customers' apps that send with SMTP. It costs nothing until

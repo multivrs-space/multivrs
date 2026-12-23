@@ -1,0 +1,7 @@
+{
+  "name": "functions-app",
+  "private": true,
+  "dependencies": {
+    "@multivrs/data": "*"
+  }
+}

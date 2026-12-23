@@ -206,6 +206,17 @@ describe("apps with a server", () => {
     expect(backend.asked).toEqual(["/api/auth/session"]);
   });
 
+  test("nobody is signed in where there are no sign-in routes", async () => {
+    const page = () =>
+      new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
+    for (const answer of [() => new Response("Not found", { status: 404 }), page]) {
+      const session = new ServerSession({}, browser(answer).platform);
+      await session.load();
+      expect(session.state()).toMatchObject({ isLoaded: true, isSignedIn: false });
+      expect(await session.getToken()).toBeNull();
+    }
+  });
+
   test("opens the account page without being told the Auth address", async () => {
     const { platform } = browser(() =>
       Response.json({ signedIn: true, token: jwt(60), userId: "user_1" }),

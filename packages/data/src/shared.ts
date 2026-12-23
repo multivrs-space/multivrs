@@ -14,6 +14,8 @@ export class DataError extends Error {
     readonly status: number,
     /** Such as "forbidden" or "conflict". */
     readonly code: string,
+    /** What your function's own error came with. */
+    readonly data?: unknown,
   ) {
     super(message);
   }
@@ -23,7 +25,7 @@ export interface Answer {
   data?: unknown;
   count?: number;
   next?: string | null;
-  error?: { code?: string; message?: string };
+  error?: { code?: string; message?: string; data?: unknown };
 }
 
 export type Steps = [name: string, value: string][];
@@ -53,6 +55,7 @@ export function caller({ key, token, url }: DataOptions): Call {
       answer?.error?.message ?? `The database API answered ${response.status}`,
       response.status,
       answer?.error?.code ?? "unknown",
+      answer?.error?.data,
     );
   };
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { stegaClean } from "next-sanity";
 import { Suspense } from "react";
 import { DocsContentRenderer } from "@/features/docs/components/DocsContentRenderer";
@@ -133,6 +133,9 @@ async function SlugContent({
   ]);
 
   if (!doc) {
+    // /docs/python is where that language's own docs begin.
+    if (slug.length === 1 && docsSdk(slug[0]))
+      redirect(`/docs/${slug[0]}/quickstart`);
     notFound();
   }
 

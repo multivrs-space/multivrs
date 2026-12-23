@@ -2,7 +2,7 @@
 
 The official native Command-Line Interface for the [Multivrs Platform](https://multivrs.space) — engineered in 100% pure Rust for sub-millisecond startup, zero Node.js runtime overhead, and blazing-fast deployments.
 
-Purpose-built from the ground up for **swift-rust**, the next-generation native web framework, with zero-config support for Next.js, Vite, Astro, Remix, and modern full-stack web applications.
+Purpose-built from the ground up for **swift-rust**, the next-generation native web framework, with zero-config support for Next.js, Vite, Remix, Hono, Go, Python, Ruby and Node.js.
 
 ---
 
@@ -16,7 +16,7 @@ Multivrs is the native home for **`swift-rust`** applications. The CLI provides 
 
 | Render Mode | Architecture | Delivery & Execution | Compute Latency |
 |---|---|---|---|
-| **`wasm`** | Client-Side SPA compiled to WebAssembly | Fully static, cached globally across edge CDN and Cloudflare R2 | **0 ms** (Edge Static) |
+| **`wasm`** | Client-Side SPA compiled to WebAssembly | Fully static, cached all over the world | **0 ms** (Edge Static) |
 | **`ssr`** | Native Server-Side Rendering (Rust HTML) | Compiled single-binary execution on high-speed edge compute | **< 5 ms** (Streaming SSR) |
 | **`ssr-htmx`** | Progressive Hypermedia SSR | Server-rendered HTML with lightweight htmx fragment streaming | **< 5 ms** (Hypermedia) |
 | **`ssr-wasm`** | Hydrated SSR + WebAssembly | Server-rendered HTML shell + client-side `.wasm` hydration bundle | **Hybrid** (SSR + Instant Hydration) |
@@ -27,7 +27,7 @@ Every `swift-rust` deploy invokes our native Rust + Rayon parallel asset optimiz
 - **Perceptually Lossless Image Compression**: WebP and AVIF generation at build-time (shrinking typical 3 MB images down to ~230 KB with zero visible quality loss).
 - **Automated Font Subsetting & WOFF2**: Strips unused glyphs and precompresses font assets.
 - **Brotli Precompression**: Text, CSS, JS, and HTML are precompressed at maximum compression levels.
-- **Immutable Content-Addressed Storage**: Assets are hashed using BLAKE3/SHA-256 and uploaded directly to Cloudflare R2.
+- **Immutable Content-Addressed Storage**: Assets are hashed using BLAKE3/SHA-256 and uploaded straight to storage.
 
 ---
 
@@ -36,13 +36,12 @@ Every `swift-rust` deploy invokes our native Rust + Rayon parallel asset optimiz
 `multivrs deploy` inspects your project root and automatically selects the optimal edge builder. **`swift-rust` is detected and prioritized as our premier first-class framework**:
 
 1. **`swift-rust`** 🦀 (Flagship — Native Rust + TSX, WASM, Edge SSR, htmx)
-2. **Next.js** (App Router & Pages Router via OpenNext)
+2. **Next.js** (App Router and Pages Router)
 3. **Vite** (React, Vue, Svelte, Solid)
 4. **Remix**
-5. **Astro**
-6. **Nuxt**
-7. **Hono & Edge Runtimes**
-8. **Static HTML/CSS/JS**
+5. **Hono and H3**
+6. **Go, Python, Ruby and Node.js servers**
+7. **Static HTML/CSS/JS**, which is also how a built Astro or Nuxt site goes online
 
 ---
 

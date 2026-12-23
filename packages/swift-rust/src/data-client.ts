@@ -1,3 +1,2 @@
-// Your database in the browser, in a "use client" component: useData(), and
-// useLive() for rows that keep themselves up to date.
-export * from "@multivrs/react/data";
+// The older name for the browser's side, now in "@multivrs/swift-rust/data" itself.
+export * from "./data";

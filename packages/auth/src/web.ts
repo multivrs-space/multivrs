@@ -32,7 +32,7 @@ import {
   TRY_AGAIN,
   visitorOf,
 } from "./flow";
-import type { Claims } from "./jwt";
+import type { ActiveOrganization, Claims } from "./jwt";
 import {
   AGAIN,
   type CookieScope,
@@ -112,6 +112,14 @@ export function serializeCookie(name: string, value: string, settings: CookieSet
   if (settings.secure) cookie += "; Secure";
   if (settings.sameSite) cookie += "; SameSite=Lax";
   return cookie;
+}
+
+/** A response with these as well: a refreshed token, or a session that ended elsewhere. */
+export function withCookies(response: Response, cookies: string[]): Response {
+  if (!cookies.length) return response;
+  const answer = new Response(response.body, response);
+  for (const cookie of cookies) answer.headers.append("set-cookie", cookie);
+  return answer;
 }
 
 /** The cookies the browser sent. */
@@ -533,10 +541,37 @@ export function createWebAuth(options: WebAuthOptions = {}) {
     }
   }
 
+  const isAuthPath = (pathname: string) =>
+    pathname === basePath || pathname.startsWith(`${basePath}/`);
+
+  /**
+   * All of it for one request, in frameworks whose middleware is a request in
+   * and a response out: the sign-in routes, fresh tokens and protected paths.
+   * `next` makes the response for whoever is signed in.
+   */
+  async function through(
+    request: Request,
+    next: (state: AuthState | null) => Response | Promise<Response>,
+  ): Promise<Response> {
+    const { pathname, search } = new URL(request.url);
+    if (isAuthPath(pathname)) return handle(request);
+    const { cookies, state } = await session(request);
+    const response =
+      !state && isProtected(pathname)
+        ? new Response(null, {
+            headers: { location: signInUrl(request, `${pathname}${search}`) },
+            status: 307,
+          })
+        : await next(state);
+    return withCookies(response, cookies);
+  }
+
   return {
     basePath,
     handle,
+    isAuthPath,
     session,
+    through,
     userOf,
     isProtected,
     signInUrl,
@@ -553,3 +588,24 @@ export function createWebAuth(options: WebAuthOptions = {}) {
 }
 
 export type WebAuth = ReturnType<typeof createWebAuth>;
+
+/**
+ * Who is signed in, for the page to know from the start. Only the ids go to
+ * the browser, never the token.
+ */
+export function initialSession(state: Pick<AuthState, "userId" | "sessionId" | "claims"> | null): {
+  userId: string;
+  sessionId: string;
+  isGuest: boolean;
+  organization: ActiveOrganization | null;
+  actor: string | null;
+} | null {
+  if (!state) return null;
+  return {
+    actor: state.claims.act?.sub ?? null,
+    isGuest: state.claims.guest === true,
+    organization: state.claims.org ?? null,
+    sessionId: state.sessionId,
+    userId: state.userId,
+  };
+}

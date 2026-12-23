@@ -66,3 +66,6 @@ yarn-error.log*
 *.tfvars
 !*.tfvars.example
 crash.log
+
+# Tests of the SDKs compile them here first.
+packages/*/test/.built-*/

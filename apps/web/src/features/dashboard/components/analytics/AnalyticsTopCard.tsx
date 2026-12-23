@@ -99,7 +99,7 @@ export function AnalyticsTopCard({
         true,
         audience.failed
           ? NOT_LOADED
-          : "No events yet. Call track() from @multivrs/analytics on clicks, sign-ups and purchases.",
+          : "No events yet. The docs show how to count clicks, sign-ups and purchases, under Track what people do.",
       ),
     },
   );

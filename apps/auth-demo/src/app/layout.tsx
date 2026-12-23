@@ -1,4 +1,4 @@
-import { MultivrsProvider } from "@multivrs/nextjs/react";
+import { MultivrsProvider } from "@multivrs/nextjs";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";

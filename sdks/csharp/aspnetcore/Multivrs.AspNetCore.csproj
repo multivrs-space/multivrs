@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackageId>Multivrs.AspNetCore</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Multivrs Auth for ASP.NET Core</Description>
+    <PackageProjectUrl>https://multivrs.space/docs/dotnet</PackageProjectUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../src/Multivrs.csproj" />
+  </ItemGroup>
+</Project>

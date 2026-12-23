@@ -61,12 +61,12 @@ impl Caller {
         connection: &'c mut PgConnection,
         read_only: bool,
     ) -> ApiResult<Transaction<'c, Postgres>> {
-        let mut transaction = connection.begin().await?;
-        if read_only {
-            sqlx::query("SET TRANSACTION READ ONLY")
-                .execute(&mut *transaction)
-                .await?;
-        }
+        // All in one message, as each trip to the database takes its time.
+        let mut begin = String::from(if read_only {
+            "BEGIN READ ONLY"
+        } else {
+            "BEGIN"
+        });
         if self.access == Access::Public {
             // From here until the transaction ends this is somebody else, whom
             // every table's access rules apply to.
@@ -74,24 +74,26 @@ impl Caller {
                 Value::Null => String::new(),
                 claims => claims.to_string(),
             };
-            sqlx::query(
-                "SELECT set_config('multivrs.claims', $1, true), set_config('role', $2, true)",
-            )
-            .bind(claims)
-            .bind(&self.database.login.api_role)
-            .execute(&mut *transaction)
-            .await?;
+            begin.push_str(&format!(
+                "; SELECT set_config('multivrs.claims', {}, true), set_config('role', {}, true)",
+                in_hex(&claims),
+                in_hex(&self.database.login.api_role)
+            ));
         }
-        Ok(transaction)
+        Ok(connection.begin_with(begin).await?)
     }
 }
 
-/// Nothing is remembered between requests: each asks something different.
+/// Text inside SQL that nothing in it can end, whatever it holds.
+fn in_hex(text: &str) -> String {
+    let hex: String = text.bytes().map(|byte| format!("{byte:02x}")).collect();
+    format!("pg_catalog.convert_from(pg_catalog.decode('{hex}', 'hex'), 'UTF8')")
+}
+
 pub fn bind<'q>(sql: &'q str, values: &'q [String]) -> Query<'q, Postgres, PgArguments> {
     values
         .iter()
         .fold(sqlx::query(sql), |query, value| query.bind(value))
-        .persistent(false)
 }
 
 pub fn bind_scalar<'q, T>(
@@ -104,5 +106,4 @@ where
     values
         .iter()
         .fold(sqlx::query_scalar(sql), |query, value| query.bind(value))
-        .persistent(false)
 }

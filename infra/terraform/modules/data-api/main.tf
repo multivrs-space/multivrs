@@ -59,11 +59,27 @@ variable "dashboard_url" {
   type = string
 }
 
+variable "runner_image_tag" {
+  description = "Tag of the image that runs people's functions. Null runs none, and functions answer that they aren't on."
+  type        = string
+  default     = null
+}
+
+variable "runner_tasks" {
+  type    = number
+  default = 1
+}
+
 data "aws_region" "current" {}
 
 locals {
   port = 4500
   runs = var.image_tag == null ? 0 : 1
+
+  functions    = var.image_tag == null || var.runner_image_tag == null ? 0 : 1
+  runner_port  = 4600
+  runner_zone  = "${var.name}.internal"
+  runner_names = { address = "DATA_API_RUNNER", token = "DATA_API_RUNNER_TOKEN" }
 
   ready_domains = { for domain, ready in var.more_domains : domain => ready if ready && local.runs == 1 }
 }
@@ -85,8 +101,19 @@ resource "aws_ecr_repository" "this" {
 resource "aws_ecr_lifecycle_policy" "this" {
   repository = aws_ecr_repository.this.name
   policy = jsonencode({
+    # The runner's come first, so releases of the API never push them out.
     rules = [{
       rulePriority = 1
+      description  = "Keep the runner's last 5 images"
+      selection = {
+        tagStatus     = "tagged"
+        tagPrefixList = ["runner-"]
+        countType     = "imageCountMoreThan"
+        countNumber   = 5
+      }
+      action = { type = "expire" }
+      }, {
+      rulePriority = 2
       description  = "Keep the last 10 images"
       selection = {
         tagStatus   = "any"
@@ -235,7 +262,7 @@ resource "aws_iam_role_policy_attachment" "execution" {
 data "aws_iam_policy_document" "execution" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.dashboard.arn]
+    resources = concat([aws_secretsmanager_secret.dashboard.arn], aws_secretsmanager_secret.runner[*].arn)
   }
   statement {
     actions   = ["kms:Decrypt"]
@@ -269,12 +296,20 @@ resource "aws_ecs_task_definition" "this" {
     essential              = true
     readonlyRootFilesystem = true
     portMappings           = [{ containerPort = local.port, protocol = "tcp" }]
-    environment = [
+    environment = concat([
       { name = "CONTROL_PLANE_URL", value = var.dashboard_url },
       { name = "DATA_API_LISTEN", value = "0.0.0.0:${local.port}" },
       { name = "DATA_API_DATABASE_CA", value = "/etc/ssl/postgres-ca.pem" },
-    ]
-    secrets = [{ name = "CONTROL_PLANE_TOKEN", valueFrom = aws_secretsmanager_secret.dashboard.arn }]
+      ], [
+      for service in aws_service_discovery_service.runner :
+      { name = local.runner_names.address, value = "${service.name}.${local.runner_zone}:${local.runner_port}" }
+    ])
+    secrets = concat([
+      { name = "CONTROL_PLANE_TOKEN", valueFrom = aws_secretsmanager_secret.dashboard.arn },
+      ], [
+      for secret in aws_secretsmanager_secret.runner :
+      { name = local.runner_names.token, valueFrom = secret.arn }
+    ])
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -284,6 +319,8 @@ resource "aws_ecs_task_definition" "this" {
       }
     }
   }])
+
+  depends_on = [aws_secretsmanager_secret_version.runner]
 }
 
 # A release that doesn't come up healthy goes back to the one before.

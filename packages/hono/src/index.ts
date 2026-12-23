@@ -14,13 +14,22 @@
 // /storage, /realtime and /mail.
 
 import type { User } from "@multivrs/auth";
-import { AuthError } from "@multivrs/auth";
 import { type AuthState, createWebAuth, type WebAuthOptions } from "@multivrs/auth/web";
 import type { Context, MiddlewareHandler } from "hono";
 
-export { allows, verifyWebhook, type WebhookEvent } from "@multivrs/auth";
-export type { AuthState, User };
-export { AuthError };
+export {
+  AuthError,
+  allows,
+  type HookAnswer,
+  type HookRequest,
+  type LogEntry,
+  type User,
+  verifyHook,
+  verifyLogs,
+  verifyWebhook,
+  type WebhookEvent,
+} from "@multivrs/auth";
+export type { AuthState };
 
 export type HonoAuthOptions = WebAuthOptions;
 
@@ -36,29 +45,15 @@ export function getAuth(c: Context): AuthState | null {
 
 export function multivrsAuth(options: HonoAuthOptions = {}) {
   const web = createWebAuth(options);
-  const isAuthPath = (pathname: string) =>
-    pathname === web.basePath || pathname.startsWith(`${web.basePath}/`);
 
   /** Sign-in routes, fresh tokens, protected paths and `c.get("auth")`, in one. */
   const middleware: MiddlewareHandler<{ Variables: MultivrsVariables }> = async (c, next) => {
-    const request = c.req.raw;
-    const { pathname, search } = new URL(request.url);
-    if (isAuthPath(pathname)) return web.handle(request);
-
-    const session = await web.session(request);
-    if (!session.state && web.isProtected(pathname)) {
-      const headers = new Headers({ location: web.signInUrl(request, `${pathname}${search}`) });
-      for (const cookie of session.cookies) headers.append("set-cookie", cookie);
-      return new Response(null, { status: 307, headers });
-    }
-    c.set("auth", session.state);
-    await next();
-    // A refreshed token, or a session that ended elsewhere.
-    if (session.cookies.length) {
-      const response = new Response(c.res.body, c.res);
-      for (const cookie of session.cookies) response.headers.append("set-cookie", cookie);
-      c.res = response;
-    }
+    const response = await web.through(c.req.raw, async (state) => {
+      c.set("auth", state);
+      await next();
+      return c.res;
+    });
+    if (response !== c.res) c.res = response;
   };
 
   /** The signed-in user's full profile from Auth (needs the secret key), or null. */
