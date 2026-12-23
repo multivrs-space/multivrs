@@ -436,6 +436,14 @@ async function build(name: string) {
     }
   }
 
+  // Elsewhere, only the entries that say so: the rest is the server's.
+  for (const entry of files) {
+    if (!/^\s*["']use client["']/.test(readFileSync(join(dir, entry.file), "utf8"))) continue;
+    const path = join(out, `${entry.base}.js`);
+    const text = readFileSync(path, "utf8");
+    if (!/^\s*["']use client["']/.test(text)) writeFileSync(path, `"use client";\n${text}`);
+  }
+
   const tsconfig = join(out, "tsconfig.types.json");
   writeFileSync(
     tsconfig,

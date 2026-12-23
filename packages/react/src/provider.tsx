@@ -122,7 +122,11 @@ export function SourceProvider({
 
 export function useMultivrs(): Multivrs {
   const value = useContext(Context);
-  if (!value) throw new Error("Multivrs: wrap your app in <MultivrsProvider>.");
+  if (!value) {
+    throw new Error(
+      'Multivrs: wrap your app in <MultivrsProvider>. If it already is, put the provider in a file that starts with "use client".',
+    );
+  }
   return value;
 }
 

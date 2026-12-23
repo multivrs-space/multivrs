@@ -86,7 +86,10 @@ export function useChannel<Data = unknown, Presence = unknown>(
   } = {},
 ): UseChannel<Presence> {
   const realtime = useContext(Context);
-  if (!realtime) throw new Error("Multivrs: wrap realtime components in <RealtimeProvider>.");
+  if (!realtime)
+    throw new Error(
+      'Multivrs: wrap realtime components in <RealtimeProvider>, in a file that starts with "use client".',
+    );
   const [channel, setChannel] = useState<Channel | null>(null);
   const [members, setMembers] = useState<Member<Presence>[]>([]);
   const [error, setError] = useState<Error | null>(null);
