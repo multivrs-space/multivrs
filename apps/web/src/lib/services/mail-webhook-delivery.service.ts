@@ -1,6 +1,6 @@
 import "server-only";
-import { createHmac } from "node:crypto";
-import { mailWebhookSecret } from "@/lib/mail/mail-webhook-secret";
+import { mailWebhookData } from "@/lib/mail/mail-webhook-data";
+import { mailWebhookHeaders } from "@/lib/mail/mail-webhook-secret";
 import { prisma } from "@/lib/prisma";
 
 export async function enqueueMailWebhooks(eventId: string) {
@@ -36,18 +36,27 @@ async function deliver(id: string) {
   if (!delivery?.endpoint.enabled) return;
   const event = await prisma.mailEvent.findUnique({
     where: { id: delivery.eventId },
+    include: {
+      message: {
+        select: {
+          fromAddress: true,
+          id: true,
+          subject: true,
+          toAddresses: true,
+        },
+      },
+    },
   });
   if (!event) return;
   const body = JSON.stringify({
     id: event.id,
     type: event.type,
+    timestamp: event.occurredAt.toISOString(),
+    // The name before `timestamp`, for endpoints that read it.
     createdAt: event.occurredAt.toISOString(),
-    data: event.payload ?? {},
+    data: mailWebhookData(event.message, event.payload),
   });
   const timestamp = Math.floor(Date.now() / 1_000).toString();
-  const signature = createHmac("sha256", mailWebhookSecret(delivery.endpointId))
-    .update(`${timestamp}.${body}`)
-    .digest("hex");
   let responseCode: number | undefined;
   let error: string | undefined;
   try {
@@ -55,9 +64,7 @@ async function deliver(id: string) {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-multivrs-event": event.id,
-        "x-multivrs-timestamp": timestamp,
-        "x-multivrs-signature": signature,
+        ...mailWebhookHeaders(delivery.endpointId, event.id, timestamp, body),
       },
       body,
       signal: AbortSignal.timeout(10_000),
