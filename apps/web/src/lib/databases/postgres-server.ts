@@ -107,11 +107,12 @@ function sslFor(server: DatabaseServer) {
 async function connectAdmin(
   server: DatabaseServer,
   fresh: boolean,
+  database = "postgres",
 ): Promise<Client> {
   const client = new Client({
     host: server.adminHost,
     port: server.port,
-    database: "postgres",
+    database,
     user: server.adminUser,
     password: await adminPassword(server, fresh),
     ssl: sslFor(server),
@@ -129,13 +130,16 @@ async function connectAdmin(
 async function withAdmin<T>(
   server: DatabaseServer,
   run: (client: Client) => Promise<T>,
+  database?: string,
 ): Promise<T> {
   // A refused password usually means AWS has just changed it: read it again.
-  const client = await connectAdmin(server, false).catch((error: unknown) => {
-    if (!isWrongPassword(error)) throw error;
-    cachedPasswords.delete(server.id);
-    return connectAdmin(server, true);
-  });
+  const client = await connectAdmin(server, false, database).catch(
+    (error: unknown) => {
+      if (!isWrongPassword(error)) throw error;
+      cachedPasswords.delete(server.id);
+      return connectAdmin(server, true, database);
+    },
+  );
   try {
     return await run(client);
   } finally {
@@ -180,6 +184,7 @@ export async function createServerDatabase(login: DatabaseLogin) {
       // CREATE DATABASE can't run in a transaction, so each step is its own.
       await client.query(`CREATE DATABASE ${database} OWNER ${role}`);
       await client.query(`REVOKE ALL ON DATABASE ${database} FROM PUBLIC`);
+      await addSearch(login);
     } catch (error) {
       await client
         .query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`)
@@ -188,6 +193,109 @@ export async function createServerDatabase(login: DatabaseLogin) {
       throw error;
     }
   });
+}
+
+/** What search by meaning (vectors) and by misspelled words needs. */
+const SEARCH_EXTENSIONS = ["vector", "pg_trgm"];
+
+/**
+ * Add what search needs, which a customer's own login may not. It sits in a
+ * schema of its own that plain SQL looks in too, so `vector(1536)` just works
+ * in their tables. Safe to repeat; a server without one goes without it.
+ */
+async function addSearch(login: DatabaseLogin) {
+  await withAdmin(
+    login.server,
+    async (client) => {
+      const { rows } = await client.query<{ name: string }>(
+        `SELECT name FROM pg_available_extensions
+          WHERE name = ANY($1) AND installed_version IS NULL`,
+        [SEARCH_EXTENSIONS],
+      );
+      if (!rows.length) return;
+      await client.query("CREATE SCHEMA IF NOT EXISTS extensions");
+      await client.query("GRANT USAGE ON SCHEMA extensions TO PUBLIC");
+      for (const { name } of rows) {
+        await client.query(
+          `CREATE EXTENSION IF NOT EXISTS ${name} SCHEMA extensions`,
+        );
+      }
+      await client.query(
+        `ALTER DATABASE "${login.databaseName}" SET search_path = "$user", public, extensions`,
+      );
+    },
+    login.databaseName,
+  );
+}
+
+/**
+ * Pages can watch every table that's open, however it was opened: here, in a
+ * migration or with a tool of the customer's own. Postgres logs each changed
+ * row whole, so the service can tell whom a change matters to. It refuses
+ * every change to a followed table when it can't log what it was told to, as
+ * with columns worked out on reading, so those log their key alone.
+ *
+ * It's the admin's, in the admin's schema, as the admin's own changes run it.
+ */
+const KEEP_LIVE = `
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE OR REPLACE FUNCTION extensions.keep_live() RETURNS event_trigger
+  LANGUAGE plpgsql SET search_path = ''
+  AS $keep$
+DECLARE one record; wanted "char";
+BEGIN
+  IF current_setting('multivrs.keeping_live', true) = 'yes' THEN RETURN; END IF;
+  PERFORM set_config('multivrs.keeping_live', 'yes', true);
+  FOR one IN
+    SELECT c.oid::regclass AS name, c.relreplident AS logs, p.followed,
+           EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid
+                      AND a.attgenerated = 'v' AND NOT a.attisdropped) AS reckoned,
+           EXISTS (SELECT FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary) AS keyed
+      FROM pg_class c
+     CROSS JOIN LATERAL (SELECT EXISTS (
+            SELECT FROM pg_publication_rel r JOIN pg_publication p ON p.oid = r.prpubid
+             WHERE p.pubname = 'multivrs_live' AND r.prrelid = c.oid) AS followed) p
+     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+       AND c.relpersistence = 'p' AND (c.relrowsecurity OR p.followed)
+  LOOP
+    IF NOT EXISTS (SELECT FROM pg_publication WHERE pubname = 'multivrs_live') THEN
+      CREATE PUBLICATION multivrs_live;
+    END IF;
+    IF EXISTS (SELECT FROM pg_publication p WHERE p.pubname = 'multivrs_live'
+                  AND to_jsonb(p) ->> 'pubgencols' = 'n') THEN
+      ALTER PUBLICATION multivrs_live SET (publish_generated_columns = stored);
+    END IF;
+    IF one.reckoned AND NOT one.keyed THEN
+      IF one.followed THEN
+        EXECUTE format('ALTER PUBLICATION multivrs_live DROP TABLE %s', one.name);
+      END IF;
+      CONTINUE;
+    END IF;
+    wanted := CASE WHEN one.reckoned THEN 'd' ELSE 'f' END;
+    IF one.logs <> wanted THEN
+      EXECUTE format('ALTER TABLE %s REPLICA IDENTITY %s', one.name,
+                     CASE wanted WHEN 'f' THEN 'FULL' ELSE 'DEFAULT' END);
+    END IF;
+    IF NOT one.followed THEN
+      EXECUTE format('ALTER PUBLICATION multivrs_live ADD TABLE %s', one.name);
+    END IF;
+  END LOOP;
+  PERFORM set_config('multivrs.keeping_live', '', true);
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'Live updates were not set up: %', SQLERRM;
+END $keep$;
+DROP EVENT TRIGGER IF EXISTS multivrs_keep_live;
+CREATE EVENT TRIGGER multivrs_keep_live ON ddl_command_end
+  WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE', 'ALTER PUBLICATION')
+  EXECUTE FUNCTION extensions.keep_live();`;
+
+export async function keepTablesLive(login: DatabaseLogin) {
+  assertSafe(login);
+  await withAdmin(
+    login.server,
+    (client) => client.query(KEEP_LIVE),
+    login.databaseName,
+  );
 }
 
 /** Remove the database and its login. Safe to repeat. */
@@ -246,6 +354,8 @@ export async function createLiveLogin(login: DatabaseLogin) {
       `GRANT CONNECT ON DATABASE "${login.databaseName}" TO "${user}"`,
     );
   });
+  // Those made before there was search.
+  await addSearch(login);
 }
 
 /** Postgres won't drop a database while its changes are being followed. */

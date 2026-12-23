@@ -61,9 +61,55 @@ export const composeMailSchema = composeMailBaseSchema
     },
   );
 
+/** `ada@example.com` or `Ada <ada@example.com>`. */
+const personSchema = z
+  .string()
+  .max(500)
+  .transform((value) => /<([^<>]+)>\s*$/.exec(value)?.[1] ?? value)
+  .pipe(mailAddressSchema);
+const peopleSchema = z.union([
+  personSchema.transform((one) => [one]),
+  z.array(personSchema).max(100),
+]);
+
+/** As the packages send it, or already in the form it's kept in. */
+const apiAttachmentSchema = z
+  .object({
+    filename: z.string(),
+    content: z.string().optional(),
+    contentBase64: z.string().optional(),
+    contentType: z.string().nullish(),
+    contentId: z.string().nullish(),
+  })
+  .transform(({ content, contentBase64, contentId, contentType, filename }) => {
+    const base64 = contentBase64 ?? content ?? "";
+    return {
+      filename,
+      contentBase64: base64,
+      contentType: contentType || "application/octet-stream",
+      size: Buffer.from(base64, "base64").length,
+      ...(contentId ? { contentId } : {}),
+    };
+  });
+
 export const apiSendMailSchema = composeMailBaseSchema
   .omit({ mailboxId: true })
   .extend({
+    to: peopleSchema.pipe(z.array(z.string()).min(1)),
+    cc: peopleSchema.default([]),
+    bcc: peopleSchema.default([]),
+    replyTo: peopleSchema
+      .pipe(z.array(z.string()).max(1, "Give one address for replies"))
+      .transform(([one]) => one)
+      .optional(),
+    scheduledAt: z.iso
+      .datetime({ offset: true })
+      .transform((when) => new Date(when).toISOString())
+      .optional(),
+    attachments: z
+      .array(apiAttachmentSchema)
+      .pipe(composeMailBaseSchema.shape.attachments.unwrap())
+      .default([]),
     mailboxId: z.uuid().optional(),
     from: z.string().trim().min(1).max(500).optional(),
     fromName: z.string().trim().max(255).optional(),

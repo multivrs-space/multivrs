@@ -896,6 +896,8 @@ model ProjectDatabase {
   apiSecretHint     String?
   apiIssuer         String?
   apiAudience       String?
+  // Since when it has functions of its owner's own, whose schedules are kept.
+  functionsAt       DateTime?
   // Size on disk at the last hourly measurement.
   sizeBytes         BigInt?
   measuredAt        DateTime?

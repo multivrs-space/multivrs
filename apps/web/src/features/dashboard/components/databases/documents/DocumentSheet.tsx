@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiRequest } from "@/features/dashboard/lib/api-resource";
 import type { StoredDocument } from "@/features/dashboard/types/database-documents.types";
 import { readableError } from "@/lib/api/request.client";
+import { geistMono } from "@/lib/dashboard-fonts";
 
 /** One document as JSON, to add, change or delete. */
 export function DocumentSheet({
@@ -81,7 +82,7 @@ export function DocumentSheet({
   return (
     <Sheet onOpenChange={(open) => !open && onClose()} open>
       <SheetContent
-        className="dashboard-surface w-full border-hairline bg-ink font-hanken sm:max-w-xl"
+        className={`${geistMono.variable} dashboard-surface w-full border-hairline bg-ink font-hanken sm:max-w-xl`}
         side="right"
       >
         <form className="flex h-full min-h-0 flex-col" onSubmit={save}>

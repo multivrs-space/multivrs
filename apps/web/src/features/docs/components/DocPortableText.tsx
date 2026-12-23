@@ -15,12 +15,21 @@ import {
   type PortableTextComponents,
   stegaClean,
 } from "next-sanity";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { SanityLanguage } from "@/sanity/lib/languages.service";
+import { highlight, type TokenKind } from "../highlight";
 import { DocsCardGrid } from "./DocsCardGrid";
 import { DocsSdkCode } from "./DocsSdkCode";
 import { useDocsHref, useDocsSdk } from "./DocsSdkContext";
 import { SupportedLanguagesGrid } from "./SupportedLanguagesGrid";
+
+const TOKEN_COLOR: Record<TokenKind, string> = {
+  comment: "text-muted-foreground italic",
+  keyword: "text-violet-700 dark:text-violet-300",
+  number: "text-amber-700 dark:text-amber-300",
+  string: "text-emerald-700 dark:text-emerald-300",
+  type: "text-sky-700 dark:text-sky-300",
+};
 
 export function CodeBlockRenderer({
   value,
@@ -70,10 +79,97 @@ export function CodeBlockRenderer({
         </div>
       </div>
       <pre className="p-4 sm:p-5 overflow-x-auto text-[12.5px] font-mono leading-relaxed text-foreground bg-card">
-        <code>{value?.code}</code>
+        <code>
+          {/* Draft previews hide editing marks at the end of strings. */}
+          {highlight(
+            stegaClean(value?.code) ?? "",
+            stegaClean(value?.language),
+          ).map((token, index) =>
+            token.kind ? (
+              <span className={TOKEN_COLOR[token.kind]} key={index}>
+                {token.text}
+              </span>
+            ) : (
+              token.text
+            ),
+          )}
+        </code>
       </pre>
     </div>
   );
+}
+
+/** What fits a list badly: options, limits and comparisons. */
+function TableRenderer({
+  value,
+}: {
+  value: { columns?: string[]; rows?: { _key: string; cells?: string[] }[] };
+}) {
+  return (
+    <div className="my-3 overflow-x-auto rounded-xl border border-border">
+      <table className="w-full text-left text-[13.5px]">
+        <thead className="bg-muted text-foreground">
+          <tr>
+            {value.columns?.map((column) => (
+              <th className="px-4 py-2.5 font-medium" key={column}>
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {value.rows?.map((row) => (
+            <tr key={row._key}>
+              {row.cells?.map((cell, index) => (
+                <td className="px-4 py-2.5 align-top" key={index}>
+                  <WithCode text={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Text whose `code` is shown as code. */
+/** Code, links and bold, in the plain text of a table or a callout. */
+const MARKS =
+  /`([^`]+)`|\[((?:`[^`]*`|[^\]`])+)\]\((\/[^)\s]*|#[^)\s]*|https:\/\/[^)\s]+)\)|\*\*([^*]+)\*\*/g;
+
+function WithCode({ text }: { text: string }) {
+  const docsHref = useDocsHref();
+  const clean = stegaClean(text);
+  const parts: ReactNode[] = [];
+  let end = 0;
+  for (const found of clean.matchAll(MARKS)) {
+    const [whole, code, label, href, bold] = found;
+    parts.push(clean.slice(end, found.index));
+    end = found.index + whole.length;
+    if (code)
+      parts.push(
+        <code
+          className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground"
+          key={end}
+        >
+          {code}
+        </code>,
+      );
+    else if (label && href)
+      parts.push(
+        <Link
+          href={docsHref(href)}
+          className="underline underline-offset-4 decoration-border hover:decoration-foreground text-foreground font-medium transition-colors"
+          key={end}
+        >
+          <WithCode text={label} />
+        </Link>,
+      );
+    else if (bold) parts.push(<strong key={end}>{bold}</strong>);
+  }
+  parts.push(clean.slice(end));
+  return parts;
 }
 
 function CalloutRenderer({ value }: { value: any }) {
@@ -106,7 +202,9 @@ function CalloutRenderer({ value }: { value: any }) {
         {value?.title && (
           <span className={`font-semibold ${titleColor}`}>{value.title}</span>
         )}
-        <p className="text-foreground leading-relaxed">{value?.message}</p>
+        <p className="text-foreground leading-relaxed">
+          <WithCode text={value?.message ?? ""} />
+        </p>
       </div>
     </div>
   );
@@ -224,6 +322,7 @@ export const docPortableTextComponents: PortableTextComponents = {
     cardGrid: DocsCardGrid,
     sdkCode: DocsSdkCode,
     callout: CalloutRenderer,
+    docTable: TableRenderer,
     sdkSection: DocsSdkSection,
   },
 };

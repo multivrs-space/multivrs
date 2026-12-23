@@ -83,9 +83,11 @@ export function useDocsHref() {
   return useCallback(
     (href: string, forSdk?: string) => {
       const [, path = "", rest = ""] = href.match(/^([^?#]*)(.*)$/) ?? [];
-      const plain = splitDocsSdk(path).path.replace(/\/+$/, "");
+      const own = splitDocsSdk(path);
+      const plain = own.path.replace(/\/+$/, "");
       if (!plain.startsWith("/docs/")) return href;
-      return docsSdkPath(plain, forSdk ?? sdk) + rest;
+      // A link that names an SDK, such as from Go's page to React's, keeps it.
+      return docsSdkPath(plain, forSdk ?? own.sdk ?? sdk) + rest;
     },
     [sdk],
   );

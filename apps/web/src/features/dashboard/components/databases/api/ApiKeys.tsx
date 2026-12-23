@@ -100,7 +100,7 @@ export function ApiKeys({
               Turn off
             </Button>
           }
-          helperText="Up to 100 requests a second, and 1,000 rows in each."
+          helperText="Up to 1,000 requests a second, and 1,000 rows in each."
         />
       ) : null}
       <ConfirmDialog

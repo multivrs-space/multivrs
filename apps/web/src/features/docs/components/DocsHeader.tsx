@@ -65,7 +65,7 @@ export function DocsHeader({
         category: `${cat.title} › ${item.title}`,
         summary: child.summary,
         badge: child.badge,
-      }))
+      })),
     ) || []),
   ]);
 
@@ -74,7 +74,7 @@ export function DocsHeader({
         (item) =>
           item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
           item.summary?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          item.category.toLowerCase().includes(searchQuery.toLowerCase())
+          item.category.toLowerCase().includes(searchQuery.toLowerCase()),
       )
     : allDocItems.slice(0, 8);
 
@@ -140,7 +140,7 @@ export function DocsHeader({
                 <span className="text-xs">🦀</span>
               </DocsLink>
               <DocsLink
-                href="/docs/api"
+                href="/docs/reference"
                 className="hover:text-foreground transition-colors"
               >
                 API
@@ -169,7 +169,9 @@ export function DocsHeader({
                 className="flex items-center gap-3 px-2.5 sm:px-3.5 py-2 rounded-lg bg-muted hover:bg-accent border border-border text-muted-foreground text-sm transition-all cursor-pointer shadow-sm group"
               >
                 <Search className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
-                <span className="hidden sm:inline text-muted-foreground text-sm font-normal">Search</span>
+                <span className="hidden sm:inline text-muted-foreground text-sm font-normal">
+                  Search
+                </span>
                 <div className="hidden lg:flex items-center gap-1 ml-2">
                   <kbd className="px-1.5 py-0.5 rounded bg-muted/90 border border-border text-[11px] font-mono text-muted-foreground">
                     ⌘
@@ -211,7 +213,9 @@ export function DocsHeader({
                   forceTheme="dark"
                   className="origin-right shadow-sm"
                 >
-                  <span className="font-semibold text-xs px-2 py-0.5">Dashboard</span>
+                  <span className="font-semibold text-xs px-2 py-0.5">
+                    Dashboard
+                  </span>
                 </SpecularButton>
               </DocsLink>
             </div>
@@ -250,7 +254,8 @@ export function DocsHeader({
             <div className="max-h-96 overflow-y-auto p-2 flex flex-col gap-1">
               {searchResults.length === 0 ? (
                 <div className="py-8 text-center text-xs text-muted-foreground">
-                  No matching documentation pages found for &quot;{searchQuery}&quot;
+                  No matching documentation pages found for &quot;{searchQuery}
+                  &quot;
                 </div>
               ) : (
                 searchResults.map((item, idx) => (

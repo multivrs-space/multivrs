@@ -6,7 +6,7 @@ import {
   UserButton,
   useAuth,
   useUser,
-} from "@multivrs/nextjs/react";
+} from "@multivrs/nextjs";
 import { useState } from "react";
 
 /** The team they're working in. Needs organizations on in the Auth app. */

@@ -72,6 +72,14 @@ const BODY_MEMBERS = [
             { title: "JSON", value: "json" },
             { title: "TOML", value: "toml" },
             { title: "HTML / CSS", value: "html" },
+            { title: "SQL", value: "sql" },
+            { title: "Python", value: "python" },
+            { title: "Go", value: "go" },
+            { title: "Ruby", value: "ruby" },
+            { title: "PHP", value: "php" },
+            { title: "Java", value: "java" },
+            { title: "C#", value: "csharp" },
+            { title: "Plain text", value: "text" },
           ],
         },
         initialValue: "tsx",
@@ -140,6 +148,48 @@ const BODY_MEMBERS = [
           subtitle: `Tone: ${subtitle}`,
         };
       },
+    },
+  }),
+  defineArrayMember({
+    type: "object",
+    name: "docTable",
+    title: "Table",
+    description: "Write `code` between backticks.",
+    fields: [
+      {
+        name: "columns",
+        title: "Columns",
+        type: "array",
+        of: [{ type: "string" }],
+        validation: (Rule) => Rule.min(1),
+      },
+      {
+        name: "rows",
+        title: "Rows",
+        type: "array",
+        of: [
+          defineArrayMember({
+            type: "object",
+            name: "row",
+            fields: [
+              {
+                name: "cells",
+                title: "Cells",
+                type: "array",
+                of: [{ type: "string" }],
+              },
+            ],
+            preview: { select: { title: "cells.0", subtitle: "cells.1" } },
+          }),
+        ],
+      },
+    ],
+    preview: {
+      select: { columns: "columns" },
+      prepare: ({ columns }) => ({
+        title: "Table",
+        subtitle: Array.isArray(columns) ? columns.join(" · ") : undefined,
+      }),
     },
   }),
   defineArrayMember({
@@ -283,7 +333,7 @@ const BODY_MEMBERS = [
     name: "sdkCode",
     title: "Code per SDK",
     description:
-      "Code that switches to the reader's SDK. The first version is shown when none matches.",
+      "Code that switches to the reader's SDK. Give every SDK the page is for its version: readers of the others see nothing here.",
     fields: [
       {
         name: "variants",

@@ -10,7 +10,7 @@ export interface DocsSdk {
   name: string;
   group: DocsSdkGroup;
   /** Logo in /public/icons, and the one for dark mode when it differs. */
-  icon: string;
+  icon?: string;
   iconDark?: string;
 }
 
@@ -58,6 +58,22 @@ export const DOCS_SDKS: DocsSdk[] = [
     iconDark: "/icons/expressjs_dark.svg",
   },
   { id: "hono", name: "Hono", group: "official", icon: "/icons/hono.svg" },
+  { id: "react-router", name: "React Router", group: "official" },
+  { id: "tanstack-start", name: "TanStack Start", group: "official" },
+  { id: "vue", name: "Vue", group: "official" },
+  { id: "nuxt", name: "Nuxt", group: "official" },
+  { id: "svelte", name: "Svelte", group: "official" },
+  { id: "sveltekit", name: "SvelteKit", group: "official" },
+  { id: "angular", name: "Angular", group: "official" },
+  { id: "astro", name: "Astro", group: "official" },
+  { id: "fastify", name: "Fastify", group: "official" },
+  { id: "elysia", name: "Elysia", group: "official" },
+  {
+    id: "javascript",
+    name: "JavaScript",
+    group: "official",
+    icon: "/icons/javascript.svg",
+  },
   { id: "ruby", name: "Ruby", group: "any", icon: "/icons/ruby.svg" },
   {
     id: "php",

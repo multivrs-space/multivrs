@@ -6,6 +6,7 @@ import {
   LiveNetwork,
   LiveScrollText,
   LiveSettings,
+  LiveSquareFunction,
   LiveSquareTerminal,
   LiveTable,
 } from "@/components/icons/animated";
@@ -14,6 +15,7 @@ export const DATABASE_VIEWS = [
   "overview",
   "tables",
   "documents",
+  "functions",
   "sql",
   "api",
   "metrics",
@@ -29,6 +31,7 @@ export const DATABASE_NAVIGATION = [
   { divider: "Data" },
   { label: "Tables", view: "tables", icon: LiveTable },
   { label: "Documents", view: "documents", icon: LiveBoxes },
+  { label: "Functions", view: "functions", icon: LiveSquareFunction },
   { label: "SQL", view: "sql", icon: LiveSquareTerminal },
   { label: "API", view: "api", icon: LiveNetwork },
   { divider: "Observe" },

@@ -6,7 +6,7 @@ import {
   UserButton,
   useAuth,
   useUser,
-} from "@multivrs/swift-rust/react";
+} from "@multivrs/swift-rust";
 import { useState } from "react";
 
 function Details() {

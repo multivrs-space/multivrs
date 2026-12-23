@@ -17,6 +17,7 @@ import {
   createApiRole,
   createLiveLogin,
   type DatabaseLogin,
+  keepTablesLive,
   withDatabase,
 } from "@/lib/databases/postgres-server";
 import { storedRuleSchema } from "@/lib/schemas/database-api.schemas";
@@ -60,6 +61,7 @@ COMMENT ON FUNCTION multivrs.user_id() IS
 export async function prepareDataApi(login: DatabaseLogin) {
   await createApiRole(login);
   await createLiveLogin(login);
+  await keepTablesLive(login);
   const role = escapeIdentifier(apiRoleOf(login));
   await withDatabase(login, (client) =>
     inTransaction(
@@ -71,7 +73,10 @@ export async function prepareDataApi(login: DatabaseLogin) {
        ALTER DEFAULT PRIVILEGES IN SCHEMA public
          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
        ALTER DEFAULT PRIVILEGES IN SCHEMA public
-         GRANT USAGE ON SEQUENCES TO ${role};`,
+         GRANT USAGE ON SEQUENCES TO ${role};
+       ${MAKE_LIVE_PUBLICATION}
+       -- Has the tables that are open already followed too.
+       ALTER PUBLICATION ${LIVE_PUBLICATION} SET (publish = 'insert, update, delete, truncate');`,
     ),
   );
 }
@@ -211,45 +216,16 @@ export async function setApiRules(
     }
   } else if (table.otherPolicies === 0) {
     sql.push(`ALTER TABLE ${name} DISABLE ROW LEVEL SECURITY;`);
+    if (table.live) {
+      sql.push(
+        `ALTER PUBLICATION ${LIVE_PUBLICATION} DROP TABLE ${name};`,
+        `ALTER TABLE ${name} REPLICA IDENTITY DEFAULT;`,
+      );
+    }
   } else {
     throw new ValidationError(
       `${table.name} has rules of its own, made in SQL. Remove those first.`,
     );
   }
   await withDatabase(login, (client) => inTransaction(client, sql.join("\n")));
-}
-
-/**
- * Let apps watch a table's rows, or stop. Postgres then logs each changed
- * row whole, so the service can tell whom a change matters to.
- */
-export async function setLiveTable(
-  login: DatabaseLogin,
-  input: { table: string; live: boolean },
-) {
-  const table = (await listApiTables(login)).find(
-    (one) => one.name === input.table,
-  );
-  if (!table) throw new ValidationError("That table isn't there any more");
-  if (table.live === input.live) return;
-  if (input.live) await createLiveLogin(login);
-  const name = `public.${escapeIdentifier(table.name)}`;
-  await withDatabase(login, async (client) => {
-    const { rows } = await client.query<{ partitioned: boolean }>(
-      "SELECT relkind = 'p' AS partitioned FROM pg_class WHERE oid = $1::regclass",
-      [name],
-    );
-    if (rows[0]?.partitioned) {
-      throw new ValidationError("A table split into partitions can't be live");
-    }
-    await inTransaction(
-      client,
-      input.live
-        ? `${MAKE_LIVE_PUBLICATION}
-           ALTER PUBLICATION ${LIVE_PUBLICATION} ADD TABLE ${name};
-           ALTER TABLE ${name} REPLICA IDENTITY FULL;`
-        : `ALTER PUBLICATION ${LIVE_PUBLICATION} DROP TABLE ${name};
-           ALTER TABLE ${name} REPLICA IDENTITY DEFAULT;`,
-    );
-  });
 }
