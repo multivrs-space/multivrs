@@ -13,6 +13,17 @@ function candidates(pathname: string, staticDir = "."): string[] {
     : [`${prefix}${path}`, `${prefix}${path}.html`, `${prefix}${path}/index.html`];
 }
 
+/** What only the server may read, for apps whose files sit beside their code. */
+const SERVER_ONLY =
+  /(^|\/)(vendor|node_modules)\/|(^|\/)(Gemfile(\.lock)?|\.[^/]+)$|\.(py|pyc|rb|map)$/;
+
+function isServerCode(manifest: ArtifactManifest, path: string): boolean {
+  const output = manifest.output;
+  if (!output?.functions.length) return false;
+  if (output.functions.some((fn) => fn.entrypoint === path)) return true;
+  return (output.staticDir ?? ".") === "." && SERVER_ONLY.test(path);
+}
+
 export function resolveRequest(
   manifest: ArtifactManifest,
   pathname: string,
@@ -20,7 +31,7 @@ export function resolveRequest(
   const files = new Map(manifest.files.map((file) => [file.path, file]));
   for (const path of candidates(pathname, manifest.output?.staticDir)) {
     const file = files.get(path);
-    if (file) {
+    if (file && !isServerCode(manifest, path)) {
       return { type: "static", file };
     }
   }

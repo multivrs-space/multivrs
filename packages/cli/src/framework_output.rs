@@ -33,7 +33,12 @@ pub(crate) fn resolve_build_output(
         return Ok(static_build_output(framework.id()));
     }
     if framework != Framework::SwiftRust {
-        return Ok(runtime_build_output(framework));
+        let mut output = runtime_build_output(framework);
+        // A server that keeps what browsers may fetch in a folder of its own.
+        if output_dir.join("client").is_dir() {
+            output.static_dir = "client".to_string();
+        }
+        return Ok(output);
     }
     let text = fs::read_to_string(output_dir.join("multivrs-build.json"))
         .context("swift-rust output is missing multivrs-build.json")?;
@@ -128,5 +133,23 @@ pub(crate) fn static_build_output(framework: &str) -> BuildOutputPayload {
             src: "/(.*)".to_string(),
             target: serde_json::json!({ "type": "static" }),
         }],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_client_folder_is_all_that_browsers_get() {
+        let dir = tempfile::tempdir().unwrap();
+        let served = || {
+            resolve_build_output(Framework::Node, dir.path())
+                .unwrap()
+                .static_dir
+        };
+        assert_eq!(served(), ".");
+        fs::create_dir(dir.path().join("client")).unwrap();
+        assert_eq!(served(), "client");
     }
 }
