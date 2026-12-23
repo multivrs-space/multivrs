@@ -6,7 +6,7 @@ const ORIGIN = "https://app.example.com";
 process.env.MULTIVRS_AUTH_ISSUER = ISSUER;
 process.env.MULTIVRS_AUTH_CLIENT_ID = "app_env";
 
-const { auth, multivrsProxy } = await import("../src/index");
+const { auth, multivrsProxy } = await import("../src/server");
 const { GET } = await import("../src/handlers");
 
 function context(path: string): RouteRequest {

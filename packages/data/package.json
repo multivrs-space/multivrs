@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/data",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Read, change and watch your database from the browser, held to its access rules.",
   "type": "module",
   "license": "MIT",
@@ -9,7 +9,10 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./react": "./src/react.ts"
+    "./react": "./src/react.ts",
+    "./server": "./src/server/index.ts",
+    "./runtime": "./src/server/runtime.ts",
+    "./person": "./src/person.ts"
   },
   "files": [
     "src"
@@ -35,5 +38,10 @@
     "react": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "@multivrs/mail": "workspace:*",
+    "@multivrs/realtime": "workspace:*",
+    "@multivrs/storage": "workspace:*"
   }
 }

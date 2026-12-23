@@ -1,4 +1,5 @@
-import type { LiveConnection, Watchable } from "./live";
+import type { Watching } from "./database";
+import type { Watchable } from "./live";
 import type { Call, Steps } from "./shared";
 
 /** What a document has besides its own fields. */
@@ -8,6 +9,8 @@ export type Document<Body> = Body & {
   _version: number;
   _createdAt: string;
   _updatedAt: string;
+  /** How well it matched, when it was searched for. */
+  _score?: number;
 };
 
 /** A field, one inside another (`author.name`), or `_id` and the dates. */
@@ -44,6 +47,14 @@ export interface DocumentQuery<Body> extends Watchable<Document<Body>> {
   /** At most 1,000; 100 without it. */
   limit(documents: number): DocumentQuery<Body>;
   after(next: string): DocumentQuery<Body>;
+  /**
+   * Documents with these words, best first, each with its `_score`. The last
+   * word may be half typed, and small spelling mistakes are fine. The
+   * collection says which fields to look in.
+   */
+  search(words: string): DocumentQuery<Body>;
+  /** Those whose vector in this field is closest to this one, closest first. With `search`, both count. */
+  near(field: Field<Body>, vector: number[]): DocumentQuery<Body>;
   list(): Promise<Document<Body>[]>;
   page(): Promise<DocumentPage<Body>>;
   first(): Promise<Document<Body> | null>;
@@ -92,7 +103,7 @@ export async function sendBatch(call: Call, changes: Batch[]): Promise<void> {
 
 export function collection<Body extends object>(
   call: Call,
-  live: LiveConnection,
+  live: Watching,
   name: string,
 ): Collection<Body> {
   const path = `documents/${encodeURIComponent(name)}`;
@@ -119,6 +130,8 @@ export function collection<Body extends object>(
       order: (field, direction = "asc") => set("order", `${field}.${direction}`),
       limit: (documents) => set("limit", String(documents)),
       after: (next) => set("after", next),
+      search: (words) => set("search", words),
+      near: (field, vector) => set("near", JSON.stringify([field, vector])),
       list: async () => (await page(shape)).documents,
       page: () => page(shape),
       first: async () =>

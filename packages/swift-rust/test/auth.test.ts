@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { RouteControl, RouteRequest } from "swift-rust/router";
-import { multivrsAuth } from "../src/index";
+import { multivrsAuth } from "../src/server";
 
 const ISSUER = "https://acme.auth.example.test";
 const CLIENT = "app_test";

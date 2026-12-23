@@ -1,6 +1,6 @@
 {
   "name": "@multivrs/react",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Multivrs for React: sign-in, the signed-in user, your database, uploads and realtime, with or without a server.",
   "type": "module",
   "license": "MIT",
@@ -10,8 +10,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./data": "./src/data.ts",
+    "./data/hooks": "./src/data-hooks.ts",
+    "./data/server": "./src/data-server.ts",
+    "./data/runtime": "./src/data-runtime.ts",
     "./storage": "./src/storage.ts",
-    "./realtime": "./src/realtime.ts"
+    "./realtime": "./src/realtime.ts",
+    "./source": "./src/source.ts"
   },
   "files": [
     "src"
@@ -37,6 +41,7 @@
     "@types/bun": "^1.3.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "happy-dom": "^20.0.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "typescript": "5.9.2"

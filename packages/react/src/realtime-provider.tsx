@@ -9,7 +9,15 @@ import {
   type Pass,
   type Status,
 } from "@multivrs/realtime/client";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 interface Realtime {
   connection: Connection | null;
@@ -62,13 +70,20 @@ export interface UseChannel<Presence> {
   error: Error | null;
 }
 
+const notJoined = () => Promise.reject(new Error("Multivrs: the channel isn't joined yet."));
+
 /**
  * Join a channel while the component is on screen. `onMessage` hears every
  * event, or only `event` when you give one.
  */
 export function useChannel<Data = unknown, Presence = unknown>(
   name: string,
-  options: { event?: string; onMessage?: (message: Message<Data>) => void } = {},
+  options: {
+    event?: string;
+    onMessage?: (message: Message<Data>) => void;
+    /** What others see about you here. Shared again whenever it changes. */
+    presence?: Presence;
+  } = {},
 ): UseChannel<Presence> {
   const realtime = useContext(Context);
   if (!realtime) throw new Error("Multivrs: wrap realtime components in <RealtimeProvider>.");
@@ -97,12 +112,19 @@ export function useChannel<Data = unknown, Presence = unknown>(
     };
   }, [realtime.connection, name, event]);
 
-  const notJoined = () => Promise.reject(new Error("Multivrs: the channel isn't joined yet."));
-  return {
-    status: realtime.status,
-    members,
-    error,
-    send: (sent, data) => (channel ? channel.send(sent, data) : notJoined()),
-    setPresence: (presence) => (channel ? channel.setPresence(presence) : notJoined()),
-  };
+  const shared = JSON.stringify(options.presence);
+  useEffect(() => {
+    // Not connected now: it's sent when the connection is back.
+    if (shared !== undefined) channel?.setPresence(JSON.parse(shared)).catch(() => {});
+  }, [channel, shared]);
+
+  const send = useCallback(
+    (sent: string, data?: unknown) => (channel ? channel.send(sent, data) : notJoined()),
+    [channel],
+  );
+  const setPresence = useCallback(
+    (presence: Presence) => (channel ? channel.setPresence(presence) : notJoined()),
+    [channel],
+  );
+  return { error, members, send, setPresence, status: realtime.status };
 }

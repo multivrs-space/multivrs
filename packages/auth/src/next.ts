@@ -1,4 +1,4 @@
-// Multivrs Auth for Next.js (App Router).
+// Multivrs Auth for Next.js, with the App Router or the Pages Router.
 //
 //   // lib/auth.ts
 //   export const { handlers, proxy, auth, currentUser } = multivrsAuth({ protect: ["/dashboard"] });
@@ -12,7 +12,6 @@
 // Set MULTIVRS_AUTH_COOKIE_DOMAIN=example.com on every site to share one login
 // between example.com and its subdomains.
 
-import { cookies, headers } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { ADDING, handleAccounts, type Kept, keptAfterSignIn, readKept } from "./accounts";
 import { Auth, type AuthConfig, type Tokens, type User } from "./client";
@@ -68,6 +67,12 @@ export interface NextAuthOptions extends Partial<AuthConfig>, SignInPages, Sites
    * outside the domain (localhost, previews) keep their own login.
    */
   cookieDomain?: string;
+}
+
+/** A request as getServerSideProps and pages/api have it. */
+export interface PagesRequest {
+  headers: Record<string, string | string[] | undefined>;
+  cookies: Partial<Record<string, string>>;
 }
 
 export interface AuthState {
@@ -465,13 +470,35 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
 
   // ------------------------------------------------------------ server components
 
-  /** The signed-in user's ids and claims, or null. */
-  const auth = () => current();
+  /**
+   * The signed-in user's ids and claims, or null. In the Pages Router give it
+   * the request: `await auth(req)`.
+   */
+  const auth = (request?: PagesRequest) => current(false, request);
+
+  /** What the Pages Router gives, read like the App Router's. */
+  const fromPages = ({ cookies: found, headers: sent }: PagesRequest) => {
+    const list = new Headers();
+    for (const [name, value] of Object.entries(sent))
+      for (const one of [value ?? []].flat()) list.append(name, one);
+    const store = {
+      get: (name: string) => (found[name] === undefined ? undefined : { value: found[name] }),
+      // proxy.ts keeps them fresh there.
+      set: () => {},
+    };
+    return { list, store };
+  };
+
+  const fromApp = async () => {
+    // Next.js lets no page of the Pages Router import this at the top.
+    const { cookies, headers } = await import("next/headers");
+    return { list: await headers(), store: await cookies() };
+  };
 
   /** `renew` asks for a new token, for changes the one they have can't know of. */
-  async function current(renew = false): Promise<AuthState | null> {
-    const store = await cookies();
-    const scope = scopeOf(await headers());
+  async function current(renew = false, request?: PagesRequest): Promise<AuthState | null> {
+    const { list, store } = request ? fromPages(request) : await fromApp();
+    const scope = scopeOf(list);
     let token = store.get(scope.access)?.value;
     const client = getClient();
     if (renew || stale(token)) {
@@ -502,8 +529,8 @@ export function multivrsAuth(options: NextAuthOptions = {}) {
   }
 
   /** The signed-in user's full profile from Auth (needs the secret key), or null. */
-  async function currentUser(): Promise<User | null> {
-    const state = await auth();
+  async function currentUser(request?: PagesRequest): Promise<User | null> {
+    const state = await auth(request);
     if (!state) return null;
     try {
       return await getClient().users.get(state.userId);

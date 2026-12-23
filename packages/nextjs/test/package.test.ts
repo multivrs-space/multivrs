@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { dataAs } from "../src/data";
-import { multivrsAuth } from "../src/index";
+import { multivrsAuth } from "../src/server";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {

@@ -1,0 +1,28 @@
+{
+  "name": "@multivrs/database-cli",
+  "version": "0.1.0",
+  "description": "Write, try and deploy functions that run next to your Multivrs Database.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "bin": {
+    "multivrs-db": "./src/main.ts"
+  },
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --fix .",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "devDependencies": {
+    "@repo/biome-config": "*",
+    "@repo/typescript-config": "*",
+    "@types/bun": "^1.3.5",
+    "typescript": "5.9.2"
+  }
+}

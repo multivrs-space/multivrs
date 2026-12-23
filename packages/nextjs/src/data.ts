@@ -7,16 +7,20 @@
 //
 // The signed-in person's token goes with every request, so each table's
 // access rules apply to them.
-
-import type { AuthState } from "@multivrs/auth/web";
-import { createData, type Data, type DataOptions } from "@multivrs/data";
+//
+// In components, as whoever is signed in: useQuery(), useMutation(), useLive(), useList().
 
 export * from "@multivrs/data";
-
-/** A database client that acts as this person (or as nobody, when null). */
-export function dataAs(
-  session: Pick<AuthState, "token"> | null,
-  options: Omit<DataOptions, "token">,
-): Data {
-  return createData({ ...options, token: () => session?.token ?? null });
-}
+export { dataAs } from "@multivrs/data/person";
+export {
+  type ListResult,
+  type LiveResult,
+  type QueryResult,
+  type RunResult,
+  useAction,
+  useData,
+  useList,
+  useLive,
+  useMutation,
+  useQuery,
+} from "@multivrs/react/data/hooks";

@@ -40,6 +40,12 @@ export interface UploadRequest {
   request: Request;
 }
 
+/**
+ * What your route was given: the request, or the object your framework puts it
+ * in. `body` is there when the framework has read it already.
+ */
+export type UploadFrom = Request | { request: Request; body?: unknown };
+
 export interface AllowedUpload extends Omit<PutOptions, "contentType"> {
   pathname: string;
 }
@@ -78,10 +84,11 @@ export interface Storage {
   /**
    * Answer uploads from the browser, as the POST of a route in your app.
    * `allow` decides who may upload what, and where it goes; throw to refuse.
+   * Its second argument is what your route was given.
    */
-  handleUpload(
-    allow: (upload: UploadRequest) => Promise<AllowedUpload> | AllowedUpload,
-  ): (request: Request) => Promise<Response>;
+  handleUpload<From extends UploadFrom>(
+    allow: (upload: UploadRequest, from: From) => Promise<AllowedUpload> | AllowedUpload,
+  ): (from: From) => Promise<Response>;
 }
 
 export function createStorage(options: StorageOptions = {}): Storage {
@@ -148,9 +155,10 @@ export function createStorage(options: StorageOptions = {}): Storage {
       return (await call<{ deleted: number }>("DELETE", "", { pathnames: list })).deleted;
     },
     handleUpload(allow) {
-      return async (request) => {
+      return async (from) => {
         try {
-          const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+          const request = from instanceof Request ? from : from.request;
+          const body = await bodyOf(from, request);
           if (typeof body.ticket === "string") {
             // The ticket says which upload this is, so nobody can ask about
             // a file they didn't send.
@@ -160,12 +168,10 @@ export function createStorage(options: StorageOptions = {}): Storage {
           }
           const size = Number(body.size);
           const contentType = String(body.contentType || "application/octet-stream");
-          const allowed = await allow({
-            contentType,
-            pathname: String(body.pathname ?? ""),
-            request,
-            size,
-          });
+          const allowed = await allow(
+            { contentType, pathname: String(body.pathname ?? ""), request, size },
+            from,
+          );
           const prepared = await prepare({ ...allowed, contentType, size });
           return Response.json({
             headers: prepared.headers,
@@ -180,4 +186,20 @@ export function createStorage(options: StorageOptions = {}): Storage {
       };
     },
   };
+}
+
+async function bodyOf(from: UploadFrom, request: Request): Promise<Record<string, unknown>> {
+  let body = from instanceof Request ? undefined : from.body;
+  // Some frameworks have read it by now, and then it can't be read again.
+  if (body == null || body instanceof ReadableStream) {
+    body = await request.text().catch(() => "");
+  }
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      body = null;
+    }
+  }
+  return (body ?? {}) as Record<string, unknown>;
 }

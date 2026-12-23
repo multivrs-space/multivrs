@@ -1,2 +1,2 @@
-// Uploads straight from the browser, in a "use client" component.
-export * from "@multivrs/storage/client";
+// The older name for the browser's side, now in "@multivrs/swift-rust/storage" itself.
+export * from "./storage";
