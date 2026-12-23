@@ -1,0 +1,17 @@
+{
+  "name": "multivrs/multivrs",
+  "description": "Multivrs for PHP: Auth, Database, Storage, Realtime and Mail",
+  "type": "library",
+  "license": "MIT",
+  "homepage": "https://multivrs.space/docs/php",
+  "require": {
+    "php": ">=8.2",
+    "ext-curl": "*",
+    "ext-json": "*",
+    "ext-openssl": "*"
+  },
+  "autoload": { "psr-4": { "Multivrs\\": "src/" } },
+  "extra": {
+    "laravel": { "providers": ["Multivrs\\Laravel\\MultivrsServiceProvider"] }
+  }
+}
