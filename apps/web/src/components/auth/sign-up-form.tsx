@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { OAuthButtons } from "@/components/auth/oauth-buttons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { buildSignInHref } from "@/lib/auth/return-path";
+import { authCallbackUrl, buildSignInHref } from "@/lib/auth/return-path";
 import { authClient } from "@/lib/auth-client";
 import { type SignUpInput, signUpSchema } from "@/validators/auth.validators";
 
@@ -65,7 +65,7 @@ export function SignUpForm({ returnTo }: { returnTo: string }) {
         password: formData.password,
         name: formData.username,
         username: formData.username,
-        callbackURL: returnTo,
+        callbackURL: authCallbackUrl(returnTo, window.location.origin),
       })
       .then((result) => {
         if (result.error) {

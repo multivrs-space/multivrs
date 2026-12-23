@@ -9,6 +9,7 @@ import { OAuthButtons } from "@/components/auth/oauth-buttons";
 import { usePasskeySignIn } from "@/components/auth/use-passkey-sign-in";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authCallbackUrl } from "@/lib/auth/return-path";
 import { authClient } from "@/lib/auth-client";
 import { type SignInInput, signInSchema } from "@/validators/auth.validators";
 
@@ -61,7 +62,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
       .email({
         email: formData.email,
         password: formData.password,
-        callbackURL: returnTo,
+        callbackURL: authCallbackUrl(returnTo, window.location.origin),
       })
       .then((result) => {
         if (result.error) {

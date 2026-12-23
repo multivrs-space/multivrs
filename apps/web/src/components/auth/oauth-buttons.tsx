@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { authCallbackUrl } from "@/lib/auth/return-path";
 import { authClient } from "@/lib/auth-client";
 
 /**
@@ -76,7 +77,10 @@ export function OAuthButtons({
   const handleOAuthSignIn = async (provider: Provider) => {
     setLoadingProvider(provider);
     try {
-      const result = await authClient.signIn.social({ provider, callbackURL });
+      const result = await authClient.signIn.social({
+        provider,
+        callbackURL: authCallbackUrl(callbackURL, window.location.origin),
+      });
       if (result.error) {
         toast.error(
           result.error.message || `${provider} sign-in failed. Try again.`,

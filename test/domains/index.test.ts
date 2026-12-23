@@ -3,7 +3,11 @@ import {
   normalizeDomainQuery,
   relevantDomainExtensions,
 } from "../../apps/web/src/features/domains/domain-marketplace";
-import { buildSignInHref, normalizeAuthReturnPath } from "../../apps/web/src/lib/auth/return-path";
+import {
+  authCallbackUrl,
+  buildSignInHref,
+  normalizeAuthReturnPath,
+} from "../../apps/web/src/lib/auth/return-path";
 import {
   connectDomainSchema,
   dnsRecordInputSchema,
@@ -92,5 +96,12 @@ describe("domain marketplace", () => {
     );
     expect(normalizeAuthReturnPath("//attacker.example/path")).toBe("/dashboard");
     expect(buildSignInHref("/domains?checkout=1")).toBe("/login?from=%2Fdomains%3Fcheckout%3D1");
+  });
+
+  test("signing in from an account page returns to it", () => {
+    const path = normalizeAuthReturnPath("/acme/~/emails?view=credentials");
+    expect(authCallbackUrl(path, "https://multivrs.space")).toBe(
+      "https://multivrs.space/acme/~/emails?view=credentials",
+    );
   });
 });
