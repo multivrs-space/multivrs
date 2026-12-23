@@ -55,10 +55,14 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  keepOpen = false,
+  onEscapeKeyDown,
   onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
+  /** Only its own buttons close it, for what can't be shown a second time. */
+  keepOpen?: boolean;
 }) {
   // A tap outside an open dropdown closes the dropdown, not the dialog too.
   // Recorded as the tap begins: on touch the dialog only hears about it after
@@ -83,8 +87,12 @@ function DialogContent({
           className,
         )}
         {...props}
+        onEscapeKeyDown={(event) => {
+          if (keepOpen) event.preventDefault();
+          onEscapeKeyDown?.(event);
+        }}
         onInteractOutside={(event) => {
-          if (dropdownOpenAtPress.current) event.preventDefault();
+          if (keepOpen || dropdownOpenAtPress.current) event.preventDefault();
           onInteractOutside?.(event);
         }}
       >

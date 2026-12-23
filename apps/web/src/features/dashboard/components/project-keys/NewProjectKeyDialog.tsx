@@ -50,7 +50,7 @@ export function NewProjectKeyDialog({
 
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
-      <DialogContent className={DASH_DIALOG}>
+      <DialogContent className={DASH_DIALOG} keepOpen={made !== null}>
         <DashDialogHeader
           description={
             made

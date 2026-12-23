@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { toast } from "sonner";
 import { DashDialogHeader } from "@/components/dashboard/DashDialogHeader";
 import { DASH_DIALOG } from "@/components/dashboard/menu";
@@ -13,7 +13,7 @@ import {
   MAILBOX_CONNECTS,
   MailProjectSelect,
 } from "@/features/mail/MailProjectSelect";
-import type { MailResources } from "@/features/mail/mail.types";
+import { useMailResources } from "@/features/mail/mail-context";
 import { submitMailResource } from "@/features/mail/mail-resource.client";
 import {
   type CreateMailView,
@@ -40,15 +40,18 @@ const CONNECTS: Partial<Record<CreateMailView, string>> = {
   mailboxes: MAILBOX_CONNECTS,
 };
 
+/** Waits for the account's resources by itself, so the dialog never does. */
+function Fields({ view }: { view: CreateMailView }) {
+  return <MailCreateFields resources={useMailResources()} view={view} />;
+}
+
 /** Create any mail resource; secrets are revealed once before closing. */
 export function MailCreateDialog({
-  resources,
   onOpenChange,
   open,
   projectId,
   view,
 }: {
-  resources: MailResources;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   projectId?: string;
@@ -62,10 +65,14 @@ export function MailCreateDialog({
   const [connection, setConnection] = useState<SmtpConnection>();
   const noun = createMailLabel(view).toLowerCase();
 
-  const resetSecret = () => {
-    setSecret(undefined);
-    setConnection(undefined);
-  };
+  function change(next: boolean) {
+    if (!next && secret) {
+      setSecret(undefined);
+      setConnection(undefined);
+      router.refresh();
+    }
+    onOpenChange(next);
+  }
   function submit(formData: FormData) {
     setSaving(true);
     const chosen =
@@ -82,41 +89,32 @@ export function MailCreateDialog({
           setSecret(result.secret);
           setSavedToProject(result.savedToProject);
           setConnection(result.connection);
-        } else {
-          onOpenChange(false);
-          if (
-            view === "domains" &&
-            result.id &&
-            params.username &&
-            params.scope
-          ) {
-            if (result.setupError) {
-              toast.warning("Domain added, but automatic DNS needs attention");
-            } else if (result.dnsMode === "automatic") {
-              toast.info(
-                "Multivrs added the required DNS records automatically",
-              );
-            }
-            router.push(
-              `/${params.username}/${params.scope}/email/domains/${result.id}`,
-            );
+          // The list behind is reloaded once the secret has been copied.
+          return;
+        }
+        onOpenChange(false);
+        if (
+          view === "domains" &&
+          result.id &&
+          params.username &&
+          params.scope
+        ) {
+          if (result.setupError) {
+            toast.warning("Domain added, but automatic DNS needs attention");
+          } else if (result.dnsMode === "automatic") {
+            toast.info("Multivrs added the required DNS records automatically");
           }
+          router.push(
+            `/${params.username}/${params.scope}/email/domains/${result.id}`,
+          );
         }
         router.refresh();
       },
     );
   }
   return (
-    <Dialog
-      onOpenChange={(next) => {
-        if (!next) {
-          resetSecret();
-        }
-        onOpenChange(next);
-      }}
-      open={open}
-    >
-      <DialogContent className={DASH_DIALOG}>
+    <Dialog onOpenChange={change} open={open}>
+      <DialogContent className={DASH_DIALOG} keepOpen={Boolean(secret)}>
         <DashDialogHeader
           description={
             secret
@@ -133,15 +131,18 @@ export function MailCreateDialog({
         {secret ? (
           <MailSecretReveal
             connection={connection}
-            onDone={() => {
-              resetSecret();
-              onOpenChange(false);
-            }}
+            onDone={() => change(false)}
             secret={secret}
           />
         ) : (
           <form action={submit} className="space-y-4">
-            <MailCreateFields resources={resources} view={view} />
+            <Suspense
+              fallback={
+                <span className="skeleton block h-24 w-full rounded-tile" />
+              }
+            >
+              <Fields view={view} />
+            </Suspense>
             {PROJECT_VIEWS.has(view) ? (
               <MailProjectSelect
                 connects={CONNECTS[view]}
