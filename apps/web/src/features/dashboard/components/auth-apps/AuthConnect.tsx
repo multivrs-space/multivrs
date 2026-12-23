@@ -367,13 +367,7 @@ function NewKeyDialog({
       }}
       open
     >
-      <DialogContent
-        className={DASH_DIALOG}
-        onInteractOutside={(event) => {
-          // A stray click must not lose the only sight of the key.
-          if (created) event.preventDefault();
-        }}
-      >
+      <DialogContent className={DASH_DIALOG} keepOpen={created !== null}>
         <div className="grid min-w-0 gap-5">
           <DashDialogHeader
             description={

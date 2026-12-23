@@ -27,3 +27,12 @@ export function buildSignInHref(returnPath: string): string {
   });
   return `/login?${params.toString()}`;
 }
+
+/**
+ * The same path as a full address, for the auth server's `callbackURL`. It
+ * refuses a bare path holding a character such as the `~` of an account page,
+ * and checks only the origin of a full address.
+ */
+export function authCallbackUrl(path: string, origin: string): string {
+  return new URL(path, origin).toString();
+}

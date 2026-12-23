@@ -110,16 +110,19 @@ function ResourceScreen({
         <Suspense fallback={<MailResourceSkeleton layout={config.layout} />}>
           {view === "contacts" ? <AudienceStats /> : null}
           <ResourceData emptyAction={createButton} query={query} view={view} />
-          {creating && isCreateMailView(view) ? (
-            <CreateFlow
-              key={`${view}-${session}`}
-              onOpenChange={setCreating}
-              projectId={projectId}
-              view={view}
-            />
-          ) : null}
         </Suspense>
       )}
+      {/* Apart from the list, which goes away for a moment when it reloads. */}
+      {creating && isCreateMailView(view) ? (
+        <Suspense>
+          <CreateFlow
+            key={`${view}-${session}`}
+            onOpenChange={setCreating}
+            projectId={projectId}
+            view={view}
+          />
+        </Suspense>
+      ) : null}
     </PageBody>
   );
 }

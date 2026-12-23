@@ -42,23 +42,31 @@ export function CreateFlow({
   projectId?: string;
   onOpenChange: (open: boolean) => void;
 }) {
-  const resources = useMailResources();
   if (view === "broadcasts")
-    return (
-      <MailBroadcastCompose
-        onOpenChange={onOpenChange}
-        open
-        projectId={projectId}
-        resources={resources}
-      />
-    );
+    return <BroadcastFlow onOpenChange={onOpenChange} projectId={projectId} />;
   return (
     <MailCreateDialog
       onOpenChange={onOpenChange}
       open
       projectId={projectId}
-      resources={resources}
       view={view}
+    />
+  );
+}
+
+function BroadcastFlow({
+  projectId,
+  onOpenChange,
+}: {
+  projectId?: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <MailBroadcastCompose
+      onOpenChange={onOpenChange}
+      open
+      projectId={projectId}
+      resources={useMailResources()}
     />
   );
 }

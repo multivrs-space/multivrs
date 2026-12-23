@@ -34,7 +34,12 @@ export function MailSecretReveal({
     const value = connection
       ? `SMTP_HOST=${connection.host}\nSMTP_PORT=${connection.port}\nSMTP_USERNAME=${connection.username}\nSMTP_PASSWORD=${secret}\nSMTP_TLS=true`
       : secret;
-    await navigator.clipboard.writeText(value);
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      toast.error("Copying didn't work here. Select the text and copy it.");
+      return;
+    }
     setCopied(true);
     toast.success(connection ? "SMTP settings copied" : "Secret copied");
   }

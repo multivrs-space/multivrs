@@ -70,7 +70,8 @@ export function DatabaseApiView({
       setSecret(made.secretKey);
     }, "The API wasn't turned on");
 
-  if (error) {
+  // A failed reload must not take a new key off the screen.
+  if (error && !secret) {
     return (
       <p className="text-[13px] text-rose-700 dark:text-rose-300">{error}</p>
     );
@@ -152,7 +153,7 @@ export function DatabaseApiView({
         </DashCard>
       )}
       <Dialog onOpenChange={(open) => !open && setSecret(null)} open={!!secret}>
-        <DialogContent className={DASH_DIALOG}>
+        <DialogContent className={DASH_DIALOG} keepOpen>
           <DashDialogHeader
             description="For your server only: it can read and change everything. Copy it now, as it can't be shown again."
             icon={LiveKeyRound}
