@@ -61,6 +61,13 @@ export function UsageSignalView({
           </div>
         ))}
       </dl>
+      {usage.state === "ready" ? null : (
+        <p className="px-5 pb-3 text-[13px] text-muted-foreground">
+          {usage.state === "error"
+            ? "Some figures couldn't be loaded just now, so these may read low. Try again in a moment."
+            : "Edge measurement isn't connected in this environment, so these may read low."}
+        </p>
+      )}
       <p className="px-5 pb-5 text-xs leading-5 text-muted-foreground">
         Per-project breakdowns and a timeline land here as this resource reports
         per-request telemetry.

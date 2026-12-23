@@ -1,5 +1,4 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { Pool } from "pg";
 import { PrismaClient } from "../generated/prisma/client";
 
 export type Db = PrismaClient;
@@ -22,14 +21,16 @@ export function databaseUrl(env: Record<string, string | undefined>): string | n
 
 /** Prisma over a pg Pool. The API is a long-running server, so one pool per process; $disconnect closes it. */
 export function createDb(url: string): Db {
-  const pool = new Pool({
+  // Settings, not a Pool: the adapter only accepts a Pool made by its own copy
+  // of pg. An install can hold two, and then it would connect to localhost.
+  const adapter = new PrismaPg({
     connectionString: url,
     max: 10,
     idleTimeoutMillis: 20_000,
     connectionTimeoutMillis: 15_000,
   });
   return new PrismaClient({
-    adapter: new PrismaPg(pool, { disposeExternalPool: true }),
+    adapter,
     log: ["error"],
   });
 }

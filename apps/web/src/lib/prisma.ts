@@ -1,14 +1,13 @@
 /**
  * Prisma Client Singleton
  *
- * Configured with @prisma/adapter-pg (pg Pool) for universal PostgreSQL support
+ * Configured with @prisma/adapter-pg (node-postgres) for universal PostgreSQL support
  * (Supabase, Neon, AWS RDS, local PostgreSQL).
  */
 
 import "server-only";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { type Prisma, PrismaClient } from "@prisma/client";
-import { Pool } from "pg";
 
 /**
  * Global type augmentation for development singleton storage
@@ -46,15 +45,15 @@ function getDatabaseUrl(): string {
 }
 
 function createPrismaClient(databaseUrl: string): PrismaClient {
-  const pool = new Pool({
+  // Settings, not a Pool: the adapter only accepts a Pool made by its own copy
+  // of pg. An install can hold two, and then it would connect to localhost.
+  const adapter = new PrismaPg({
     connectionString: databaseUrl,
     // In serverless environments, cap connections per lambda instance to avoid pool exhaustion
     max: process.env.NODE_ENV === "production" ? 2 : 10,
     idleTimeoutMillis: 20000,
     connectionTimeoutMillis: 15000,
   });
-
-  const adapter = new PrismaPg(pool);
 
   const options: Prisma.PrismaClientOptions = {
     adapter,

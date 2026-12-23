@@ -10,6 +10,7 @@ export interface ObservabilityData {
   errorDeployments: number;
   errorRate: number;
   recentErrors: Array<{
+    id: string;
     createdAt: string;
     deploymentId: string;
     message: string;

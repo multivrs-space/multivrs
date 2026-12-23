@@ -14,28 +14,39 @@ const analyticsResponseSchema = z.object({
 const PROJECT_ID = z.uuid();
 
 export const DATASET = "multivrs_requests";
+const QUERY_TIMEOUT_MS = 15_000;
 
-/** Bucket expression, window length, and the window before it for deltas. */
+/** Mean response time. Each stored row can stand for many requests. */
+export const LATENCY_SQL =
+  "SUM(double2 * _sample_interval) / SUM(_sample_interval) latency";
+
+/** Bucket expression and window length in days for each range. */
 export const RANGE_SQL: Record<
   AnalyticsRange,
-  { bucket: string; interval: string; previous: string }
+  { bucket: string; days: number }
 > = {
-  "24h": {
-    bucket: "toStartOfHour(timestamp)",
-    interval: "1 DAY",
-    previous: "2 DAY",
-  },
-  "7d": {
-    bucket: "toStartOfDay(timestamp)",
-    interval: "7 DAY",
-    previous: "14 DAY",
-  },
-  "30d": {
-    bucket: "toStartOfDay(timestamp)",
-    interval: "30 DAY",
-    previous: "60 DAY",
-  },
+  "24h": { bucket: "toStartOfHour(timestamp)", days: 1 },
+  "7d": { bucket: "toStartOfDay(timestamp)", days: 7 },
+  "30d": { bucket: "toStartOfDay(timestamp)", days: 30 },
 };
+
+/**
+ * `days` ago as SQL. The store only reads a whole number in the quotes with
+ * the unit outside them: `'1' DAY` works, `'1 DAY'` is refused.
+ */
+function daysAgo(days: number): string {
+  return `NOW() - INTERVAL '${days}' DAY`;
+}
+
+/** Rows from the last `days` days. */
+export function lastDays(days: number): string {
+  return `timestamp >= ${daysAgo(days)}`;
+}
+
+/** Rows from the `days` days before the last `days` days, for deltas. */
+export function daysBefore(days: number): string {
+  return `${lastDays(days * 2)} AND timestamp < ${daysAgo(days)}`;
+}
 
 export function analyticsConfigured(): boolean {
   return Boolean(
@@ -64,10 +75,19 @@ export async function queryAnalytics(
     body: sql,
     headers: { authorization: `Bearer ${token}` },
     method: "POST",
+    signal: AbortSignal.timeout(QUERY_TIMEOUT_MS),
+  }).catch((error: unknown) => {
+    console.error("[analytics] query didn't finish:", error, sql.slice(0, 200));
+    throw error;
   });
   if (!response.ok) {
     // Analytics Engine explains SQL it can't run in the body; keep the start.
     const detail = (await response.text().catch(() => "")).slice(0, 300);
+    // Pages show a short notice, so the reason has to reach the server log.
+    console.error(
+      `[analytics] query refused (${response.status}): ${detail}`,
+      sql.slice(0, 200),
+    );
     throw new Error(
       `Cloudflare Analytics returned ${response.status}: ${detail}`,
     );
@@ -96,6 +116,25 @@ export function breakdown(
 export function formatBucket(value: unknown, range: AnalyticsRange): string {
   const text = String(value ?? "");
   return range === "24h" ? text.slice(11, 16) : text.slice(5, 10);
+}
+
+/**
+ * Every bucket in the range as the store writes it, oldest first. The store
+ * leaves out hours and days with no rows; charts need them as zeros.
+ */
+export function rangeBuckets(
+  range: AnalyticsRange,
+  now = Date.now(),
+): string[] {
+  const step = range === "24h" ? 3_600_000 : 86_400_000;
+  const first = Math.floor((now - RANGE_SQL[range].days * 86_400_000) / step);
+  const last = Math.floor(now / step);
+  return Array.from({ length: last - first + 1 }, (_, index) =>
+    new Date((first + index) * step)
+      .toISOString()
+      .slice(0, 19)
+      .replace("T", " "),
+  );
 }
 
 /** Request rows are logged with the HTTP method or the generic `request` kind. */

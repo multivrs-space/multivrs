@@ -1,4 +1,5 @@
 import "server-only";
+import { namesError } from "@/features/dashboard/lib/error-issues";
 import type { AnalyticsRange } from "@/features/dashboard/types/analytics.types";
 import type { ObservabilityData } from "@/features/dashboard/types/observability.types";
 import { prisma } from "@/lib/prisma";
@@ -19,10 +20,21 @@ export async function getProjectObservability(
       }),
       prisma.deployment.count({ where: { projectId, status: "error" } }),
       prisma.deploymentLog.findMany({
-        where: { deployment: { projectId }, level: "error" },
+        where: {
+          deployment: { projectId },
+          level: "error",
+          source: "runtime",
+          NOT: { message: { startsWith: "at ", endsWith: ")" } },
+        },
         orderBy: { createdAt: "desc" },
-        select: { createdAt: true, deploymentId: true, message: true },
-        take: 8,
+        select: {
+          id: true,
+          createdAt: true,
+          deploymentId: true,
+          message: true,
+        },
+        // Enough lines to find eight errors among their details.
+        take: 200,
       }),
     ]);
   return {
@@ -31,10 +43,13 @@ export async function getProjectObservability(
     bandwidthBytes: analytics.bandwidthBytes,
     errorDeployments,
     errorRate: analytics.errorRate,
-    recentErrors: errors.map((error) => ({
-      ...error,
-      createdAt: error.createdAt.toISOString(),
-    })),
+    recentErrors: errors
+      .filter((error) => namesError(error.message))
+      .slice(0, 8)
+      .map((error) => ({
+        ...error,
+        createdAt: error.createdAt.toISOString(),
+      })),
     requests: analytics.requests,
     range,
     series: analytics.series,

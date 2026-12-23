@@ -7,6 +7,7 @@ import {
   analyticsConfigured,
   bounceSql,
   DATASET,
+  daysBefore,
   number,
   pageviewFilter,
   queryAnalytics,
@@ -26,8 +27,7 @@ export async function getPreviousAnalyticsTotals(
 ): Promise<AnalyticsTotals | null> {
   if (!analyticsConfigured()) return null;
   const id = sqlProjectId(projectId);
-  const { interval, previous } = RANGE_SQL[range];
-  const period = `timestamp >= NOW() - INTERVAL '${previous}' AND timestamp < NOW() - INTERVAL '${interval}'`;
+  const period = daysBefore(RANGE_SQL[range].days);
   const pages = pageviewFilter(id, period);
   try {
     const [requestRows, audienceRows, bounceRows] = await Promise.all([
@@ -37,7 +37,7 @@ export async function getPreviousAnalyticsTotals(
       queryAnalytics(
         `SELECT SUM(_sample_interval) pageviews, COUNT(DISTINCT blob6) visitors, COUNT(DISTINCT blob7) sessions FROM ${DATASET} WHERE ${pages}`,
       ),
-      queryAnalytics(bounceSql(pages)).catch(() => []),
+      queryAnalytics(bounceSql(pages)),
     ]);
     const requests = number(requestRows[0], "requests");
     return {

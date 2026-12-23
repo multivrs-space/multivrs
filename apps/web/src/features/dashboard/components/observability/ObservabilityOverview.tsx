@@ -12,6 +12,7 @@ import {
   LiveTriangleAlert,
 } from "@/components/icons/animated";
 import { SignalCard } from "@/features/dashboard/components/observability/SignalCard";
+import { errorHeadline } from "@/features/dashboard/lib/error-headline";
 import {
   fullTimestamp,
   relativeTime,
@@ -65,7 +66,7 @@ export function ObservabilityOverview({
             href={view("edge-requests")}
             icon={LiveHistory}
             metric="Average duration"
-            series={data.series.map((p) => p.latency)}
+            series={data.series.filter((p) => p.requests).map((p) => p.latency)}
             title="Latency"
             tone="muted"
             value={`${Math.round(data.averageLatency)} ms`}
@@ -127,7 +128,7 @@ export function ObservabilityOverview({
               {data.recentErrors.map((error) => (
                 <li
                   className="grid gap-1 rounded-tile px-3 py-2.5 text-[12.5px] transition-colors hover:bg-foreground/[0.025] md:grid-cols-[8.5rem_minmax(0,1fr)_auto] md:gap-3"
-                  key={`${error.deploymentId}-${error.createdAt}`}
+                  key={error.id}
                 >
                   <span className="truncate font-geist-mono text-[11.5px] text-primary">
                     {error.deploymentId.slice(0, 12)}
@@ -136,7 +137,7 @@ export function ObservabilityOverview({
                     className="truncate font-geist-mono text-[11.5px] text-foreground/90"
                     title={error.message}
                   >
-                    {error.message}
+                    {errorHeadline(error.message)}
                   </span>
                   <time
                     className="font-geist-mono text-[10.5px] text-muted-foreground"

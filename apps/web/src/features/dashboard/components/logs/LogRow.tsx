@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CopyButton } from "@/components/CopyButton";
+import { errorHeadline } from "@/features/dashboard/lib/error-headline";
 import type { RuntimeLogItem } from "@/features/dashboard/types/runtime-log.types";
 import { cn } from "@/lib/utils";
 
@@ -56,7 +57,7 @@ export function LogRow({ log }: { log: RuntimeLogItem }) {
             open ? "whitespace-normal break-words" : "truncate",
           )}
         >
-          {log.message}
+          {errorHeadline(log.message)}
         </span>
       </button>
       {open ? (

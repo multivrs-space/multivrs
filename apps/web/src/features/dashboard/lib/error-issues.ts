@@ -1,3 +1,4 @@
+import { errorHeadline } from "@/features/dashboard/lib/error-headline";
 import type {
   ErrorEvent,
   ErrorIssue,
@@ -6,9 +7,31 @@ import type {
 const DAY_MS = 86_400_000;
 export const ISSUE_WINDOW_DAYS = 14;
 
+/**
+ * Output stored a line at a time holds a crash as its message plus separate
+ * stack frames, a source excerpt and the error's own fields.
+ */
+const DETAIL_LINES = [
+  /^at .*(?:\(.*\)|:\d+:\d+)$/, // stack frame
+  /^\d+ \|/, // source excerpt
+  /^\^+$/, // marker under the excerpt
+  /^[{}[\]]+[,;]?$/, // object dump brackets
+  /^(?:code|errno|syscall|path|address|port|digest): (?:"[^"]*"|-?\d+),?$/, // error fields
+  /^note:\s/, // runtime advice
+  /^(?:Bun|Node\.js) v\d/, // runtime version
+  /\bfailed: \d+ \|/, // framework prefix printed before the excerpt
+];
+
+/** Whether an entry names an error, rather than adding detail to one. */
+export function namesError(message: string): boolean {
+  const line = errorHeadline(message);
+  return line !== "" && !DETAIL_LINES.some((pattern) => pattern.test(line));
+}
+
 /** The message's first line with the parts that vary per occurrence masked. */
 export function fingerprint(message: string): string {
-  return (message.split("\n")[0] ?? "")
+  // Below a stored trace's source excerpt, that is its headline.
+  return errorHeadline(message)
     .replace(
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
       "<id>",
@@ -54,17 +77,17 @@ export function groupIssues(
     const at = Date.parse(event.at);
     let issue = issues.get(key);
     if (!issue) {
-      const firstLine = event.message.split("\n")[0] ?? event.message;
+      const headline = errorHeadline(event.message);
       issue = {
         id: hash(key),
-        type: errorType(event.message),
+        type: errorType(headline),
         title:
-          firstLine
+          headline
             .replace(
               /^\s*(?:Uncaught\s+)?(?:[A-Z][A-Za-z]*)?(?:Error|Exception):\s*/,
               "",
             )
-            .slice(0, 160) || firstLine,
+            .slice(0, 160) || headline,
         count: 0,
         firstSeen: event.at,
         lastSeen: event.at,

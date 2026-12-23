@@ -9,6 +9,7 @@ import {
   analyticsConfigured,
   breakdown,
   DATASET,
+  lastDays,
   number,
   queryAnalytics,
   RANGE_SQL,
@@ -32,8 +33,7 @@ export async function getProjectWebVitals(
     };
   }
   try {
-    const period = RANGE_SQL[range].interval;
-    const filter = `index1 = '${id}' AND blob4 = 'web-vital' AND timestamp >= NOW() - INTERVAL '${period}'`;
+    const filter = `index1 = '${id}' AND blob4 = 'web-vital' AND ${lastDays(RANGE_SQL[range].days)}`;
     const [rows, routeRows, deviceRows] = await Promise.all([
       queryAnalytics(
         `SELECT blob5 name, quantileExactWeighted(0.75)(double1, _sample_interval) value, SUM(_sample_interval) samples, 100 * SUM(if(blob6 = 'good', _sample_interval, 0)) / SUM(_sample_interval) goodRate FROM ${DATASET} WHERE ${filter} GROUP BY name`,

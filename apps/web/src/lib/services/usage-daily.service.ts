@@ -3,6 +3,7 @@ import type { DailyAmount } from "@/features/dashboard/lib/usage-period";
 import { prisma } from "@/lib/prisma";
 import {
   DATASET,
+  lastDays,
   number,
   queryAnalytics,
   sqlProjectId,
@@ -40,7 +41,7 @@ function sinceFilter(since: Date): string {
     1,
     Math.ceil((Date.now() - since.getTime()) / DAY_MS) + 1,
   );
-  return `timestamp >= NOW() - INTERVAL '${days}' DAY`;
+  return lastDays(days);
 }
 
 function idList(projectIds: string[]): string {

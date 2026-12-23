@@ -14,6 +14,8 @@ interface AnalyticsTopCardProps {
   className?: string;
 }
 
+const NOT_LOADED = "This didn't load just now. Try again in a moment.";
+
 function panel(
   items: { label: string; requests: number }[],
   labelHeading: string,
@@ -84,7 +86,7 @@ export function AnalyticsTopCard({
         "Browser",
         "Visitors",
         false,
-        "No browser data yet.",
+        audience.failed ? NOT_LOADED : "No browser data yet.",
       ),
     },
     {
@@ -95,7 +97,9 @@ export function AnalyticsTopCard({
         "Event",
         "Count",
         true,
-        "No events yet. Call track() from @multivrs/analytics on clicks, sign-ups and purchases.",
+        audience.failed
+          ? NOT_LOADED
+          : "No events yet. Call track() from @multivrs/analytics on clicks, sign-ups and purchases.",
       ),
     },
   );

@@ -184,6 +184,7 @@ export async function ProjectPlatformSection({
       projectId={project.id}
       projectName={project.name}
       projectSlug={selected.slug}
+      projectStatus={selected.status}
       range={range}
       requestedView={requestedView}
       userId={session.user.id}

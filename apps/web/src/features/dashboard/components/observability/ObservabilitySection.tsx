@@ -7,6 +7,7 @@ import { UsageSignalView } from "@/features/dashboard/components/observability/U
 import { PageBody } from "@/features/dashboard/components/PageBody";
 import { observabilityView } from "@/features/dashboard/constants/observability-views";
 import type { AnalyticsRange } from "@/features/dashboard/types/analytics.types";
+import type { ProjectStatus } from "@/features/dashboard/types/project.types";
 import { getAccountUsage } from "@/lib/services/account-usage.service";
 import { getProjectAnalytics } from "@/lib/services/analytics.service";
 import { getProjectObservability } from "@/lib/services/observability.service";
@@ -17,6 +18,7 @@ interface ObservabilitySectionProps {
   projectId: string;
   projectName: string;
   projectSlug: string;
+  projectStatus: ProjectStatus;
   requestedView?: string;
   range: AnalyticsRange;
   plusEnabled: boolean;
@@ -77,6 +79,7 @@ export async function ObservabilitySection(props: ObservabilitySectionProps) {
         projectName={props.projectName}
         range={props.range}
         showRange={timeSeries}
+        status={props.projectStatus}
         title={config.label}
         view={config.view}
       />
