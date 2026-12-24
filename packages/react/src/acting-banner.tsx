@@ -1,12 +1,15 @@
 "use client";
 
 import type { CSSProperties } from "react";
+import { type ScreenAppearance, useLook } from "./appearance";
 import { useAuth, useUser } from "./hooks";
 import { useWords } from "./words";
 
 export interface ActingBannerProps {
   /** Where to go when they stop, such as your admin page. */
   redirectTo?: string;
+  /** How it looks, on top of what the provider says. */
+  appearance?: ScreenAppearance;
   className?: string;
   style?: CSSProperties;
 }
@@ -16,20 +19,25 @@ export interface ActingBannerProps {
  * in as a user, with a way to stop. Nobody else ever sees it. Put it in your
  * layout once.
  */
-export function ActingBanner({ redirectTo, className, style }: ActingBannerProps) {
+export function ActingBanner({ redirectTo, appearance, className, style }: ActingBannerProps) {
+  const { css, dressed, part, root } = useLook("actingBanner", appearance);
   const { actor, userId, signOut } = useAuth();
   const { user } = useUser();
   const t = useWords();
   if (!actor) return null;
   const name = user?.name || user?.email || userId || "";
-  return (
-    <div className={className ? `mv-acting ${className}` : "mv-acting"} role="status" style={style}>
-      <style>{CSS}</style>
+  return dressed(
+    <div {...root("mv-acting", className, style)} role="status">
+      <style>{css(CSS)}</style>
       <span>{t("{actor}, you're signed in as {name}.", { actor, name })}</span>
-      <button onClick={() => void signOut({ redirectTo })} type="button">
+      <button
+        {...part("mv-acting-stop")}
+        onClick={() => void signOut({ redirectTo })}
+        type="button"
+      >
         {t("Stop")}
       </button>
-    </div>
+    </div>,
   );
 }
 

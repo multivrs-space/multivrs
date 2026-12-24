@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type ScreenAppearance, useLook, usePart } from "./appearance";
 import { useAccounts, useAuth, useUser } from "./hooks";
 import { Dialog, useMenu } from "./overlay";
 import type { Profile } from "./session";
@@ -18,6 +19,8 @@ export interface UserButtonProps {
   userProfileUrl?: string;
   /** Where to go after signing out. A server app goes where its own setting says. */
   redirectTo?: string;
+  /** How it looks, on top of what the provider says. */
+  appearance?: ScreenAppearance;
   className?: string;
   style?: CSSProperties;
 }
@@ -36,9 +39,11 @@ export function UserButton({
   multipleAccounts = false,
   userProfileUrl,
   redirectTo,
+  appearance,
   className,
   style,
 }: UserButtonProps) {
+  const { css, dressed, root } = useLook("userButton", appearance);
   const { isLoaded, isSignedIn, user } = useUser();
   const t = useWords();
   const [managing, setManaging] = useState(false);
@@ -49,9 +54,9 @@ export function UserButton({
     if (!userProfileUrl && connecting.some((name) => back.has(name))) setManaging(true);
   }, [userProfileUrl]);
   if (!isLoaded || !isSignedIn) return null;
-  return (
-    <div className={className ? `mv-user ${className}` : "mv-user"} style={style}>
-      <style>{USER_CSS}</style>
+  return dressed(
+    <div {...root("mv-user", className, style)}>
+      <style>{css(USER_CSS)}</style>
       <Menu
         links={links}
         multipleAccounts={multipleAccounts}
@@ -66,7 +71,7 @@ export function UserButton({
           <UserProfile redirectTo={redirectTo} />
         </Dialog>
       )}
-    </div>
+    </div>,
   );
 }
 
@@ -83,6 +88,7 @@ function Menu({
     user: Profile | null;
     onManage: () => void;
   }) {
+  const part = usePart();
   const { isGuest, signOut, signUp } = useAuth();
   const t = useWords();
   const button = useRef<HTMLButtonElement>(null);
@@ -96,32 +102,32 @@ function Menu({
     <>
       <button
         aria-label={label ? t("Account menu for {name}", { name: label }) : t("Account menu")}
-        className="mv-user-trigger"
+        {...part("mv-user-trigger")}
         ref={button}
         type="button"
       >
         <Avatar key={user?.imageUrl} label={label} url={user?.imageUrl} />
-        {showName && label && <span className="mv-user-name">{label}</span>}
+        {showName && label && <span {...part("mv-user-name")}>{label}</span>}
       </button>
-      <div className="mv-user-menu" popover="auto" ref={menu}>
-        <div className="mv-user-who">
+      <div {...part("mv-user-menu")} popover="auto" ref={menu}>
+        <div {...part("mv-user-who")}>
           <Avatar key={user?.imageUrl} label={label} url={user?.imageUrl} />
-          <div className="mv-user-text">
-            <div className="mv-user-name">{label ?? t("Signed in")}</div>
-            {detail && <div className="mv-user-detail">{detail}</div>}
+          <div {...part("mv-user-text")}>
+            <div {...part("mv-user-name")}>{label ?? t("Signed in")}</div>
+            {detail && <div {...part("mv-user-detail")}>{detail}</div>}
           </div>
         </div>
         {isGuest ? (
-          <button className="mv-user-item" onClick={() => void signUp()} type="button">
+          <button {...part("mv-user-item")} onClick={() => void signUp()} type="button">
             {t("Create an account")}
           </button>
         ) : userProfileUrl ? (
-          <a className="mv-user-item" href={userProfileUrl}>
+          <a {...part("mv-user-item")} href={userProfileUrl}>
             {t("Manage account")}
           </a>
         ) : (
           <button
-            className="mv-user-item"
+            {...part("mv-user-item")}
             onClick={() => {
               menu.current?.hidePopover();
               onManage();
@@ -134,15 +140,19 @@ function Menu({
         {multipleAccounts && !isGuest && <Accounts />}
         {links.map((link) => (
           <a
-            className="mv-user-item"
-            href={link.href}
             key={`${link.href} ${link.label}`}
+            {...part("mv-user-item")}
+            href={link.href}
             onClick={() => menu.current?.hidePopover()}
           >
             {link.label}
           </a>
         ))}
-        <button className="mv-user-item" onClick={() => void signOut({ redirectTo })} type="button">
+        <button
+          {...part("mv-user-item")}
+          onClick={() => void signOut({ redirectTo })}
+          type="button"
+        >
           {t("Sign out")}
         </button>
       </div>
@@ -151,30 +161,31 @@ function Menu({
 }
 
 function Accounts() {
+  const part = usePart();
   const { others, switchTo, add } = useAccounts();
   const t = useWords();
   return (
-    <div className="mv-user-others">
+    <div {...part("mv-user-others")}>
       {others.map((one) => {
         const label = one.name || one.email;
         return (
           <button
-            className="mv-user-item mv-user-other"
             key={one.id}
+            {...part("mv-user-item mv-user-other")}
             onClick={() => void switchTo(one.id)}
             type="button"
           >
             <Avatar label={label} />
-            <span className="mv-user-text">
-              <span className="mv-user-name">{label ?? t("Signed in")}</span>
+            <span {...part("mv-user-text")}>
+              <span {...part("mv-user-name")}>{label ?? t("Signed in")}</span>
               {one.email && one.email !== label && (
-                <span className="mv-user-detail">{one.email}</span>
+                <span {...part("mv-user-detail")}>{one.email}</span>
               )}
             </span>
           </button>
         );
       })}
-      <button className="mv-user-item" onClick={() => void add()} type="button">
+      <button {...part("mv-user-item")} onClick={() => void add()} type="button">
         {t("Add another account")}
       </button>
     </div>
@@ -182,9 +193,10 @@ function Accounts() {
 }
 
 export function Avatar({ url, label }: { url?: string | null; label: string | null }) {
+  const part = usePart();
   const [broken, setBroken] = useState(false);
   return (
-    <span aria-hidden="true" className="mv-user-avatar">
+    <span aria-hidden="true" {...part("mv-user-avatar")}>
       {url && !broken ? (
         <img alt="" onError={() => setBroken(true)} referrerPolicy="no-referrer" src={url} />
       ) : (
@@ -213,18 +225,22 @@ export function initials(label: string | null): string {
 export const USER_CSS = `
 :where(.dark, [data-theme="dark"]) .mv-user { color-scheme: dark; }
 .mv-user {
-  --mv-user-bg: var(--mv-background, light-dark(#ffffff, #18181b));
-  --mv-user-fg: var(--mv-text, light-dark(#18181b, #fafafa));
-  --mv-user-muted: var(--mv-muted, light-dark(#63636e, #a1a1aa));
-  --mv-user-border: var(--mv-border, light-dark(#e4e4e7, #303036));
-  --mv-user-accent: var(--mv-accent, light-dark(#18181b, #fafafa));
-  display: inline-flex;
+  --mv-user-bg: var(--mv-background, var(--mv-t-background, light-dark(#ffffff, #18181b)));
+  --mv-user-fg: var(--mv-text, var(--mv-t-text, light-dark(#18181b, #fafafa)));
+  --mv-user-muted: var(--mv-muted, var(--mv-t-muted, light-dark(#63636e, #a1a1aa)));
+  --mv-user-border: var(--mv-border, var(--mv-t-border, light-dark(#e4e4e7, #303036)));
+  --mv-user-accent: var(--mv-accent, var(--mv-t-accent, light-dark(#18181b, #fafafa)));
+  --mv-user-accent-text: var(--mv-accent-text, var(--mv-t-accent-text, light-dark(#ffffff, #18181b)));
+  --mv-user-radius: var(--mv-radius, var(--mv-t-radius, 12px));
+  --mv-user-inner: max(0px, min(var(--mv-user-radius), 18px) - 5px);
+  --mv-user-text: var(--mv-font-size, 14px);
+  display: inline-flex; font-family: var(--mv-font, inherit);
 }
 :where(.mv-user *) { box-sizing: border-box; }
 .mv-user .mv-user-trigger {
   display: inline-flex; align-items: center; gap: 10px; margin: 0; padding: 0;
   border: 0; border-radius: 999px; background: none; color: inherit;
-  font: inherit; font-size: 14px; cursor: pointer;
+  font: inherit; font-size: var(--mv-user-text); cursor: pointer;
 }
 .mv-user .mv-user-trigger:focus-visible, .mv-user .mv-user-item:focus-visible {
   outline: 2px solid var(--mv-user-accent); outline-offset: 2px;
@@ -232,17 +248,17 @@ export const USER_CSS = `
 .mv-user .mv-user-avatar {
   display: inline-grid; place-items: center; flex: none; overflow: hidden;
   width: var(--mv-size, 32px); height: var(--mv-size, 32px); border-radius: 50%;
-  background: var(--mv-user-accent); color: var(--mv-accent-text, light-dark(#ffffff, #18181b));
+  background: var(--mv-user-accent); color: var(--mv-user-accent-text);
   font-size: calc(var(--mv-size, 32px) * 0.4); font-weight: 600; line-height: 1;
 }
 .mv-user .mv-user-avatar img { width: 100%; height: 100%; max-width: none; object-fit: cover; }
 .mv-user .mv-user-menu {
   position: fixed; inset: auto; margin: 0; padding: 6px;
   width: max-content; min-width: 220px; max-width: min(320px, calc(100vw - 16px));
-  border: 1px solid var(--mv-user-border); border-radius: var(--mv-radius, 12px);
+  border: 1px solid var(--mv-user-border); border-radius: min(var(--mv-user-radius), 18px);
   background: var(--mv-user-bg); color: var(--mv-user-fg);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
-  font-size: 14px; line-height: 1.4; text-align: start;
+  font-size: var(--mv-user-text); line-height: 1.4; text-align: start;
 }
 .mv-user .mv-user-who {
   display: flex; align-items: center; gap: 12px; padding: 10px 10px 12px;
@@ -252,10 +268,10 @@ export const USER_CSS = `
 .mv-user .mv-user-name { font-weight: 500; }
 .mv-user .mv-user-trigger .mv-user-name { padding-inline-end: 10px; }
 .mv-user .mv-user-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mv-user .mv-user-detail { color: var(--mv-user-muted); font-size: 13px; }
+.mv-user .mv-user-detail { color: var(--mv-user-muted); font-size: calc(var(--mv-user-text) - 1px); }
 .mv-user .mv-user-item {
   display: block; width: 100%; margin: 0; padding: 9px 10px; border: 0;
-  border-radius: calc(var(--mv-radius, 12px) - 5px); background: none; color: inherit;
+  border-radius: var(--mv-user-inner); background: none; color: inherit;
   font: inherit; text-align: start; text-decoration: none; cursor: pointer;
 }
 .mv-user .mv-user-others {
@@ -266,7 +282,7 @@ export const USER_CSS = `
 .mv-user .mv-user-dialog {
   width: min(680px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 48px);
   margin: auto; padding: 0; overflow: auto; overscroll-behavior: contain;
-  border: 1px solid var(--mv-user-border); border-radius: calc(var(--mv-radius, 12px) + 4px);
+  border: 1px solid var(--mv-user-border); border-radius: calc(var(--mv-user-radius) + 4px);
   background: var(--mv-user-bg); color: var(--mv-user-fg);
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.24); text-align: start;
 }

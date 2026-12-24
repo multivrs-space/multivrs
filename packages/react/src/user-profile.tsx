@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { type ScreenAppearance, useLook, usePart } from "./appearance";
 import { makePasskey, passkeysWork } from "./passkeys";
 import { useMultivrs, useSessionState } from "./provider";
 import { BackupCodes, Code, Field, Fields, Password, Scan } from "./sign-in";
@@ -19,6 +20,8 @@ import { useWords } from "./words";
 export interface UserProfileProps {
   /** Where to go once they've deleted their account. A server app goes where its own setting says. */
   redirectTo?: string;
+  /** How it looks, on top of what the provider says. */
+  appearance?: ScreenAppearance;
   className?: string;
   style?: CSSProperties;
 }
@@ -57,7 +60,8 @@ type Values = Record<string, unknown>;
  * what's turned on in your Auth app, and takes the same CSS variables as
  * `<SignIn />`.
  */
-export function UserProfile({ redirectTo, className, style }: UserProfileProps) {
+export function UserProfile({ redirectTo, appearance, className, style }: UserProfileProps) {
+  const { css, dressed, part, root } = useLook("userProfile", appearance);
   const { source } = useMultivrs();
   const { isLoaded, isSignedIn, isGuest } = useSessionState();
   const t = useWords();
@@ -172,40 +176,37 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
   }
 
   if (!isLoaded || !member) return null;
-  const shell = (body: ReactNode) => (
-    <div
-      aria-busy={busy || !account}
-      className={`mv-form mv-profile${className ? ` ${className}` : ""}`}
-      style={style}
-    >
-      <style>{FORM_CSS + PROFILE_CSS}</style>
-      {error && (
-        <div className="mv-form-error" role="alert">
-          {error.text}{" "}
-          {error.again && (
-            <button
-              className="mv-form-link"
-              onClick={() => void source.signIn({ fresh: true })}
-              type="button"
-            >
-              {t("Sign in again")}
-            </button>
-          )}
-        </div>
-      )}
-      {note && (
-        <p className="mv-form-note" role="status">
-          {note}
-        </p>
-      )}
-      {body}
-    </div>
-  );
+  const shell = (body: ReactNode) =>
+    dressed(
+      <div aria-busy={busy || !account} {...root("mv-form mv-profile", className, style)}>
+        <style>{css(FORM_CSS + PROFILE_CSS)}</style>
+        {error && (
+          <div {...part("mv-form-error")} role="alert">
+            {error.text}{" "}
+            {error.again && (
+              <button
+                {...part("mv-form-link")}
+                onClick={() => void source.signIn({ fresh: true })}
+                type="button"
+              >
+                {t("Sign in again")}
+              </button>
+            )}
+          </div>
+        )}
+        {note && (
+          <p {...part("mv-form-note")} role="status">
+            {note}
+          </p>
+        )}
+        {body}
+      </div>,
+    );
   if (!account)
     return shell(
       error ? (
         <button
-          className="mv-form-main"
+          {...part("mv-form-main")}
           onClick={() => {
             setError(null);
             load().catch(failed);
@@ -215,7 +216,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
           {t("Try again")}
         </button>
       ) : (
-        <div aria-hidden="true" className="mv-form-wait">
+        <div aria-hidden="true" {...part("mv-form-wait")}>
           <span />
           <span />
           <span />
@@ -231,12 +232,12 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
   /** Changes that could lock them out ask for their password, or a fresh sign-in. */
   const proven = (form: ReactNode) =>
     account.proof === "sign_in" ? (
-      <div className="mv-form-fields">
-        <p className="mv-form-lede">
+      <div {...part("mv-form-fields")}>
+        <p {...part("mv-form-lede")}>
           {t("For your safety, sign in again before you change this.")}
         </p>
         <button
-          className="mv-form-main"
+          {...part("mv-form-main")}
           onClick={() => void source.signIn({ fresh: true })}
           type="button"
         >
@@ -270,8 +271,8 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
 
   return shell(
     <>
-      <section className="mv-profile-part">
-        <h2 className="mv-profile-title">{t("Profile")}</h2>
+      <section {...part("mv-profile-part")}>
+        <h2 {...part("mv-profile-title")}>{t("Profile")}</h2>
         {row(
           "profile",
           label ?? t("Your account"),
@@ -283,7 +284,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
               label={t("Save")}
               onSend={(form) => change("/profile", form, t("Profile saved."))}
             >
-              <div className="mv-user mv-profile-picture">
+              <div {...part("mv-user mv-profile-picture")}>
                 <Avatar key={user.image_url} label={label} url={user.image_url} />
               </div>
               <Field
@@ -306,8 +307,8 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
         )}
       </section>
 
-      <section className="mv-profile-part">
-        <h2 className="mv-profile-title">{t("Sign-in")}</h2>
+      <section {...part("mv-profile-part")}>
+        <h2 {...part("mv-profile-title")}>{t("Sign-in")}</h2>
         {row("email", t("Email"), user.email ?? t("Not set"), t("Change"), () =>
           newEmail ? (
             <Fields
@@ -316,7 +317,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
               label={t("Continue")}
               links={
                 <button
-                  className="mv-form-link"
+                  {...part("mv-form-link")}
                   disabled={busy}
                   onClick={() =>
                     void change(
@@ -339,7 +340,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
                 )
               }
             >
-              <p className="mv-form-lede">
+              <p {...part("mv-form-lede")}>
                 {t("Enter the 6-digit code we sent to {email}.", { email: newEmail })}
               </p>
               <Code />
@@ -513,8 +514,8 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
           })}
       </section>
 
-      <section className="mv-profile-part">
-        <h2 className="mv-profile-title">{t("Devices")}</h2>
+      <section {...part("mv-profile-part")}>
+        <h2 {...part("mv-profile-title")}>{t("Devices")}</h2>
         {account.sessions.map((session) => (
           <Row
             action={session.current ? undefined : t("Sign out")}
@@ -533,7 +534,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
         ))}
         {account.sessions.length > 1 && (
           <button
-            className="mv-form-link mv-profile-all"
+            {...part("mv-form-link mv-profile-all")}
             disabled={busy}
             onClick={() =>
               void change("/sessions/end-others", {}, t("Other devices were signed out."))
@@ -545,7 +546,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
         )}
       </section>
 
-      <section className="mv-profile-part">
+      <section {...part("mv-profile-part")}>
         {row(
           "delete",
           t("Delete account"),
@@ -593,14 +594,14 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
     };
     if (codes)
       return (
-        <div className="mv-form-fields">
-          <p className="mv-form-lede">
+        <div {...part("mv-form-fields")}>
+          <p {...part("mv-form-lede")}>
             {t(
               "Save these backup codes somewhere safe. Each signs you in once, without your phone.",
             )}
           </p>
           <BackupCodes codes={codes} />
-          <button className="mv-form-main" onClick={() => toggle("two-factor")} type="button">
+          <button {...part("mv-form-main")} onClick={() => toggle("two-factor")} type="button">
             {t("I've saved them")}
           </button>
         </div>
@@ -613,7 +614,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
           label={t("Turn on")}
           onSend={(form) => change("/two-factor/confirm", form, null, show)}
         >
-          <p className="mv-form-lede">
+          <p {...part("mv-form-lede")}>
             {t("Scan this with your authenticator app, then enter the code it shows.")}
           </p>
           <Scan qrSvg={setUp.qr_svg} secret={setUp.secret} />
@@ -641,7 +642,7 @@ export function UserProfile({ redirectTo, className, style }: UserProfileProps) 
         links={
           !required && (
             <button
-              className="mv-form-link"
+              {...part("mv-form-link")}
               disabled={busy}
               onClick={(event) => {
                 const { form } = event.currentTarget;
@@ -683,18 +684,19 @@ export function Row({
   busy?: boolean;
   children?: ReactNode;
 }) {
+  const part = usePart();
   return (
-    <div className="mv-profile-row">
-      <div className="mv-profile-line">
-        <div className="mv-profile-text">
-          <div className="mv-profile-name">{title}</div>
-          {detail && <div className="mv-profile-detail">{detail}</div>}
+    <div {...part("mv-profile-row")}>
+      <div {...part("mv-profile-line")}>
+        <div {...part("mv-profile-text")}>
+          <div {...part("mv-profile-name")}>{title}</div>
+          {detail && <div {...part("mv-profile-detail")}>{detail}</div>}
         </div>
         {action && (
           <button
             aria-expanded={open}
             aria-label={`${action}: ${title}`}
-            className="mv-form-link"
+            {...part("mv-form-link")}
             disabled={busy}
             onClick={onAction}
             type="button"
@@ -703,7 +705,7 @@ export function Row({
           </button>
         )}
       </div>
-      {children && <div className="mv-profile-body">{children}</div>}
+      {children && <div {...part("mv-profile-body")}>{children}</div>}
     </div>
   );
 }

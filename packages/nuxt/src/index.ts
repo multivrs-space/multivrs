@@ -25,7 +25,7 @@ import type { ServerOptions } from "./server";
 
 export interface NuxtMultivrsOptions
   extends ServerOptions,
-    Pick<MultivrsOptions, "data" | "language" | "localization"> {}
+    Pick<MultivrsOptions, "appearance" | "data" | "language" | "localization"> {}
 
 /** The parts of Nuxt this uses. */
 interface Nuxt {
@@ -65,13 +65,14 @@ const onlySet = (options: object) =>
 
 function setup(given: NuxtMultivrsOptions | undefined, nuxt: Nuxt) {
   const { options } = nuxt;
-  const { data, language, localization, ...server } = { ...options.multivrs, ...given };
+  const { appearance, data, language, localization, ...server } = { ...options.multivrs, ...given };
   const { basePath, protect } = server;
-  const signInUrl = server.signInUrl ?? process.env.MULTIVRS_AUTH_SIGN_IN_URL;
+  const signInUrl = server.signInUrl ?? process.env.MULTIVRS_AUTH_SIGN_IN_URL ?? "/sign-in";
   const signUpUrl = server.signUpUrl ?? process.env.MULTIVRS_AUTH_SIGN_UP_URL;
   options.runtimeConfig.multivrs = onlySet(server);
   // The browser gets only what it may know.
   options.runtimeConfig.public.multivrs = onlySet({
+    appearance,
     basePath,
     data,
     language,

@@ -36,11 +36,11 @@ test("proxy.ts, the route file and auth() work from env alone", async () => {
   const blocked = response(await proxy(context("/dashboard/settings?tab=1")));
   expect(blocked?.status).toBe(307);
   const signIn = new URL(blocked?.headers.get("location") ?? "", ORIGIN);
-  expect(signIn.pathname).toBe("/api/auth/sign-in");
+  expect(signIn.pathname).toBe("/sign-in");
   expect(signIn.searchParams.get("return_to")).toBe("/dashboard/settings?tab=1");
 
   const started = await GET({
-    request: new Request(`${ORIGIN}${signIn.pathname}${signIn.search}`),
+    request: new Request(`${ORIGIN}/api/auth/sign-in?provider=google`),
   });
   expect(started.status).toBe(307);
   const to = new URL(started.headers.get("location") ?? "");

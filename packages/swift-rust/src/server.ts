@@ -12,7 +12,8 @@
 //   const session = await auth(); // { userId, sessionId, claims, token } or null
 //
 // Reads MULTIVRS_AUTH_ISSUER, MULTIVRS_AUTH_CLIENT_ID and MULTIVRS_AUTH_SECRET_KEY,
-// and MULTIVRS_AUTH_SIGN_IN_URL=/sign-in once you have a page with <SignIn /> on it.
+// People sign in at /sign-in, your page with <SignIn /> on it; MULTIVRS_AUTH_SIGN_IN_URL
+// is for another path.
 // For settings beyond those (another sign-in path, a custom fetch), make one
 // instance with multivrsAuth({ ... }) and use its handlers, proxy and auth.
 // Your database, files, realtime and email are at @multivrs/swift-rust/data,

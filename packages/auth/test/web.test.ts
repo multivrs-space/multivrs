@@ -76,6 +76,7 @@ const site = (auth: Service, options: WebAuthOptions = {}) =>
   createWebAuth({
     issuer: ISSUER,
     clientId: CLIENT,
+    signInUrl: "hosted",
     secretKey: "sk_test",
     protect: ["/dashboard"],
     fetch: auth.fetch as typeof fetch,

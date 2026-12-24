@@ -36,7 +36,7 @@ import { MultivrsProvider, SignIn } from "@multivrs/swift-rust";
 export default function SignInPage() {
   return (
     <MultivrsProvider>
-      <SignIn />
+      <SignIn appearance={{ page: { layout: "split" } }} />
     </MultivrsProvider>
   );
 }`,
@@ -80,7 +80,7 @@ import { MultivrsProvider, SignIn } from "@multivrs/nextjs";
 export default function SignInPage() {
   return (
     <MultivrsProvider>
-      <SignIn />
+      <SignIn appearance={{ page: { layout: "split" } }} />
     </MultivrsProvider>
   );
 }`,
@@ -129,7 +129,7 @@ export function AuthQuickStart({
     step === "env"
       ? {
           file: ".env.local",
-          code: `MULTIVRS_AUTH_ISSUER=${app.issuer}\nMULTIVRS_AUTH_CLIENT_ID=${app.id}\nMULTIVRS_AUTH_SECRET_KEY=${AUTH_KEY_PREFIX[app.environment]}…\nMULTIVRS_AUTH_SIGN_IN_URL=/sign-in`,
+          code: `MULTIVRS_AUTH_ISSUER=${app.issuer}\nMULTIVRS_AUTH_CLIENT_ID=${app.id}\nMULTIVRS_AUTH_SECRET_KEY=${AUTH_KEY_PREFIX[app.environment]}…`,
         }
       : guide.steps[step];
   return (

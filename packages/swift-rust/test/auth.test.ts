@@ -57,6 +57,7 @@ const app = (auth: Service) =>
   multivrsAuth({
     issuer: ISSUER,
     clientId: CLIENT,
+    signInUrl: "hosted",
     protect: ["/dashboard"],
     fetch: auth.fetch as typeof fetch,
   });

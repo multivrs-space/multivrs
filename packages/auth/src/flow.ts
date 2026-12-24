@@ -5,6 +5,7 @@
 import type { Auth, FlowResult, FlowStep, Provider, Tokens, Visitor } from "./client";
 import { AuthError } from "./errors";
 import { decodeJwt } from "./jwt";
+import { asSignUp, HOSTED, SIGN_IN_PAGE } from "./pages";
 import { crossSite, NO_STORE, safePath } from "./shared";
 
 /** Why a provider such as Google didn't work, for the form to show once. */
@@ -204,25 +205,32 @@ export interface SignInPages {
   /**
    * The page of yours with <SignIn /> on it, such as `/sign-in`. People who
    * need to sign in are sent there. Default: MULTIVRS_AUTH_SIGN_IN_URL, or
-   * the page Multivrs hosts for you.
+   * `/sign-in`. `hosted` is the page Multivrs makes for you, for an app with
+   * none of its own.
    */
   signInUrl?: string;
-  /** The one with <SignUp />. Default: MULTIVRS_AUTH_SIGN_UP_URL, or `signInUrl`. */
+  /** The one with <SignUp />. Default: MULTIVRS_AUTH_SIGN_UP_URL, or `signInUrl`, opened as sign-up. */
   signUpUrl?: string;
 }
 
-/** The app's sign-in and sign-up paths, when it has its own. */
+/** The app's sign-in and sign-up paths, unless it uses the page we host. */
 export function ownPages(options: SignInPages): { signIn?: string; signUp?: string } {
   const own = (value: string | undefined, name: string) => {
     const path = value?.trim();
-    if (!path) return undefined;
+    if (!path || path === HOSTED) return undefined;
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\"))
       throw new AuthError("config", `${name} must be a path on your site such as /sign-in.`);
     return path;
   };
-  const signIn = own(options.signInUrl ?? process.env.MULTIVRS_AUTH_SIGN_IN_URL, "signInUrl");
-  const signUp = own(options.signUpUrl ?? process.env.MULTIVRS_AUTH_SIGN_UP_URL, "signUpUrl");
-  return { signIn, signUp: signUp ?? signIn };
+  // An empty variable is one nobody filled in.
+  const chosen = (option: string | undefined, variable: string | undefined) =>
+    option?.trim() || variable?.trim() || undefined;
+  const signIn = own(
+    chosen(options.signInUrl, process.env.MULTIVRS_AUTH_SIGN_IN_URL) ?? SIGN_IN_PAGE,
+    "signInUrl",
+  );
+  const signUp = chosen(options.signUpUrl, process.env.MULTIVRS_AUTH_SIGN_UP_URL);
+  return { signIn, signUp: signUp ? own(signUp, "signUpUrl") : signIn && asSignUp(signIn) };
 }
 
 /** Why someone already signed in is signing in: one more account, or to prove it's them. */

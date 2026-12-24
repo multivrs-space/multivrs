@@ -235,6 +235,7 @@
         "@multivrs/error-utils": "*",
         "@multivrs/frameworks": "*",
         "@multivrs/fs-detectors": "*",
+        "@multivrs/react": "*",
         "@multivrs/realtime": "*",
         "@prisma/adapter-neon": "^7.9.1",
         "@prisma/adapter-pg": "^7.9.1",
@@ -738,7 +739,7 @@
     },
     "packages/mail": {
       "name": "@multivrs/mail",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "devDependencies": {
         "@repo/biome-config": "*",
         "@repo/typescript-config": "*",

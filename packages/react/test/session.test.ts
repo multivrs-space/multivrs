@@ -84,7 +84,10 @@ function auth(life = 60) {
 describe("browser-only apps", () => {
   test("sign in with PKCE, come back, and know who it is", async () => {
     const { platform, calls } = browser(auth());
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.load();
     expect(session.state()).toMatchObject({ isLoaded: true, isSignedIn: false });
 
@@ -96,7 +99,10 @@ describe("browser-only apps", () => {
 
     // Auth sends the browser back with a code.
     platform.href = `${SITE}/?code=c1&state=${to.searchParams.get("state")}&iss=${encodeURIComponent(ISSUER)}`;
-    const back = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const back = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await back.load();
     expect(back.state()).toMatchObject({ isSignedIn: true, userId: "user_1", sessionId: "sess_1" });
     expect(back.state().user?.email).toBe("pat@example.com");
@@ -111,7 +117,10 @@ describe("browser-only apps", () => {
   test("a code meant for another sign-in is ignored", async () => {
     const { platform, calls } = browser(auth());
     platform.href = `${SITE}/?code=c1&state=someone-elses`;
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.load();
     expect(session.state().isSignedIn).toBe(false);
     expect(calls.some((call) => call.url.endsWith("/oauth/token"))).toBe(false);
@@ -120,7 +129,10 @@ describe("browser-only apps", () => {
   test("renews once, across racing calls, and keeps the newest refresh token", async () => {
     const { platform, calls } = browser(auth(5));
     platform.local.setItem("multivrs:app_1:refresh", "rt_0");
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.load();
     expect(session.state().isSignedIn).toBe(true);
     expect(platform.local.getItem("multivrs:app_1:refresh")).toBe("rt_1");
@@ -140,7 +152,10 @@ describe("browser-only apps", () => {
       Response.json({ error: "invalid_grant" }, { status: 400 }),
     );
     platform.local.setItem("multivrs:app_1:refresh", "rt_old");
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.load();
     expect(session.state()).toMatchObject({ isLoaded: true, isSignedIn: false });
     expect(platform.local.getItem("multivrs:app_1:refresh")).toBeNull();
@@ -148,7 +163,10 @@ describe("browser-only apps", () => {
 
   test("opens the account page of the app that signed them in", async () => {
     const { platform } = browser(auth());
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.load();
     await session.openAccount();
     expect(platform.assigned).toEqual([]); // Nobody is signed in.
@@ -161,7 +179,10 @@ describe("browser-only apps", () => {
   test("signing out ends the session at Auth too", async () => {
     const { platform, calls } = browser(auth());
     platform.local.setItem("multivrs:app_1:refresh", "rt_0");
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.load();
     await session.signOut({ redirectTo: "/" });
     expect(session.state().isSignedIn).toBe(false);
@@ -302,7 +323,10 @@ describe("guests, bots and other accounts", () => {
     const { answer, seen, who } = service();
     who.guest = true;
     const { platform } = browser(answer);
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.form.step("guest", {});
     expect(session.state()).toMatchObject({ isSignedIn: true, isGuest: true, userId: "user_1" });
     await session.signIn({ signUp: true });
@@ -317,7 +341,10 @@ describe("guests, bots and other accounts", () => {
   test("the puzzle is solved only where the app wants one", async () => {
     const { answer, seen } = service({ bot_protection: true });
     const { platform } = browser(answer);
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.form.step("code", { email: "pat@example.com" });
     const sent = seen.filter((call) => call.url.endsWith("/flow/code")).at(-1);
     expect(JSON.parse(sent?.headers.get("x-multivrs-proof") ?? "")).toEqual({
@@ -354,7 +381,10 @@ describe("guests, bots and other accounts", () => {
   test("a token for another service is made once and kept", async () => {
     const { answer, seen } = service();
     const { platform } = browser(answer);
-    const session = new BrowserSession({ issuer: ISSUER, clientId: "app_1" }, platform);
+    const session = new BrowserSession(
+      { issuer: ISSUER, clientId: "app_1", signInUrl: "hosted" },
+      platform,
+    );
     await session.form.step("password", {});
     expect(await session.getToken({ template: "billing" })).toBe("made");
     expect(await session.getToken({ template: "billing" })).toBe("made");

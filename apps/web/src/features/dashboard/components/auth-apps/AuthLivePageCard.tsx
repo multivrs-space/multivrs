@@ -37,7 +37,7 @@ export function livePageDraft(stored: Branding): LivePageDraft {
   };
 }
 
-/** The ready-made page, for apps that don't build their own. */
+/** The page we host, for apps that don't build their own. */
 export function AuthLivePageCard({
   address,
   busy,
@@ -78,9 +78,9 @@ export function AuthLivePageCard({
     <SettingsCard id="live-page">
       <form onSubmit={submit}>
         <SettingsCardBody
-          description="A ready-made sign-in page, if you'd rather not build one. Your app sends people here and they come back signed in."
+          description="Only for apps with no sign-in page of their own. This doesn't change <SignIn /> in your app. To use it, set MULTIVRS_AUTH_SIGN_IN_URL=hosted."
           icon={LiveGlobe}
-          title="Live page"
+          title="Hosted page"
         >
           <div className="grid gap-5">
             <div className="flex min-w-0 items-center gap-1 rounded-tile border border-hairline py-1.5 pr-1.5 pl-3.5">
