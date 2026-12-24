@@ -917,7 +917,7 @@
     },
     "packages/storage": {
       "name": "@multivrs/storage",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "devDependencies": {
         "@repo/biome-config": "*",
         "@repo/typescript-config": "*",
