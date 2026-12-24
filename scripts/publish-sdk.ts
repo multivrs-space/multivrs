@@ -498,7 +498,7 @@ async function build(name: string) {
     exports,
     ...(source.bin && {
       bin: Object.fromEntries(
-        Object.entries<string>(source.bin).map(([as, file]) => [as, `./${baseOf(file)}.js`]),
+        Object.entries<string>(source.bin).map(([as, file]) => [as, `${baseOf(file)}.js`]),
       ),
     }),
     sideEffects: false,
