@@ -253,16 +253,23 @@ export default async function SectionPage({
     if (!session) notFound();
     const projectSlug = scope === ALL_PROJECTS_SCOPE ? undefined : scope;
     const [apps, projects] = await Promise.all([
-      dashboardAuthApps(session.user.id, username, projectSlug),
+      // Keep the Auth list up if the service call fails.
+      dashboardAuthApps(session.user.id, username, projectSlug).catch(
+        (error: unknown) => {
+          console.error("[auth] dashboardAuthApps", error);
+          return null;
+        },
+      ),
       domainProjectOptions(session.user.id, username, projectSlug),
     ]);
     return (
       <AuthAppsPage
-        apps={apps}
+        apps={apps ?? []}
         configured={authServiceConfigured()}
         projects={projects}
         scope={scope}
         teamSlug={username}
+        unavailable={apps === null}
       />
     );
   }

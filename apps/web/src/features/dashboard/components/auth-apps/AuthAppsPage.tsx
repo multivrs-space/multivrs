@@ -1,10 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DashCard } from "@/components/dashboard/DashCard";
 import { EmptyState } from "@/components/dashboard/EmptyState";
-import { LiveFingerprint, LivePlus } from "@/components/icons/animated";
+import {
+  LiveFingerprint,
+  LivePlus,
+  LiveRefresh,
+} from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
 import { DashboardPageHeader } from "@/features/dashboard/components/DashboardPageHeader";
 import { DashboardSearchInput } from "@/features/dashboard/components/DashboardSearchInput";
@@ -23,6 +28,7 @@ export function AuthAppsPage({
   teamSlug,
   scope,
   configured,
+  unavailable = false,
 }: {
   apps: DashboardAuthApp[];
   projects: DomainProjectOption[];
@@ -30,7 +36,10 @@ export function AuthAppsPage({
   scope: string;
   /** False where no Auth service is set up, e.g. a fresh environment. */
   configured: boolean;
+  /** True when the Auth service is set up but didn't answer. */
+  unavailable?: boolean;
 }) {
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const appsHref = `/${teamSlug}/${scope}/auth`;
@@ -40,7 +49,8 @@ export function AuthAppsPage({
       text.toLowerCase().includes(needle),
     ),
   );
-  const canCreate = configured && (scope === "~" || projects.length > 0);
+  const canCreate =
+    configured && !unavailable && (scope === "~" || projects.length > 0);
   const createButton = (
     <Button
       data-icon-trigger
@@ -67,6 +77,25 @@ export function AuthAppsPage({
             description="Add sign-up, sign-in and user accounts to your apps without building them yourself. We're putting the finishing touches on it."
             glyph={LiveFingerprint}
             title="Auth is coming soon"
+          />
+        </DashCard>
+      ) : unavailable ? (
+        <DashCard>
+          <EmptyState
+            actions={
+              <Button
+                data-icon-trigger
+                onClick={() => router.refresh()}
+                size="sm"
+                variant="hero"
+              >
+                <LiveRefresh strokeWidth={2} />
+                Try again
+              </Button>
+            }
+            description="We couldn't load your Auth apps just now. Your users and settings are safe; this is usually temporary."
+            glyph={LiveFingerprint}
+            title="Auth didn't answer"
           />
         </DashCard>
       ) : apps.length ? (
