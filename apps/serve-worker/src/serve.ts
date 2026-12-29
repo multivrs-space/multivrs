@@ -20,6 +20,7 @@ import { collectVital, insightsScript, instrumentHtml } from "./insights";
 import { loadManifest } from "./manifest-cache";
 import { previewCapture } from "./preview-capture";
 import { prewarmsColdStarts, prewarmTarget, warmDue } from "./prewarm";
+import { ResolutionNotFoundError } from "./resolution-cache";
 import { notFoundPage, resolveRequest, selectAssetVariant } from "./resolve";
 import { applyBulkRedirects, resolveMicrofrontend } from "./routing";
 import { loadRuntimeConfig } from "./runtime-config";
@@ -333,19 +334,43 @@ function meterOriginTransfer(response: Response, env: Env, projectId: string): R
   });
 }
 
+/**
+ * The deployment a stored page came from: the one its address serves (a
+ * preview has its own), or the project's when mounted under another site.
+ * Null once a newer deployment replaced it, as nobody asks for that copy now.
+ */
+async function revalidatedDeployment(
+  message: RevalidationMessage,
+  request: Request,
+  env: Env,
+  context: ExecutionContext,
+): Promise<ControlResolution | null> {
+  const atHost = await resolveDeployment(request, env, context).catch((error: unknown) => {
+    if (error instanceof ResolutionNotFoundError) return null;
+    throw error;
+  });
+  const deployment =
+    atHost?.projectId === message.projectId
+      ? atHost
+      : await resolveProjectDeployment(message.projectId, env, context);
+  if (message.deploymentId && message.deploymentId !== deployment.deploymentId) return null;
+  return deployment;
+}
+
 export async function processRevalidation(
   message: RevalidationMessage,
   env: Env,
   context: ExecutionContext,
 ): Promise<void> {
   try {
-    const deployment = await resolveProjectDeployment(message.projectId, env, context);
-    const manifest = await loadManifest(env, context, deployment.artifactHash);
-    if (!manifest) throw new Error("Deployment artifact not found during revalidation");
     const request = new Request(message.requestUrl, {
       headers: new Headers(message.requestHeaders),
       method: "GET",
     });
+    const deployment = await revalidatedDeployment(message, request, env, context);
+    if (!deployment) return;
+    const manifest = await loadManifest(env, context, deployment.artifactHash);
+    if (!manifest) throw new Error("Deployment artifact not found during revalidation");
     const resolved = resolveRequest(manifest, new URL(request.url).pathname);
     if (resolved?.type !== "function") return;
     const config = await loadRuntimeConfig(env, context, deployment);
