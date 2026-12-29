@@ -20,6 +20,25 @@ interface CachePolicy {
   tags: string[];
 }
 
+/** Request headers that pick which copy of a page a visitor gets. */
+const VARIANT_HEADERS = ["accept", "accept-language"];
+/**
+ * Set by a framework's own in-page navigation, which may fetch a fragment from
+ * the page's own URL. Part of the key only when sent.
+ */
+const NAVIGATION_HEADERS = [
+  "next-router-prefetch",
+  "next-router-segment-prefetch",
+  "next-router-state-tree",
+  "next-url",
+  "rsc",
+  "x-swift-rust-loading",
+  "x-swift-rust-nav",
+];
+const KEYED_HEADERS = new Set([...VARIANT_HEADERS, ...NAVIGATION_HEADERS, "accept-encoding"]);
+/** Larger pages are served but not stored: storing holds the page in memory. */
+const MAX_STORED_BYTES = 10 * 1024 * 1024;
+
 export interface CacheGeneration {
   generate(): Promise<Response>;
 }
@@ -39,6 +58,8 @@ function policy(response: Response, deployment: ControlResolution): CachePolicy 
   if (response.status !== 200) return null;
   const cacheControl = response.headers.get("cache-control") ?? "";
   if (/\b(?:private|no-store)\b/i.test(cacheControl)) return null;
+  // One visitor's cookie, or a page that differs by something not in the key.
+  if (response.headers.has("set-cookie") || !variesByKeyOnly(response)) return null;
   const explicit = parseSeconds(response.headers.get("x-multivrs-revalidate"));
   const sMaxAge = directive(cacheControl, "s-maxage");
   const frameworkCache = response.headers.has("x-nextjs-cache");
@@ -59,6 +80,33 @@ function policy(response: Response, deployment: ControlResolution): CachePolicy 
     .filter(Boolean)
     .slice(0, 32);
   return { freshSeconds, staleSeconds, tags };
+}
+
+function variesByKeyOnly(response: Response): boolean {
+  return (response.headers.get("vary") ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .every((name) => !name || KEYED_HEADERS.has(name));
+}
+
+/**
+ * The whole page, or null when it's too large to store. R2 only accepts
+ * bodies whose length is known, and a rendered page is a stream without one.
+ */
+async function readPage(body: ReadableStream<Uint8Array>): Promise<Blob | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(chunks);
+    size += value.byteLength;
+    if (size > MAX_STORED_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
 }
 
 function responseHeaders(response: Response): Record<string, string> {
@@ -103,7 +151,11 @@ export async function functionCacheKey(
   deployment: ControlResolution,
 ): Promise<string> {
   const url = new URL(request.url);
-  const vary = [request.headers.get("accept") ?? "", request.headers.get("accept-language") ?? ""];
+  const vary = VARIANT_HEADERS.map((name) => request.headers.get(name) ?? "");
+  for (const name of NAVIGATION_HEADERS) {
+    const value = request.headers.get(name);
+    if (value !== null) vary.push(`${name}=${value}`);
+  }
   return `isr/${deployment.projectId}/${deployment.cacheVersion}/${await digest(
     `${deployment.deploymentId}:${url.pathname}${url.search}:${vary.join(":")}`,
   )}`;
@@ -164,6 +216,8 @@ export async function storeGeneratedResponse(
   if (!env.CONTENT || !response.body) return false;
   const selected = policy(response, deployment);
   if (!selected) return false;
+  const page = await readPage(response.body);
+  if (!page) return false;
   const createdAt = Date.now();
   const meta: CachedMetadata = {
     createdAt,
@@ -176,7 +230,7 @@ export async function storeGeneratedResponse(
       selected.tags.map((tag) => [tag, config.cacheTagVersions[tag] ?? "0"]),
     ),
   };
-  await env.CONTENT.put(cacheKey, response.body, {
+  await env.CONTENT.put(cacheKey, page, {
     customMetadata: { cache: JSON.stringify(meta) },
     httpMetadata: { contentType: response.headers.get("content-type") ?? undefined },
   });
@@ -185,7 +239,7 @@ export async function storeGeneratedResponse(
 }
 
 function forwardedHeaders(request: Request): Array<[string, string]> {
-  return ["accept", "accept-language", "user-agent"].flatMap((name) => {
+  return [...VARIANT_HEADERS, ...NAVIGATION_HEADERS, "user-agent"].flatMap((name) => {
     const value = request.headers.get(name);
     return value ? [[name, value] as [string, string]] : [];
   });
@@ -195,14 +249,15 @@ async function queueRevalidation(
   request: Request,
   env: Env,
   cacheKey: string,
-  projectId: string,
+  deployment: ControlResolution,
   lockOwner: string,
 ): Promise<boolean> {
   if (!env.REVALIDATION_QUEUE) return false;
   const message: RevalidationMessage = {
     cacheKey,
+    deploymentId: deployment.deploymentId,
     lockOwner,
-    projectId,
+    projectId: deployment.projectId,
     requestHeaders: forwardedHeaders(request),
     requestUrl: request.url,
   };
@@ -218,7 +273,12 @@ export async function serveFunctionWithCache(
   config: RuntimeProjectConfig,
   generation: CacheGeneration,
 ): Promise<Response> {
-  if (request.method !== "GET" || deployment.cacheMode === "bypass" || !env.CONTENT) {
+  if (
+    request.method !== "GET" ||
+    request.headers.has("authorization") ||
+    deployment.cacheMode === "bypass" ||
+    !env.CONTENT
+  ) {
     return generation.generate();
   }
   const cacheKey = await functionCacheKey(request, deployment);
@@ -236,17 +296,15 @@ export async function serveFunctionWithCache(
     recordUsage(env, deployment.projectId, "isr_reads");
     if (acquired) {
       context.waitUntil(
-        queueRevalidation(request, env, cacheKey, deployment.projectId, owner).then(
-          async (queued) => {
-            if (queued) return;
-            try {
-              const response = await generation.generate();
-              await storeGeneratedResponse(env, deployment, config, cacheKey, response);
-            } finally {
-              await releaseCacheLock(env, cacheKey, owner);
-            }
-          },
-        ),
+        queueRevalidation(request, env, cacheKey, deployment, owner).then(async (queued) => {
+          if (queued) return;
+          try {
+            const response = await generation.generate();
+            await storeGeneratedResponse(env, deployment, config, cacheKey, response);
+          } finally {
+            await releaseCacheLock(env, cacheKey, owner);
+          }
+        }),
       );
     }
     return cleanResponse(cached.response, "STALE");

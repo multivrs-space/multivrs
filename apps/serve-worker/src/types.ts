@@ -56,6 +56,8 @@ export interface Env {
 
 export interface RevalidationMessage {
   cacheKey: string;
+  /** The deployment the stored copy belongs to; absent on older messages. */
+  deploymentId?: string;
   lockOwner: string;
   projectId: string;
   requestHeaders: Array<[string, string]>;
