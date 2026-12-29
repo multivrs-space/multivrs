@@ -1,8 +1,8 @@
 /**
- * Memory a site's app has while its container is awake: `memory_mib` in
- * wrangler.toml (a test keeps the two equal).
+ * Memory a site's app has while its container is awake: that of the
+ * `instance_type` in wrangler.toml (a test keeps the two equal).
  */
-export const CONTAINER_MEMORY_MIB = 3072;
+export const CONTAINER_MEMORY_MIB = 1024;
 /** An app with no visits for this long goes to sleep. */
 export const SLEEP_AFTER_SECONDS = 180;
 /** A running app's awake time is written at least this often. */

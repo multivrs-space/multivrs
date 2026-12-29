@@ -54,6 +54,24 @@ export class SwiftRustContainer extends Container<Env> {
   private billedTo?: { projectId: string; runtime: string };
   /** Awake time not yet written; `undefined` until read from storage. */
   private awake?: AwakeMark | null;
+  /** When a request last asked for the app. */
+  private lastVisit = 0;
+
+  /**
+   * No visits for `sleepAfter`: put the app to sleep. The default sends
+   * SIGTERM, which the image's main process (`sleep infinity`, as PID 1)
+   * ignores, so idle apps stayed awake, and billed, until the next deploy.
+   * `destroy` kills the container, which nothing inside it can ignore.
+   */
+  override async onActivityExpired(): Promise<void> {
+    if (!this.runtime.running) return;
+    const expiredAt = Date.now();
+    await this.flushRuntimeLogs().catch(() => undefined);
+    // A visitor arrived while the last logs were being saved: stay up.
+    if (this.lastVisit >= expiredAt) return;
+    this.confirmed = undefined;
+    await this.destroy();
+  }
 
   /** A warm-up request: count it as activity, so the app stays up for the visit. */
   async keepAwake(): Promise<void> {
@@ -66,6 +84,7 @@ export class SwiftRustContainer extends Container<Env> {
    * checked. A request that then fails calls `forgetRuntime` and retries.
    */
   async ensureRuntime(state: RuntimeState, projectId?: string): Promise<boolean> {
+    this.lastVisit = Date.now();
     await this.noteVisit(state.runtime, projectId);
     const key = JSON.stringify(state);
     const recent = this.confirmed;
