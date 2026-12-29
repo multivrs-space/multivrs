@@ -24,8 +24,10 @@ describe("container memory billing", () => {
     const config = await Bun.file(
       new URL("../../apps/compute-worker/wrangler.toml", import.meta.url),
     ).text();
-    const memory = /^\s*memory_mib\s*=\s*(\d+)/m.exec(config)?.[1];
-    expect(Number(memory)).toBe(CONTAINER_MEMORY_MIB);
+    const size = /^\s*instance_type\s*=\s*"([^"]+)"/m.exec(config)?.[1] ?? "";
+    // Cloudflare's published memory for each size, in MiB.
+    const memory: Record<string, number> = { lite: 256, basic: 1024, "standard-1": 4096 };
+    expect(memory[size]).toBe(CONTAINER_MEMORY_MIB);
   });
 
   test("one visit bills until the app goes to sleep", () => {
